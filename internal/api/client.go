@@ -17,6 +17,18 @@ import (
 	"time"
 )
 
+// apiPrefix는 서버의 외부 REST 공통 접두사다. 모든 REST 경로가 이 아래에 있다(`yona api <path>`
+// 원시 호출만 경로를 그대로 보낸다).
+const apiPrefix = "/-_-api/v1"
+
+// projectPath는 프로젝트 하위 자원의 기준 경로
+// `/-_-api/v1/owners/{owner}/projects/{projectName}`를 만든다. 서버는 번호가 아니라 소유자
+// 로그인 ID와 프로젝트 이름으로 프로젝트를 가리키며, 이름에 경로 구분자가 들어가 경로가
+// 깨지지 않도록 각 조각을 이스케이프한다.
+func projectPath(owner, project string) string {
+	return apiPrefix + "/owners/" + url.PathEscape(owner) + "/projects/" + url.PathEscape(project)
+}
+
 // Client는 하나의 yuna 서버(BaseURL)에 하나의 토큰으로 접근하는 HTTP 클라이언트다.
 type Client struct {
 	BaseURL string
