@@ -24,8 +24,8 @@ func newAPICmd(ctx *cmdContext) *cobra.Command {
 		Use:   "api <path>",
 		Short: "yona 서버 REST API를 원시 HTTP 요청으로 직접 호출한다 (디버깅/스크립팅용)",
 		Long: "gh api와 동일한 컨셉이다. 예:\n" +
-			`  yona api /api/v1/projects/acme` + "\n" +
-			`  yona api -X POST -f title=hello -f body=world /api/v1/projects/acme/widgets/issues`,
+			`  yona api /-_-api/v1/owners/acme/projects` + "\n" +
+			`  yona api -X PATCH -f title=hello -f body=world /-_-api/v1/owners/acme/projects/widgets/issues/1`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			path := args[0]

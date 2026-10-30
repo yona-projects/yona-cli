@@ -18,6 +18,10 @@ func newWikiCmd(ctx *cmdContext) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "wiki",
 		Short: "프로젝트 위키 페이지 조회/생성/수정/삭제/히스토리",
+		Long: "프로젝트 위키 페이지를 다룬다.\n\n" +
+			"주의: 새 서버(/-_-api/v1)는 아직 위키를 지원하지 않는다(서버 X-17 대기). 서버가 위키 REST를 갖출\n" +
+			"때까지 이 명령은 이전 경로(/api/v1/projects/{owner}/{project}/wiki)를 그대로 부르며, 새 서버에서는\n" +
+			"404로 실패한다.",
 	}
 	cmd.AddCommand(newWikiListCmd(ctx))
 	cmd.AddCommand(newWikiViewCmd(ctx))

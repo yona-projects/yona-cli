@@ -102,7 +102,7 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 |---|---|
 | `yona issue list [-R <owner/project>] [--state] [--assignee] [--label] [--author] [-L N] [--json fields] [--web]` | 목록 |
 | `yona issue view <number> [-R ...] [--json fields] [--web]` | 조회 |
-| `yona issue create -R <owner/project> --title <제목> [--body] [--draft]` | 생성 |
+| `yona issue create -R <owner/project> --title <제목> [--body]` | 생성 |
 | `yona issue edit <number> [-R ...] [--title] [--body]` | 제목/본문 수정(생략한 필드는 기존 값 유지) |
 | `yona issue comment <number> [-R ...] --body <내용>` | 댓글 작성 |
 | `yona issue close <number> [-R ...]` | 닫기 |
@@ -117,13 +117,13 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 | `yona pr list [-R <owner/project>] [--state] [--author] [-L N] [--json fields] [--web]` | 목록 |
 | `yona pr view <number> [-R ...] [--json fields] [--web]` | 조회 |
 | `yona pr create -R <owner/project> --title <제목> --from <owner/project> --from-branch <브랜치> --to-branch <브랜치>` | 생성(`--from`은 fork 프로젝트를 "owner/project" 형식으로 지정) |
-| `yona pr edit <number> [-R ...] [--title] [--body]` | 제목/본문 수정(생략한 필드는 기존 값 유지) |
+| `yona pr edit <number> [-R ...] [--title] [--body] [--add-reviewer ID[,ID]] [--remove-reviewer ID[,ID]]` | 제목/본문 수정(생략한 필드는 기존 값 유지) |
 | `yona pr merge <number> [-R ...]` | 머지 |
 | `yona pr close <number> [-R ...]` | 닫기 |
 | `yona pr reopen <number> [-R ...]` | 다시 열기 |
 | `yona pr diff <number> [-R ...] [--json fields]` | 변경된 파일 목록(pathA/pathB/changeType) |
 | `yona pr comment <number> [-R ...] --body <내용>` | PR 전체에 댓글 작성 |
-| `yona pr review <number> [-R ...] [--remove] [--approve\|--request-changes\|--comment] [--body]` | 본인을 리뷰어로 등록/취소하거나 Approve/Request changes/Comment 판정 제출 |
+| `yona pr review <number> [-R ...] (--approve|--request-changes|--comment) [--body]` | Approve/Request changes/Comment 판정 제출 (리뷰어 지정은 `pr edit --add-reviewer`) |
 | `yona pr checkout <number> [-R ...]` | fromProject/fromBranch로 로컬 브랜치 생성 |
 
 ### `yona project`
@@ -142,8 +142,8 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 | 명령 | 설명 |
 |---|---|
 | `yona label list [-R <owner/project>] [--json fields]` | 목록 |
-| `yona label create [-R ...] --name --color --category [--exclusive]` | 생성 |
-| `yona label edit <id> [-R ...] --name --color --category-id` | 수정 |
+| `yona label create [-R ...] --name --color --category` | 생성 |
+| `yona label edit <id> [-R ...] --name --color --category` | 수정 |
 | `yona label delete <id> [-R ...]` | 삭제 |
 
 ### `yona tag`
@@ -205,10 +205,10 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 CLI가 감싸지 않은 엔드포인트를 직접 호출한다.
 
 ```bash
-yona api /api/v1/projects/acme
-yona api -X POST -f title=hello -f body=world /api/v1/projects/acme/widgets/issues
-yona api -X DELETE /api/v1/projects/acme/widgets/issues/1
-echo '{"title":"raw body"}' | yona api -X POST --input - /api/v1/projects/acme/widgets/issues
+yona api /-_-api/v1/owners/acme/projects
+yona api -X PATCH -f title=hello -f body=world /-_-api/v1/owners/acme/projects/widgets/issues/1
+yona api -X DELETE /-_-api/v1/owners/acme/projects/widgets/issues/1
+echo '{"title":"raw body"}' | yona api -X PATCH --input - /-_-api/v1/owners/acme/projects/widgets/issues/1
 ```
 
 ### `yona config`

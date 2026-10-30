@@ -174,36 +174,50 @@ func TestPRMerge_ConflictSurfacesServerMessage(t *testing.T) {
 	assert.Contains(t, err.Error(), "충돌이 있어 병합할 수 없습니다")
 }
 
-// 리뷰어 자기 등록/취소는 서버 결정을 기다리는 중이라 접두사만 바뀐다.
-func TestPRReview_AddsSelfAsReviewer(t *testing.T) {
+// 판정 플래그 없이 review를 부르면 옛 자기 등록 동작 대신 사용법 오류를 낸다.
+func TestPRReview_WithoutVerdictFlagIsUsageError(t *testing.T) {
 	isolateConfigDir(t)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, prBase+"/1/reviewers", r.URL.Path)
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer server.Close()
 
-	out, err := runCLI(t, "", "pr", "review", "1", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
+	_, err := runCLI(t, "", "pr", "review", "1", "--server", "http://unused.invalid", "--token", "t", "--repo", "acme/widgets")
 
-	require.NoError(t, err)
-	assert.Contains(t, out, "리뷰어로 등록")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "--approve")
 }
 
-func TestPRReview_RemoveUnregistersReviewer(t *testing.T) {
+func TestPRReviewer_OldSubcommandIsGone(t *testing.T) {
 	isolateConfigDir(t)
-	var gotMethod string
+
+	_, err := runCLI(t, "", "pr", "reviewer", "add", "1", "--server", "http://unused.invalid", "--token", "t", "--repo", "acme/widgets")
+
+	require.Error(t, err)
+}
+
+// --add-reviewer/--remove-reviewer는 반복과 쉼표를 모두 받고 사용자마다 요청을 보낸다.
+func TestPREdit_AddAndRemoveReviewersCallRequestedReviewers(t *testing.T) {
+	isolateConfigDir(t)
+	var requests []string
+	var bodies []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotMethod = r.Method
-		assert.Equal(t, prBase+"/1/reviewers", r.URL.Path)
-		w.WriteHeader(http.StatusOK)
+		requests = append(requests, r.Method+" "+strings.TrimPrefix(r.URL.Path, prBase))
+		data, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, string(data))
+		_, _ = w.Write([]byte(prJSON(5, "제목", "open")))
 	}))
 	defer server.Close()
 
-	out, err := runCLI(t, "", "pr", "review", "1", "--remove", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
+	out, err := runCLI(t, "", "pr", "edit", "5", "--server", server.URL, "--token", "t", "--repo", "acme/widgets",
+		"--add-reviewer", "carol,dave", "--add-reviewer", "erin", "--remove-reviewer", "frank", "--title", "새 제목")
 
 	require.NoError(t, err)
-	assert.Equal(t, http.MethodDelete, gotMethod)
-	assert.Contains(t, out, "등록을 취소")
+	assert.Equal(t, []string{
+		"PATCH /5",
+		"POST /5/requestedreviewers", "POST /5/requestedreviewers", "POST /5/requestedreviewers",
+		"DELETE /5/requestedreviewers/frank",
+	}, requests)
+	assert.JSONEq(t, `{"reviewer":"carol"}`, bodies[1])
+	assert.JSONEq(t, `{"reviewer":"dave"}`, bodies[2])
+	assert.JSONEq(t, `{"reviewer":"erin"}`, bodies[3])
+	assert.Contains(t, out, "수정")
 }
 
 // reviewServer는 리뷰 제출 요청의 본문을 gotBody에 담는다.
@@ -275,16 +289,6 @@ func TestPRReview_MultipleVerdictFlagsRejected(t *testing.T) {
 		"--server", "http://unused.invalid", "--token", "t", "--repo", "acme/widgets")
 
 	require.Error(t, err)
-}
-
-func TestPRReview_RemoveWithVerdictFlagRejected(t *testing.T) {
-	isolateConfigDir(t)
-
-	_, err := runCLI(t, "", "pr", "review", "1", "--remove", "--approve",
-		"--server", "http://unused.invalid", "--token", "t", "--repo", "acme/widgets")
-
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "--remove")
 }
 
 // 자기 자신의 PR 승인은 서버가 {"message": ...}로 거부한다 — 그 이유가 사용자에게 보여야 한다.

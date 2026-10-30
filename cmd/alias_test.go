@@ -46,8 +46,8 @@ func TestAliasDelete_ErrorsWhenNotRegistered(t *testing.T) {
 func TestAlias_ExpandsToRegisteredCommand(t *testing.T) {
 	isolateConfigDir(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/issues/1", r.URL.Path)
-		_, _ = w.Write([]byte(`{"number": 1, "title": "hello"}`))
+		assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets/issues/1", r.URL.Path)
+		_, _ = w.Write([]byte(issueResultBody(1, "hello", "OPEN", "")))
 	}))
 	defer server.Close()
 

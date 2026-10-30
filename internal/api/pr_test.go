@@ -255,19 +255,30 @@ func TestChangePullRequestLabels_SendsAttachingAndDetachingIDs(t *testing.T) {
 	assert.Equal(t, map[string]interface{}{"attachingLabelIds": []interface{}{float64(2)}, "detachingLabelIds": []interface{}{float64(3)}}, gotBody)
 }
 
-// 리뷰어 자기 등록 경로는 서버 결정을 기다리는 중이라 접두사만 바뀐다.
-func TestAddAndRemoveReviewer_UseNewPrefixWithLegacySuffix(t *testing.T) {
+func TestRequestAndCancelReviewer_UseRequestedReviewersPaths(t *testing.T) {
 	var gotMethod, gotPath string
+	var gotBody map[string]interface{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotMethod, gotPath = r.Method, r.URL.Path
+		gotBody = nil
+		data, _ := io.ReadAll(r.Body)
+		if len(data) > 0 {
+			require.NoError(t, json.Unmarshal(data, &gotBody))
+		}
+		_, _ = w.Write([]byte(prDetailJSON))
 	}))
 	defer server.Close()
 	client := NewClient(server.URL, "t")
+	base := "/-_-api/v1/owners/acme/projects/widgets/pullrequests/5/requestedreviewers"
 
-	require.NoError(t, client.AddReviewer(context.Background(), "acme", "widgets", 5))
+	_, err := client.RequestPullRequestReviewer(context.Background(), "acme", "widgets", 5, "carol")
+	require.NoError(t, err)
 	assert.Equal(t, http.MethodPost, gotMethod)
-	assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets/pullrequests/5/reviewers", gotPath)
+	assert.Equal(t, base, gotPath)
+	assert.Equal(t, map[string]interface{}{"reviewer": "carol"}, gotBody)
 
-	require.NoError(t, client.RemoveReviewer(context.Background(), "acme", "widgets", 5))
+	_, err = client.CancelPullRequestReviewer(context.Background(), "acme", "widgets", 5, "carol")
+	require.NoError(t, err)
 	assert.Equal(t, http.MethodDelete, gotMethod)
+	assert.Equal(t, base+"/carol", gotPath)
 }

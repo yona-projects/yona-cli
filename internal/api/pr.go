@@ -270,18 +270,27 @@ func (c *Client) AddPullRequestComment(ctx context.Context, owner, project strin
 	return &out, nil
 }
 
-// AddReviewer는 `POST $P/pullrequests/{number}/reviewers`를 호출한다. 본인을 리뷰어로 자기
-// 등록하는 방식이며 요청 본문이 없다. 이 서버는 다른 사람에게 리뷰를 요청하는
-// `requestedreviewers`만 두고 있어 자기 등록 경로의 대응은 서버 결정을 기다리는 중이므로, 접두사만
-// 새 규약으로 바꾸고 경로 끝은 그대로 둔다.
-func (c *Client) AddReviewer(ctx context.Context, owner, project string, number int64) error {
-	return c.DoJSON(ctx, http.MethodPost, pullRequestPath(owner, project, number)+"/reviewers", nil, nil)
+// RequestPullRequestReviewer는 `POST $P/pullrequests/{number}/requestedreviewers`로 사용자 한
+// 명에게 리뷰를 요청한다(본문 `{"reviewer": 로그인 ID}`). 없는 사용자, 후보가 아닌 사람(작성자,
+// 프로젝트나 조직에 속하지 않은 사람), 열려 있지 않은 풀 리퀘스트는 400이다.
+func (c *Client) RequestPullRequestReviewer(ctx context.Context, owner, project string, number int64, reviewer string) (*PullRequest, error) {
+	var out PullRequest
+	body := map[string]string{"reviewer": reviewer}
+	if err := c.DoJSON(ctx, http.MethodPost, pullRequestPath(owner, project, number)+"/requestedreviewers", body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
-// RemoveReviewer는 `DELETE $P/pullrequests/{number}/reviewers`를 호출한다(AddReviewer와 같은
-// 이유로 접두사만 바뀌었다).
-func (c *Client) RemoveReviewer(ctx context.Context, owner, project string, number int64) error {
-	return c.DoJSON(ctx, http.MethodDelete, pullRequestPath(owner, project, number)+"/reviewers", nil, nil)
+// CancelPullRequestReviewer는 `DELETE $P/pullrequests/{number}/requestedreviewers/{reviewer}`로
+// 대기 중인 리뷰 요청을 취소한다. 그 사용자가 없으면 404이고 대기 중이 아니면 그대로 성공이다.
+func (c *Client) CancelPullRequestReviewer(ctx context.Context, owner, project string, number int64, reviewer string) (*PullRequest, error) {
+	var out PullRequest
+	path := pullRequestPath(owner, project, number) + "/requestedreviewers/" + url.PathEscape(reviewer)
+	if err := c.DoJSON(ctx, http.MethodDelete, path, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // 리뷰 판정 값이다. 서버의 `ReviewSubmitRequest.verdict`가 이 세 값만 받는다.

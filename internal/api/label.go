@@ -138,12 +138,3 @@ func encodeQuery(q url.Values) string {
 	}
 	return ""
 }
-
-// ResolveLabelID는 ResolveLabelIDs의 단건 버전이다.
-func (c *Client) ResolveLabelID(ctx context.Context, owner, project, name string) (int64, error) {
-	ids, err := c.ResolveLabelIDs(ctx, owner, project, []string{name})
-	if err != nil {
-		return 0, err
-	}
-	return ids[0], nil
-}

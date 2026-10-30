@@ -201,7 +201,7 @@ func newPRCreateCmd(ctx *cmdContext) *cobra.Command {
 func newPREditCmd(ctx *cmdContext) *cobra.Command {
 	var repo, title, body, assignee string
 	var removeAssignee bool
-	var addLabels, removeLabels []string
+	var addLabels, removeLabels, addReviewers, removeReviewers []string
 	cmd := &cobra.Command{
 		Use:   "edit <number>",
 		Short: "풀 리퀘스트 제목/본문/담당자/라벨을 수정한다",
@@ -215,8 +215,9 @@ func newPREditCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if title == "" && body == "" && assignee == "" && !removeAssignee && len(addLabels) == 0 && len(removeLabels) == 0 {
-				return fmt.Errorf("--title, --body, --assignee, --remove-assignee, --add-label, --remove-label 중 하나는 지정해야 합니다")
+			if title == "" && body == "" && assignee == "" && !removeAssignee && len(addLabels) == 0 && len(removeLabels) == 0 &&
+				len(addReviewers) == 0 && len(removeReviewers) == 0 {
+				return fmt.Errorf("--title, --body, --assignee, --remove-assignee, --add-label, --remove-label, --add-reviewer, --remove-reviewer 중 하나는 지정해야 합니다")
 			}
 			if assignee != "" && removeAssignee {
 				return fmt.Errorf("--assignee와 --remove-assignee는 함께 쓸 수 없습니다")
@@ -264,6 +265,18 @@ func newPREditCmd(ctx *cmdContext) *cobra.Command {
 				}
 			}
 
+			// 리뷰어는 서버가 사용자 한 명씩 받으므로 요청과 취소를 사용자마다 보낸다.
+			for _, reviewer := range splitList(addReviewers) {
+				if _, err := client.RequestPullRequestReviewer(cmd.Context(), owner, project, number, reviewer); err != nil {
+					return fmt.Errorf("리뷰어 %s 요청 실패: %w", reviewer, err)
+				}
+			}
+			for _, reviewer := range splitList(removeReviewers) {
+				if _, err := client.CancelPullRequestReviewer(cmd.Context(), owner, project, number, reviewer); err != nil {
+					return fmt.Errorf("리뷰어 %s 요청 취소 실패: %w", reviewer, err)
+				}
+			}
+
 			fmt.Fprintf(cmd.OutOrStdout(), "풀 리퀘스트 #%d을(를) 수정했습니다.\n", number)
 			return nil
 		},
@@ -275,7 +288,22 @@ func newPREditCmd(ctx *cmdContext) *cobra.Command {
 	cmd.Flags().BoolVar(&removeAssignee, "remove-assignee", false, "담당자 지정을 해제한다")
 	cmd.Flags().StringArrayVar(&addLabels, "add-label", nil, "추가할 라벨 이름 (반복 지정 가능)")
 	cmd.Flags().StringArrayVar(&removeLabels, "remove-label", nil, "제거할 라벨 이름 (반복 지정 가능)")
+	cmd.Flags().StringArrayVar(&addReviewers, "add-reviewer", nil, "리뷰를 요청할 로그인ID (반복 지정 또는 쉼표로 구분)")
+	cmd.Flags().StringArrayVar(&removeReviewers, "remove-reviewer", nil, "리뷰 요청을 취소할 로그인ID (반복 지정 또는 쉼표로 구분)")
 	return cmd
+}
+
+// splitList는 반복 지정한 값 각각을 쉼표로 나눠 공백을 걷어낸 하나의 목록으로 편다.
+func splitList(values []string) []string {
+	var out []string
+	for _, v := range values {
+		for _, part := range strings.Split(v, ",") {
+			if part = strings.TrimSpace(part); part != "" {
+				out = append(out, part)
+			}
+		}
+	}
+	return out
 }
 
 func newPRMergeCmd(ctx *cmdContext) *cobra.Command {
@@ -471,21 +499,16 @@ var reviewVerdictLabels = map[string]string{
 	api.ReviewCommented:        "코멘트",
 }
 
-// newPRReviewCmd는 두 가지 동작을 한 명령에 둔다.
-//
-// 플래그가 없거나 --remove이면 본인을 리뷰어로 자기 등록/취소한다. 이 서버는 다른 사람에게 리뷰를
-// 요청(`requestedreviewers`)하는 방식만 있어 자기 등록 경로의 대응은 서버 결정을 기다리는 중이며,
-// 이 부분은 접두사만 새 규약으로 바꾸고 나머지는 그대로 둔다.
-//
-// --approve/--request-changes/--comment(+--body)는 `POST $P/pullrequests/{n}/reviews`로 판정을
-// 제출한다(서버의 `verdict` 값은 APPROVED, CHANGES_REQUESTED, COMMENTED). `gh pr review`처럼 세
-// 플래그는 상호 배타이고 자기 등록/취소와도 섞어 쓸 수 없다.
+// newPRReviewCmd는 `POST $P/pullrequests/{n}/reviews`로 판정을 제출한다. --approve/
+// --request-changes/--comment(+--body) 중 정확히 하나를 지정해야 하며(`gh pr review`와 같은 관례),
+// 서버의 `verdict` 값은 APPROVED, CHANGES_REQUESTED, COMMENTED이다. 리뷰어 지정은 이 명령이 아니라
+// `pr edit --add-reviewer/--remove-reviewer`가 맡는다.
 func newPRReviewCmd(ctx *cmdContext) *cobra.Command {
 	var repo, body string
-	var remove, approve, requestChanges, comment bool
+	var approve, requestChanges, comment bool
 	cmd := &cobra.Command{
 		Use:   "review <number>",
-		Short: "본인을 해당 풀 리퀘스트의 리뷰어로 등록(--remove 시 등록 취소)하거나, --approve/--request-changes/--comment로 판정을 제출한다",
+		Short: "--approve/--request-changes/--comment로 풀 리퀘스트에 리뷰 판정을 제출한다",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			owner, project, err := resolveRepo(cmd, repo)
@@ -511,15 +534,13 @@ func newPRReviewCmd(ctx *cmdContext) *cobra.Command {
 				verdictFlagCount++
 				verdict = api.ReviewCommented
 			}
+			if verdictFlagCount == 0 {
+				return fmt.Errorf("--approve, --request-changes, --comment 중 하나를 지정해야 합니다 (리뷰어 지정은 pr edit --add-reviewer)")
+			}
 			if verdictFlagCount > 1 {
 				return fmt.Errorf("--approve, --request-changes, --comment 중 하나만 지정할 수 있습니다")
 			}
-			if remove && verdictFlagCount > 0 {
-				return fmt.Errorf("--remove는 --approve/--request-changes/--comment와 함께 쓸 수 없습니다")
-			}
-			// gh pr review와 동일한 관례 — Request changes/Comment는 이유/의견을 남기는 판정이라
-			// 본문이 필수다(GitHub API도 이 두 이벤트에는 body를 요구한다). Approve는 본문 없이도
-			// 의미가 온전하다(서버도 body를 optional로 받는다).
+			// Request changes/Comment는 이유/의견을 남기는 판정이라 본문이 필수다. Approve는 본문 없이도 된다.
 			if (verdict == api.ReviewChangesRequested || verdict == api.ReviewCommented) && body == "" {
 				return fmt.Errorf("--request-changes/--comment에는 --body가 필수입니다")
 			}
@@ -528,31 +549,14 @@ func newPRReviewCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-
-			if verdictFlagCount > 0 {
-				if _, err := client.SubmitPullRequestReview(cmd.Context(), owner, project, number, api.SubmitPullRequestReviewRequest{Verdict: verdict, Body: body}); err != nil {
-					return err
-				}
-				fmt.Fprintf(cmd.OutOrStdout(), "풀 리퀘스트 #%d에 %s 판정을 제출했습니다.\n", number, reviewVerdictLabels[verdict])
-				return nil
-			}
-
-			if remove {
-				if err := client.RemoveReviewer(cmd.Context(), owner, project, number); err != nil {
-					return err
-				}
-				fmt.Fprintf(cmd.OutOrStdout(), "풀 리퀘스트 #%d의 리뷰어 등록을 취소했습니다.\n", number)
-				return nil
-			}
-			if err := client.AddReviewer(cmd.Context(), owner, project, number); err != nil {
+			if _, err := client.SubmitPullRequestReview(cmd.Context(), owner, project, number, api.SubmitPullRequestReviewRequest{Verdict: verdict, Body: body}); err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "풀 리퀘스트 #%d의 리뷰어로 등록되었습니다.\n", number)
+			fmt.Fprintf(cmd.OutOrStdout(), "풀 리퀘스트 #%d에 %s 판정을 제출했습니다.\n", number, reviewVerdictLabels[verdict])
 			return nil
 		},
 	}
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (생략 시 현재 디렉터리의 git origin remote로 자동감지)`)
-	cmd.Flags().BoolVar(&remove, "remove", false, "리뷰어 등록을 취소한다")
 	cmd.Flags().BoolVar(&approve, "approve", false, "이 풀 리퀘스트를 승인(Approve)한다")
 	cmd.Flags().BoolVar(&requestChanges, "request-changes", false, "변경을 요청(Request changes)한다 (--body 필수)")
 	cmd.Flags().BoolVar(&comment, "comment", false, "판정 없이 코멘트만 남긴다(Comment) (--body 필수)")
