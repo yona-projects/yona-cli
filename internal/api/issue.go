@@ -6,167 +6,265 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 )
 
-// CreateIssueRequest는 web/IssueController.kt의 CreateIssueRequest와 필드가 동일해야 한다
-// (IssueRestApiController.create()가 그대로 역직렬화해 위임한다).
-type CreateIssueRequest struct {
-	Title       string  `json:"title"`
-	Body        string  `json:"body,omitempty"`
-	MilestoneID *int64  `json:"milestoneId,omitempty"`
-	AssigneeID  *int64  `json:"assigneeId,omitempty"`
-	LabelIDs    []int64 `json:"labelIds,omitempty"`
-	IsDraft     bool    `json:"isDraft,omitempty"`
+// UserBrief는 서버의 `UserBrief`(로그인 ID, 이름, 이메일)다.
+type UserBrief struct {
+	LoginID string `json:"loginId"`
+	Name    string `json:"name"`
+	Email   string `json:"email,omitempty"`
 }
 
-// UpdateIssueRequest는 web/IssueController.kt의 UpdateIssueRequest와 필드가 동일해야 한다.
-// title/body는 그쪽 정의상 non-null이라 필수값으로 다룬다.
-type UpdateIssueRequest struct {
-	Title       string  `json:"title"`
-	Body        string  `json:"body"`
-	MilestoneID *int64  `json:"milestoneId,omitempty"`
-	AssigneeID  *int64  `json:"assigneeId,omitempty"`
-	LabelIDs    []int64 `json:"labelIds,omitempty"`
+// LabelBrief는 서버의 `LabelBrief`(이슈에 붙은 라벨의 이름, 색, 분류)다. 번호가 없으므로 라벨
+// 번호가 필요하면 ListLabels로 이름을 찾는다.
+type LabelBrief struct {
+	Name     string  `json:"labelName"`
+	Color    string  `json:"labelColor"`
+	Category *string `json:"category,omitempty"`
 }
 
-// CommentRequest는 web/CommentController.kt의 CommentRequest와 필드가 동일해야 한다.
-type CommentRequest struct {
-	Contents        string  `json:"contents"`
-	Original        *string `json:"original,omitempty"`
-	ParentCommentID *int64  `json:"parentCommentId,omitempty"`
+// CommentNode는 서버의 `CommentNode`(댓글)다. 한 줄 댓글은 부모 댓글의 ChildComments에 묶인다.
+type CommentNode struct {
+	ID            int64         `json:"id"`
+	Type          string        `json:"type"`
+	Author        UserBrief     `json:"author"`
+	CreatedAt     string        `json:"createdAt"`
+	Body          string        `json:"body"`
+	ChildComments []CommentNode `json:"childComments,omitempty"`
 }
 
-// TransferIssueRequest는 web/IssueRestApiController.kt의 TransferIssueRequest와 필드가 동일해야
-// 한다 — 대상 프로젝트를 owner/project 이름으로 받아 서버가 내부에서 숫자 id로 resolve한다.
-type TransferIssueRequest struct {
-	TargetOwner   string `json:"targetOwner"`
-	TargetProject string `json:"targetProject"`
+// IssueDetail은 서버의 `IssueDetail`(이슈 한 건)이다. 한 건 조회와 수정, 댓글, 옮기기 응답이
+// `{"result": IssueDetail}` 껍데기에 담겨 온다. State는 `OPEN` 또는 `CLOSED`(대문자)이다. 첨부와
+// 이벤트는 CLI가 해석하지 않아 느슨하게 받는다.
+type IssueDetail struct {
+	Number         int64                    `json:"number"`
+	ID             int64                    `json:"id"`
+	Title          string                   `json:"title"`
+	Type           string                   `json:"type"`
+	Author         UserBrief                `json:"author"`
+	CreatedAt      string                   `json:"createdAt"`
+	UpdatedAt      string                   `json:"updatedAt"`
+	Body           string                   `json:"body"`
+	Owner          string                   `json:"owner"`
+	ProjectName    string                   `json:"projectName"`
+	Assignees      []UserBrief              `json:"assignees"`
+	State          string                   `json:"state"`
+	Labels         []LabelBrief             `json:"labels"`
+	MilestoneID    *int64                   `json:"milestoneId,omitempty"`
+	MilestoneTitle string                   `json:"milestoneTitle,omitempty"`
+	DueDate        string                   `json:"dueDate,omitempty"`
+	RefURL         string                   `json:"refUrl"`
+	Attachments    []map[string]interface{} `json:"attachments,omitempty"`
+	Comments       []CommentNode            `json:"comments,omitempty"`
+	Events         []map[string]interface{} `json:"events,omitempty"`
 }
 
-// IssuePage는 Spring Data Page<Issue>의 Jackson 기본 직렬화 형태 중 CLI가 실제로 쓰는
-// 필드만 뽑아 담는다. Issue 자체는 JPA 엔티티를 그대로 직렬화하는 응답이라 정확한 필드 구성이
-// 코드 변경에 취약하므로, 각 원소는 map[string]interface{}로 느슨하게 받는다(뷰 명령이
-// number/title/state/body 등 흔한 키만 방어적으로 꺼내 쓰고, --json으로는 원문 그대로 보여준다).
+// issueResult는 `{"result": IssueDetail}` 껍데기다.
+type issueResult struct {
+	Result IssueDetail `json:"result"`
+}
+
+// MilestoneRef는 마일스톤 번호와 제목(`MilestoneRef`)이다.
+type MilestoneRef struct {
+	ID    int64  `json:"id"`
+	Title string `json:"title"`
+}
+
+// IssueSummary는 이슈 목록의 항목(`IssueSummary`)이다. 본문과 댓글은 담지 않는다. 목록의
+// State는 `open` 또는 `closed`(소문자)로, 한 건 조회의 대문자와 다르다.
+type IssueSummary struct {
+	Number        int64          `json:"number"`
+	ID            int64          `json:"id"`
+	Title         string         `json:"title"`
+	State         string         `json:"state"`
+	Author        UserSummary    `json:"author"`
+	Assignees     []UserSummary  `json:"assignees"`
+	Labels        []LabelSummary `json:"labels"`
+	Milestone     *MilestoneRef  `json:"milestone"`
+	CreatedAt     string         `json:"createdAt"`
+	UpdatedAt     string         `json:"updatedAt"`
+	DueDate       string         `json:"dueDate,omitempty"`
+	NumOfComments int            `json:"numOfComments"`
+	URL           string         `json:"url"`
+}
+
+// IssuePage는 이슈 목록(`IssueListResponse`)이다. 쪽 번호는 1부터이다.
 type IssuePage struct {
-	Content       []map[string]interface{} `json:"content"`
-	TotalElements int64                    `json:"totalElements"`
-	TotalPages    int64                    `json:"totalPages"`
-	Number        int64                    `json:"number"`
-	Size          int64                    `json:"size"`
+	Page       int            `json:"page"`
+	PageSize   int            `json:"pageSize"`
+	TotalPages int            `json:"totalPages"`
+	TotalCount int64          `json:"totalCount"`
+	Items      []IssueSummary `json:"items"`
 }
 
-// IssueListOptions는 GET .../issues의 선택 쿼리 파라미터를 담는다. yona-wiki P3-02 4라운드(Step8.5
-// 서버 보강)가 IssueController.getIssues()에 assignee/label/author를 추가했고, Limit은 서버의
-// Pageable(size 파라미터, IssueController.ITEMS_PER_PAGE_MAX로 상한)을 그대로 활용한다 — 서버가
-// 이미 페이지네이션을 지원하므로 클라이언트 사이드 슬라이싱이 필요 없다(PR/프로젝트 목록과 다른 점).
+// IssueListOptions는 `GET $P/issues`의 선택 쿼리다. 비어 있는(또는 0인) 값은 생략하고 서버
+// 기본값에 맡긴다.
+//   - State: `open`, `closed`, `all`
+//   - Assignee, Author: 로그인 ID
+//   - LabelIDs: 모두 가진 이슈만 찾는다(서버가 이름이 아니라 번호를 받는다)
+//   - Page: 1부터, Limit: 한 쪽의 개수(`pageSize`, 1에서 100)
 type IssueListOptions struct {
 	State    string
 	Assignee string
-	Label    string
 	Author   string
+	LabelIDs []int64
+	Page     int
 	Limit    int
 }
 
 func issuesBasePath(owner, project string) string {
-	return fmt.Sprintf("/api/v1/projects/%s/%s/issues", owner, project)
+	return projectPath(owner, project) + "/issues"
 }
 
-// ListIssues는 GET .../issues[?state=&assignee=&label=&author=&size=]를 호출한다. 값이 비어있는
-// (또는 0인) 옵션은 쿼리 파라미터에서 생략한다(서버 기본 동작에 위임).
+func issuePath(owner, project string, number int64) string {
+	return issuesBasePath(owner, project) + "/" + strconv.FormatInt(number, 10)
+}
+
+// ListIssues는 `GET $P/issues`를 호출한다.
 func (c *Client) ListIssues(ctx context.Context, owner, project string, opts IssueListOptions) (*IssuePage, error) {
-	path := issuesBasePath(owner, project)
 	q := url.Values{}
 	if opts.State != "" {
-		q.Set("state", opts.State)
+		q.Set("state", strings.ToLower(opts.State))
 	}
 	if opts.Assignee != "" {
 		q.Set("assignee", opts.Assignee)
 	}
-	if opts.Label != "" {
-		q.Set("label", opts.Label)
-	}
 	if opts.Author != "" {
 		q.Set("author", opts.Author)
 	}
-	if opts.Limit > 0 {
-		q.Set("size", strconv.Itoa(opts.Limit))
+	if len(opts.LabelIDs) > 0 {
+		q.Set("labelIds", joinInt64s(opts.LabelIDs))
 	}
-	if encoded := q.Encode(); encoded != "" {
-		path += "?" + encoded
+	if opts.Page > 0 {
+		q.Set("page", strconv.Itoa(opts.Page))
+	}
+	if opts.Limit > 0 {
+		q.Set("pageSize", strconv.Itoa(opts.Limit))
 	}
 	var out IssuePage
-	if err := c.DoJSON(ctx, http.MethodGet, path, nil, &out); err != nil {
+	if err := c.DoJSON(ctx, http.MethodGet, issuesBasePath(owner, project)+encodeQuery(q), nil, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// GetIssue는 GET .../issues/{number}를 호출한다.
-func (c *Client) GetIssue(ctx context.Context, owner, project string, number int64) (map[string]interface{}, error) {
-	var out map[string]interface{}
-	path := fmt.Sprintf("%s/%d", issuesBasePath(owner, project), number)
-	if err := c.DoJSON(ctx, http.MethodGet, path, nil, &out); err != nil {
+// GetIssue는 `GET $P/issues/{number}`를 호출하고 `result`를 돌려준다.
+func (c *Client) GetIssue(ctx context.Context, owner, project string, number int64) (*IssueDetail, error) {
+	var out issueResult
+	if err := c.DoJSON(ctx, http.MethodGet, issuePath(owner, project, number), nil, &out); err != nil {
 		return nil, err
 	}
-	return out, nil
+	return &out.Result, nil
 }
 
-// CreateIssue는 POST .../issues를 호출한다.
-func (c *Client) CreateIssue(ctx context.Context, owner, project string, req CreateIssueRequest) (map[string]interface{}, error) {
-	var out map[string]interface{}
-	if err := c.DoJSON(ctx, http.MethodPost, issuesBasePath(owner, project), req, &out); err != nil {
-		return nil, err
-	}
-	return out, nil
+// CreateIssueItem은 만들 이슈 한 건(`IssueCreateItem`) 중 이 CLI가 쓰는 항목이다. 담당자와 라벨은
+// 서버가 이메일과 라벨 이름·색·분류로 받아 로그인 ID와 맞지 않으므로, 만든 뒤 UpdateIssue로 붙인다.
+type CreateIssueItem struct {
+	Title string `json:"title"`
+	Body  string `json:"body,omitempty"`
 }
 
-// UpdateIssue는 PATCH .../issues/{number}를 호출한다.
-func (c *Client) UpdateIssue(ctx context.Context, owner, project string, number int64, req UpdateIssueRequest) (map[string]interface{}, error) {
-	var out map[string]interface{}
-	path := fmt.Sprintf("%s/%d", issuesBasePath(owner, project), number)
-	if err := c.DoJSON(ctx, http.MethodPatch, path, req, &out); err != nil {
-		return nil, err
-	}
-	return out, nil
+// CreateIssuesRequest는 `POST $P/issues`의 본문 `IssuesCreateRequest`다. 서버는 이슈를 배열
+// (`{"issues": [...]}`)로 받는다.
+type CreateIssuesRequest struct {
+	Issues []CreateIssueItem `json:"issues"`
 }
 
-// AddIssueComment는 POST .../issues/{number}/comments를 호출한다.
-func (c *Client) AddIssueComment(ctx context.Context, owner, project string, number int64, req CommentRequest) (map[string]interface{}, error) {
-	var out map[string]interface{}
-	path := fmt.Sprintf("%s/%d/comments", issuesBasePath(owner, project), number)
-	if err := c.DoJSON(ctx, http.MethodPost, path, req, &out); err != nil {
-		return nil, err
-	}
-	return out, nil
+// CreatedLocation은 여러 건을 한꺼번에 만든 결과의 한 항목(`CreatedLocation`)이다.
+// Location은 만든 자원의 웹 주소(`/{owner}/{project}/issue/{number}`)이다.
+type CreatedLocation struct {
+	Status   int    `json:"status"`
+	Location string `json:"location"`
 }
 
-// CloseIssue는 POST .../issues/{number}/close를 호출한다.
-func (c *Client) CloseIssue(ctx context.Context, owner, project string, number int64) (map[string]interface{}, error) {
-	var out map[string]interface{}
-	path := fmt.Sprintf("%s/%d/close", issuesBasePath(owner, project), number)
-	if err := c.DoJSON(ctx, http.MethodPost, path, nil, &out); err != nil {
-		return nil, err
+// Number는 Location의 마지막 조각에서 이슈 번호를 읽는다.
+func (l CreatedLocation) Number() (int64, error) {
+	i := strings.LastIndex(l.Location, "/")
+	n, err := strconv.ParseInt(l.Location[i+1:], 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("만든 이슈의 번호를 주소(%q)에서 읽을 수 없습니다", l.Location)
 	}
-	return out, nil
+	return n, nil
 }
 
-// ReopenIssue는 POST .../issues/{number}/reopen을 호출한다(yona-wiki P3-02 4라운드 신설 엔드포인트).
-func (c *Client) ReopenIssue(ctx context.Context, owner, project string, number int64) (map[string]interface{}, error) {
-	var out map[string]interface{}
-	path := fmt.Sprintf("%s/%d/reopen", issuesBasePath(owner, project), number)
-	if err := c.DoJSON(ctx, http.MethodPost, path, nil, &out); err != nil {
-		return nil, err
+// CreateIssue는 `POST $P/issues`로 이슈 하나를 만들고 새 이슈의 번호를 돌려준다. 서버는 만든
+// 이슈의 주소만 `201`로 돌려주고 이슈 본문은 주지 않는다.
+func (c *Client) CreateIssue(ctx context.Context, owner, project string, item CreateIssueItem) (int64, error) {
+	var out []CreatedLocation
+	if err := c.DoJSON(ctx, http.MethodPost, issuesBasePath(owner, project), CreateIssuesRequest{Issues: []CreateIssueItem{item}}, &out); err != nil {
+		return 0, err
 	}
-	return out, nil
+	if len(out) == 0 {
+		return 0, fmt.Errorf("서버가 만든 이슈의 주소를 돌려주지 않았습니다")
+	}
+	return out[0].Number()
 }
 
-// TransferIssue는 POST .../issues/{number}/transfer를 호출한다(yona-wiki P3-02 4라운드 신설
-// 엔드포인트) — 대상 프로젝트를 owner/project 이름으로 넘기면 서버가 내부에서 숫자 id로 resolve한다.
-func (c *Client) TransferIssue(ctx context.Context, owner, project string, number int64, req TransferIssueRequest) (map[string]interface{}, error) {
-	var out map[string]interface{}
-	path := fmt.Sprintf("%s/%d/transfer", issuesBasePath(owner, project), number)
-	if err := c.DoJSON(ctx, http.MethodPost, path, req, &out); err != nil {
+// UpdateIssueRequest는 `PATCH $P/issues/{number}`의 본문 `IssuePatchRequest`다. 보낸 항목만
+// 바뀌므로 바꾸지 않을 항목은 nil로 둔다. 슬라이스는 포인터로 받아 빈 배열(담당자 해제, 라벨 모두
+// 떼기)과 생략을 구분한다. State는 `open` 또는 `closed`, Assignees는 로그인 ID(한 명까지),
+// Labels는 라벨 번호이다.
+type UpdateIssueRequest struct {
+	Title     *string   `json:"title,omitempty"`
+	Body      *string   `json:"body,omitempty"`
+	State     *string   `json:"state,omitempty"`
+	Assignees *[]string `json:"assignees,omitempty"`
+	Labels    *[]int64  `json:"labels,omitempty"`
+}
+
+// UpdateIssue는 `PATCH $P/issues/{number}`를 호출한다. 항목 하나라도 틀리면 서버가 아무것도
+// 바꾸지 않고 400으로 답한다.
+func (c *Client) UpdateIssue(ctx context.Context, owner, project string, number int64, req UpdateIssueRequest) (*IssueDetail, error) {
+	var out issueResult
+	if err := c.DoJSON(ctx, http.MethodPatch, issuePath(owner, project, number), req, &out); err != nil {
 		return nil, err
 	}
-	return out, nil
+	return &out.Result, nil
+}
+
+// CloseIssue는 상태만 `closed`로 바꾸는 PATCH이다(서버에 전용 close 경로가 없다).
+func (c *Client) CloseIssue(ctx context.Context, owner, project string, number int64) (*IssueDetail, error) {
+	state := "closed"
+	return c.UpdateIssue(ctx, owner, project, number, UpdateIssueRequest{State: &state})
+}
+
+// ReopenIssue는 상태만 `open`으로 바꾸는 PATCH이다.
+func (c *Client) ReopenIssue(ctx context.Context, owner, project string, number int64) (*IssueDetail, error) {
+	state := "open"
+	return c.UpdateIssue(ctx, owner, project, number, UpdateIssueRequest{State: &state})
+}
+
+// IssueCommentRequest는 `POST $P/issues/{number}/comments`의 본문 중 일반 흐름이다. `comment`가
+// 있으면 토큰 주인이 다는 댓글로 알림도 간다(`body`, `author`를 쓰는 흐름은 가져오기용이다).
+type IssueCommentRequest struct {
+	Comment string `json:"comment"`
+}
+
+// AddIssueComment는 `POST $P/issues/{number}/comments`를 호출한다. 일반 흐름은 이슈 전체를
+// `201`로 돌려준다.
+func (c *Client) AddIssueComment(ctx context.Context, owner, project string, number int64, req IssueCommentRequest) (*IssueDetail, error) {
+	var out issueResult
+	if err := c.DoJSON(ctx, http.MethodPost, issuePath(owner, project, number)+"/comments", req, &out); err != nil {
+		return nil, err
+	}
+	return &out.Result, nil
+}
+
+// TransferIssueRequest는 `POST $P/issues/{number}/transfer`의 본문 `IssueTransferRequest`다.
+// 옮길 프로젝트를 소유자와 이름으로 가리킨다.
+type TransferIssueRequest struct {
+	TargetOwner   string `json:"targetOwner"`
+	TargetProject string `json:"targetProject"`
+}
+
+// TransferIssue는 `POST $P/issues/{number}/transfer`를 호출한다. 이슈는 대상 프로젝트의 다음
+// 번호를 받고 마일스톤은 지워지며 댓글이 따라간다. 이슈를 고칠 수 있고 대상 프로젝트에 이슈를
+// 만들 수 있어야 한다.
+func (c *Client) TransferIssue(ctx context.Context, owner, project string, number int64, req TransferIssueRequest) (*IssueDetail, error) {
+	var out issueResult
+	if err := c.DoJSON(ctx, http.MethodPost, issuePath(owner, project, number)+"/transfer", req, &out); err != nil {
+		return nil, err
+	}
+	return &out.Result, nil
 }

@@ -6,175 +6,187 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func TestListIssues_AppendsStateQueryParam(t *testing.T) {
-	var gotURL string
+// 명세(`IssueResult`/`IssueDetail`)와 같은 모양의 이슈 한 건이다.
+const issueResultJSON = `{"result":{"number":3,"id":33,"title":"제목","type":"ISSUE_POST",
+ "author":{"loginId":"alice","name":"앨리스","email":"a@example.com"},"createdAt":"2026-10-30","updatedAt":"",
+ "body":"본문","owner":"acme","projectName":"widgets",
+ "assignees":[{"loginId":"bob","name":"밥"}],"state":"OPEN",
+ "labels":[{"labelName":"bug","labelColor":"#f00","category":"Type"}],
+ "milestoneId":5,"milestoneTitle":"1.0","dueDate":null,"refUrl":"http://x/acme/widgets/issue/3",
+ "attachments":[],"comments":[{"id":1,"type":"ISSUE_COMMENT","author":{"loginId":"bob","name":"밥"},"createdAt":"x","body":"댓글"}],
+ "events":[]}}`
+
+func TestListIssues_SendsSpecQueryAndDecodesPage(t *testing.T) {
+	var gotPath string
+	var gotQuery map[string][]string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotURL = r.URL.String()
-		_, _ = w.Write([]byte(`{"content":[{"number":1,"title":"hi"}],"totalElements":1,"totalPages":1,"number":0,"size":25}`))
-	}))
-	defer server.Close()
-
-	client := NewClient(server.URL, "t")
-	page, err := client.ListIssues(context.Background(), "acme", "widgets", IssueListOptions{State: "OPEN"})
-
-	require.NoError(t, err)
-	assert.Equal(t, "/api/v1/projects/acme/widgets/issues?state=OPEN", gotURL)
-	require.Len(t, page.Content, 1)
-	assert.EqualValues(t, 1, page.Content[0]["number"])
-}
-
-func TestListIssues_AppendsAssigneeLabelAuthorAndSizeQueryParams(t *testing.T) {
-	var gotQuery url.Values
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
 		gotQuery = r.URL.Query()
-		_, _ = w.Write([]byte(`{"content":[]}`))
+		_, _ = w.Write([]byte(`{"page":1,"pageSize":5,"totalPages":1,"totalCount":1,"items":[
+			{"number":1,"id":11,"title":"버그","state":"open","author":{"loginId":"alice","name":"앨리스"},
+			 "assignees":[],"labels":[{"id":2,"labelName":"bug","labelColor":"#f00"}],"milestone":null,
+			 "createdAt":"a","updatedAt":"b","dueDate":null,"numOfComments":2,"url":"/acme/widgets/issue/1"}]}`))
 	}))
 	defer server.Close()
 
-	client := NewClient(server.URL, "t")
-	_, err := client.ListIssues(context.Background(), "acme", "widgets", IssueListOptions{
-		Assignee: "bob", Label: "bug", Author: "alice", Limit: 5,
+	page, err := NewClient(server.URL, "t").ListIssues(context.Background(), "acme", "widgets", IssueListOptions{
+		State: "OPEN", Assignee: "bob", Author: "alice", LabelIDs: []int64{2, 7}, Page: 2, Limit: 5,
 	})
 
 	require.NoError(t, err)
-	assert.Equal(t, "bob", gotQuery.Get("assignee"))
-	assert.Equal(t, "bug", gotQuery.Get("label"))
-	assert.Equal(t, "alice", gotQuery.Get("author"))
-	assert.Equal(t, "5", gotQuery.Get("size"))
+	assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets/issues", gotPath)
+	assert.Equal(t, []string{"open"}, gotQuery["state"])
+	assert.Equal(t, []string{"bob"}, gotQuery["assignee"])
+	assert.Equal(t, []string{"alice"}, gotQuery["author"])
+	assert.Equal(t, []string{"2,7"}, gotQuery["labelIds"])
+	assert.Equal(t, []string{"2"}, gotQuery["page"])
+	assert.Equal(t, []string{"5"}, gotQuery["pageSize"])
+	assert.NotContains(t, gotQuery, "size")
+	require.Len(t, page.Items, 1)
+	assert.EqualValues(t, 1, page.Items[0].Number)
+	assert.Equal(t, "open", page.Items[0].State)
+	assert.Nil(t, page.Items[0].Milestone)
+	assert.Equal(t, 2, page.Items[0].NumOfComments)
 }
 
-func TestListIssues_OmitsQueryParamWhenStateEmpty(t *testing.T) {
-	var gotURL string
+func TestListIssues_OmitsEmptyOptions(t *testing.T) {
+	var gotRaw string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotURL = r.URL.String()
-		_, _ = w.Write([]byte(`{"content":[]}`))
+		gotRaw = r.URL.RawQuery
+		_, _ = w.Write([]byte(`{"items":[]}`))
 	}))
 	defer server.Close()
 
-	client := NewClient(server.URL, "t")
-	_, err := client.ListIssues(context.Background(), "acme", "widgets", IssueListOptions{})
+	_, err := NewClient(server.URL, "t").ListIssues(context.Background(), "acme", "widgets", IssueListOptions{})
 
 	require.NoError(t, err)
-	assert.Equal(t, "/api/v1/projects/acme/widgets/issues", gotURL)
+	assert.Equal(t, "", gotRaw)
 }
 
-func TestGetIssue_RequestsCorrectPath(t *testing.T) {
+func TestGetIssue_UnwrapsResult(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/issues/42", r.URL.Path)
-		_, _ = w.Write([]byte(`{"number":42,"title":"bug"}`))
+		assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets/issues/3", r.URL.Path)
+		_, _ = w.Write([]byte(issueResultJSON))
 	}))
 	defer server.Close()
 
-	client := NewClient(server.URL, "t")
-	issue, err := client.GetIssue(context.Background(), "acme", "widgets", 42)
+	issue, err := NewClient(server.URL, "t").GetIssue(context.Background(), "acme", "widgets", 3)
 
 	require.NoError(t, err)
-	assert.EqualValues(t, 42, issue["number"])
+	assert.Equal(t, "제목", issue.Title)
+	assert.Equal(t, "OPEN", issue.State)
+	assert.Equal(t, "alice", issue.Author.LoginID)
+	assert.Equal(t, "bob", issue.Assignees[0].LoginID)
+	assert.Equal(t, "bug", issue.Labels[0].Name)
+	assert.EqualValues(t, 5, *issue.MilestoneID)
+	assert.Equal(t, "댓글", issue.Comments[0].Body)
 }
 
-func TestCreateIssue_SendsRequestBodyAsJSON(t *testing.T) {
-	var gotBody CreateIssueRequest
+// 서버는 이슈를 {"issues": [...]} 배열로 받고 만든 이슈의 주소만 돌려준다.
+func TestCreateIssue_PostsIssuesArrayAndReadsNumberFromLocation(t *testing.T) {
+	var gotBody map[string]interface{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, http.MethodPost, r.Method)
-		assert.Equal(t, "/api/v1/projects/acme/widgets/issues", r.URL.Path)
+		assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets/issues", r.URL.Path)
 		data, _ := io.ReadAll(r.Body)
 		require.NoError(t, json.Unmarshal(data, &gotBody))
 		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write([]byte(`{"number":1}`))
+		_, _ = w.Write([]byte(`[{"status":201,"location":"/acme/widgets/issue/9"}]`))
 	}))
 	defer server.Close()
 
-	client := NewClient(server.URL, "t")
-	_, err := client.CreateIssue(context.Background(), "acme", "widgets", CreateIssueRequest{Title: "New bug", Body: "steps"})
+	number, err := NewClient(server.URL, "t").CreateIssue(context.Background(), "acme", "widgets", CreateIssueItem{Title: "새 이슈", Body: "본문"})
 
 	require.NoError(t, err)
-	assert.Equal(t, "New bug", gotBody.Title)
-	assert.Equal(t, "steps", gotBody.Body)
+	assert.EqualValues(t, 9, number)
+	issues := gotBody["issues"].([]interface{})
+	require.Len(t, issues, 1)
+	assert.Equal(t, map[string]interface{}{"title": "새 이슈", "body": "본문"}, issues[0])
 }
 
-func TestUpdateIssue_UsesPatchMethod(t *testing.T) {
-	var gotMethod string
+func TestCreatedLocation_NumberFailsOnUnexpectedLocation(t *testing.T) {
+	_, err := CreatedLocation{Location: "/acme/widgets/issue/abc"}.Number()
+
+	require.Error(t, err)
+}
+
+func TestUpdateIssue_PatchesOnlyGivenFieldsAndKeepsEmptyArrays(t *testing.T) {
+	var gotRaw string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotMethod = r.Method
-		_, _ = w.Write([]byte(`{}`))
+		assert.Equal(t, http.MethodPatch, r.Method)
+		assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets/issues/3", r.URL.Path)
+		data, _ := io.ReadAll(r.Body)
+		gotRaw = string(data)
+		_, _ = w.Write([]byte(issueResultJSON))
 	}))
 	defer server.Close()
 
-	client := NewClient(server.URL, "t")
-	_, err := client.UpdateIssue(context.Background(), "acme", "widgets", 1, UpdateIssueRequest{Title: "t", Body: "b"})
+	title := "새 제목"
+	noAssignees := []string{}
+	labels := []int64{2}
+	issue, err := NewClient(server.URL, "t").UpdateIssue(context.Background(), "acme", "widgets", 3,
+		UpdateIssueRequest{Title: &title, Assignees: &noAssignees, Labels: &labels})
 
 	require.NoError(t, err)
-	assert.Equal(t, http.MethodPatch, gotMethod)
+	assert.JSONEq(t, `{"title":"새 제목","assignees":[],"labels":[2]}`, gotRaw)
+	assert.EqualValues(t, 3, issue.Number)
 }
 
-func TestAddIssueComment_PostsToCommentsPath(t *testing.T) {
+func TestCloseAndReopenIssue_PatchOnlyState(t *testing.T) {
+	var bodies []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/issues/1/comments", r.URL.Path)
-		assert.Equal(t, http.MethodPost, r.Method)
-		_, _ = w.Write([]byte(`{"id":9}`))
+		assert.Equal(t, http.MethodPatch, r.Method)
+		data, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, string(data))
+		_, _ = w.Write([]byte(issueResultJSON))
 	}))
 	defer server.Close()
-
 	client := NewClient(server.URL, "t")
-	comment, err := client.AddIssueComment(context.Background(), "acme", "widgets", 1, CommentRequest{Contents: "note"})
 
+	_, err := client.CloseIssue(context.Background(), "acme", "widgets", 3)
 	require.NoError(t, err)
-	assert.EqualValues(t, 9, comment["id"])
+	_, err = client.ReopenIssue(context.Background(), "acme", "widgets", 3)
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{`{"state":"closed"}`, `{"state":"open"}`}, bodies)
 }
 
-func TestCloseIssue_PostsToClosePath(t *testing.T) {
+func TestAddIssueComment_PostsCommentField(t *testing.T) {
+	var gotBody map[string]interface{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/issues/1/close", r.URL.Path)
-		assert.Equal(t, http.MethodPost, r.Method)
-		_, _ = w.Write([]byte(`{"state":"CLOSED"}`))
-	}))
-	defer server.Close()
-
-	client := NewClient(server.URL, "t")
-	issue, err := client.CloseIssue(context.Background(), "acme", "widgets", 1)
-
-	require.NoError(t, err)
-	assert.Equal(t, "CLOSED", issue["state"])
-}
-
-func TestReopenIssue_PostsToReopenPath(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/issues/1/reopen", r.URL.Path)
-		assert.Equal(t, http.MethodPost, r.Method)
-		_, _ = w.Write([]byte(`{"state":"OPEN"}`))
-	}))
-	defer server.Close()
-
-	client := NewClient(server.URL, "t")
-	issue, err := client.ReopenIssue(context.Background(), "acme", "widgets", 1)
-
-	require.NoError(t, err)
-	assert.Equal(t, "OPEN", issue["state"])
-}
-
-func TestTransferIssue_PostsTargetProjectToTransferPath(t *testing.T) {
-	var gotBody TransferIssueRequest
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/issues/1/transfer", r.URL.Path)
+		assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets/issues/3/comments", r.URL.Path)
 		data, _ := io.ReadAll(r.Body)
 		require.NoError(t, json.Unmarshal(data, &gotBody))
-		_, _ = w.Write([]byte(`{"id":1}`))
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(issueResultJSON))
 	}))
 	defer server.Close()
 
-	client := NewClient(server.URL, "t")
-	_, err := client.TransferIssue(context.Background(), "acme", "widgets", 1, TransferIssueRequest{
-		TargetOwner: "acme", TargetProject: "other",
-	})
+	_, err := NewClient(server.URL, "t").AddIssueComment(context.Background(), "acme", "widgets", 3, IssueCommentRequest{Comment: "댓글"})
 
 	require.NoError(t, err)
-	assert.Equal(t, "acme", gotBody.TargetOwner)
-	assert.Equal(t, "other", gotBody.TargetProject)
+	assert.Equal(t, map[string]interface{}{"comment": "댓글"}, gotBody)
+}
+
+func TestTransferIssue_PostsTargetOwnerAndProject(t *testing.T) {
+	var gotBody map[string]interface{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets/issues/3/transfer", r.URL.Path)
+		data, _ := io.ReadAll(r.Body)
+		require.NoError(t, json.Unmarshal(data, &gotBody))
+		_, _ = w.Write([]byte(issueResultJSON))
+	}))
+	defer server.Close()
+
+	_, err := NewClient(server.URL, "t").TransferIssue(context.Background(), "acme", "widgets", 3, TransferIssueRequest{TargetOwner: "acme", TargetProject: "other"})
+
+	require.NoError(t, err)
+	assert.Equal(t, map[string]interface{}{"targetOwner": "acme", "targetProject": "other"}, gotBody)
 }

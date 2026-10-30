@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/yona-projects/yona-cli/internal/api"
@@ -28,9 +29,12 @@ func newIssueCmd(ctx *cmdContext) *cobra.Command {
 	return cmd
 }
 
+// newIssueListCmd는 `GET $P/issues`를 감싼다. 라벨은 이름을 받아 프로젝트의 라벨 번호로 바꿔
+// 보낸다(서버가 번호만 받는다). -L/--limit은 서버의 pageSize이다.
 func newIssueListCmd(ctx *cmdContext) *cobra.Command {
-	var repo, state, assignee, label, author, jsonFields string
-	var limit int
+	var repo, state, assignee, author, jsonFields string
+	var labels []string
+	var limit, page int
 	var web bool
 	cmd := &cobra.Command{
 		Use:   "list",
@@ -52,31 +56,38 @@ func newIssueListCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			page, err := client.ListIssues(cmd.Context(), owner, project, api.IssueListOptions{
-				State: state, Assignee: assignee, Label: label, Author: author, Limit: limit,
-			})
+			opts := api.IssueListOptions{State: state, Assignee: assignee, Author: author, Page: page, Limit: limit}
+			if len(labels) > 0 {
+				ids, err := client.ResolveLabelIDs(cmd.Context(), owner, project, labels)
+				if err != nil {
+					return err
+				}
+				opts.LabelIDs = ids
+			}
+			result, err := client.ListIssues(cmd.Context(), owner, project, opts)
 			if err != nil {
 				return err
 			}
 			if cmd.Flags().Changed("json") {
-				return printJSON(cmd, page.Content, jsonFields)
+				return printJSON(cmd, result.Items, jsonFields)
 			}
-			if len(page.Content) == 0 {
+			if len(result.Items) == 0 {
 				fmt.Fprintln(cmd.OutOrStdout(), "이슈가 없습니다.")
 				return nil
 			}
-			for _, issue := range page.Content {
-				fmt.Fprintf(cmd.OutOrStdout(), "#%s\t%s\t%s\n", num(issue, "number"), str(issue, "state"), str(issue, "title"))
+			for _, issue := range result.Items {
+				fmt.Fprintf(cmd.OutOrStdout(), "#%d\t%s\t%s\n", issue.Number, issue.State, issue.Title)
 			}
 			return nil
 		},
 	}
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (생략 시 현재 디렉터리의 git origin remote로 자동감지)`)
-	cmd.Flags().StringVar(&state, "state", "", "상태로 필터링 (예: OPEN, CLOSED)")
+	cmd.Flags().StringVar(&state, "state", "", "상태로 필터링 (open, closed, all)")
 	cmd.Flags().StringVar(&assignee, "assignee", "", "담당자 로그인ID로 필터링")
-	cmd.Flags().StringVar(&label, "label", "", "라벨 이름으로 필터링")
+	cmd.Flags().StringArrayVar(&labels, "label", nil, "라벨 이름으로 필터링 (반복 지정하면 모두 가진 이슈만)")
 	cmd.Flags().StringVar(&author, "author", "", "작성자 로그인ID로 필터링")
-	cmd.Flags().IntVarP(&limit, "limit", "L", 0, "가져올 최대 개수 (서버 페이지네이션의 size 파라미터, 생략 시 서버 기본값)")
+	cmd.Flags().IntVarP(&limit, "limit", "L", 0, "한 쪽의 개수 (서버 pageSize, 1에서 100, 생략 시 서버 기본값)")
+	cmd.Flags().IntVar(&page, "page", 0, "쪽 번호 (1부터, 생략 시 1)")
 	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json number,title,state)")
 	cmd.Flags().BoolVar(&web, "web", false, "API 호출 대신 이슈 목록 웹 페이지를 브라우저로 연다")
 	return cmd
@@ -117,7 +128,7 @@ func newIssueViewCmd(ctx *cmdContext) *cobra.Command {
 			if cmd.Flags().Changed("json") {
 				return printJSON(cmd, issue, jsonFields)
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "#%s %s\n상태: %s\n\n%s\n", num(issue, "number"), str(issue, "title"), str(issue, "state"), str(issue, "body"))
+			fmt.Fprintf(cmd.OutOrStdout(), "#%d %s\n상태: %s\n\n%s\n", issue.Number, issue.Title, issue.State, issue.Body)
 			return nil
 		},
 	}
@@ -127,34 +138,14 @@ func newIssueViewCmd(ctx *cmdContext) *cobra.Command {
 	return cmd
 }
 
-// resolveIssueAssigneeLabelFlags는 issue/PR create/edit 명령이 공통으로 쓰는 "--assignee
-// <loginId>"/"--label <name>(반복 가능)" 플래그를 서버가 요구하는 숫자 assigneeId/labelIds로
-// 변환한다(yona-wiki P3-02 13라운드/TASK-0430 — 서버 REST API엔 필드가 이미 있었지만 CLI에 배선이
-// 아예 없던 갭 해소).
-func resolveAssigneeFlag(cmd *cobra.Command, client *api.Client, owner, project, loginID string) (*int64, error) {
-	id, err := client.ResolveAssigneeID(cmd.Context(), owner, project, loginID)
-	if err != nil {
-		return nil, err
-	}
-	return &id, nil
-}
-
-func resolveLabelFlags(cmd *cobra.Command, client *api.Client, owner, project string, names []string) ([]int64, error) {
-	ids := make([]int64, 0, len(names))
-	for _, name := range names {
-		id, err := client.ResolveLabelID(cmd.Context(), owner, project, name)
-		if err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, nil
-}
-
+// newIssueCreateCmd는 `POST $P/issues`로 이슈를 만든다. 서버는 이슈를 `{"issues": [...]}` 배열로
+// 받고 담당자를 이메일로, 라벨을 이름·색·분류로 받아 로그인 ID와 라벨 이름을 받는 이 명령과 모양이
+// 다르다. 그래서 먼저 제목과 본문으로 이슈를 만들고(응답의 주소에서 번호를 읽는다), --assignee나
+// --label이 있으면 곧바로 `PATCH $P/issues/{n}`으로 로그인 ID와 라벨 번호를 붙인다. 서버에 초안
+// 개념이 없어 예전의 --draft 플래그는 없앴다.
 func newIssueCreateCmd(ctx *cmdContext) *cobra.Command {
 	var repo, title, body, assignee string
 	var labels []string
-	var draft bool
 	cmd := &cobra.Command{
 		Use:   "create",
 		Short: "새 이슈를 만든다",
@@ -170,26 +161,31 @@ func newIssueCreateCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			req := api.CreateIssueRequest{Title: title, Body: body, IsDraft: draft}
-			if assignee != "" {
-				id, err := resolveAssigneeFlag(cmd, client, owner, project, assignee)
-				if err != nil {
-					return err
-				}
-				req.AssigneeID = id
-			}
+			// 라벨 이름이 틀렸을 때 이슈만 덩그러니 만들어지지 않도록 이슈를 만들기 전에 번호로 바꾼다.
+			var labelIDs []int64
 			if len(labels) > 0 {
-				ids, err := resolveLabelFlags(cmd, client, owner, project, labels)
+				labelIDs, err = client.ResolveLabelIDs(cmd.Context(), owner, project, labels)
 				if err != nil {
 					return err
 				}
-				req.LabelIDs = ids
 			}
-			issue, err := client.CreateIssue(cmd.Context(), owner, project, req)
+			number, err := client.CreateIssue(cmd.Context(), owner, project, api.CreateIssueItem{Title: title, Body: body})
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "이슈 #%s 생성됨: %s\n", num(issue, "number"), str(issue, "title"))
+			if assignee != "" || len(labelIDs) > 0 {
+				req := api.UpdateIssueRequest{}
+				if assignee != "" {
+					req.Assignees = &[]string{assignee}
+				}
+				if len(labelIDs) > 0 {
+					req.Labels = &labelIDs
+				}
+				if _, err := client.UpdateIssue(cmd.Context(), owner, project, number, req); err != nil {
+					return fmt.Errorf("이슈 #%d은(는) 만들었지만 담당자나 라벨을 붙이지 못했습니다: %w", number, err)
+				}
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "이슈 #%d 생성됨: %s\n", number, title)
 			return nil
 		},
 	}
@@ -198,23 +194,14 @@ func newIssueCreateCmd(ctx *cmdContext) *cobra.Command {
 	cmd.Flags().StringVar(&body, "body", "", "이슈 본문")
 	cmd.Flags().StringVar(&assignee, "assignee", "", "담당자 로그인ID")
 	cmd.Flags().StringArrayVar(&labels, "label", nil, "라벨 이름 (반복 지정 가능)")
-	cmd.Flags().BoolVar(&draft, "draft", false, "초안(DRAFT)으로 생성")
 	_ = cmd.MarkFlagRequired("title")
 	return cmd
 }
 
-// newIssueEditCmd는 "gh issue edit" 대응 — REST API는 Step4부터 PATCH를 이미 지원했지만
-// (IssueRestApiController.update()) CLI 쪽 명령이 없었다. --title/--body를 생략하면
-// read-modify-write로 현재 값을 그대로 유지한다(UpdateIssueRequest의 title/body가 서버에서
-// non-null 필수값이라 부분 수정이라도 전체를 채워 보내야 한다).
-//
-// yona-wiki P3-02 13라운드(TASK-0430) — IssueServiceImpl.updateIssue()는 title/body와 달리
-// assignee/milestone/labels를 "요청에 값이 없으면 기존 값 유지"가 아니라 "요청에 값이 없으면
-// null/빈 값으로 덮어쓴다"(전체 교체 시맨틱, 웹 폼이 항상 현재 값을 hidden input으로 재제출하는
-// 것을 전제로 설계됨). CLI가 이 필드들을 아예 보내지 않고 있어 지금까지 `yona issue edit`을
-// 한 번이라도 호출하면 그 이슈의 담당자/마일스톤/라벨이 전부 조용히 지워지는 데이터 손실
-// 버그였다 — --assignee/--label을 새로 추가하면서 title/body와 동일한 read-modify-write
-// 패턴으로 세 필드 모두 보존하도록 함께 고쳤다.
+// newIssueEditCmd는 "gh issue edit" 대응이며 `PATCH $P/issues/{n}`을 감싼다. 서버가 보낸 항목만
+// 바꾸므로(담당자, 마일스톤, 라벨이 지워지는 일이 없다) 현재 값을 읽어 다시 보낼 필요가 없다. 담당자는
+// 로그인 ID 배열로 보내며(한 명까지) --remove-assignee는 빈 배열이다. --label은 지정한 집합으로
+// 라벨 전체를 바꾼다(서버의 labels가 전체 교체이다).
 func newIssueEditCmd(ctx *cmdContext) *cobra.Command {
 	var repo, title, body, assignee string
 	var removeAssignee bool
@@ -235,69 +222,44 @@ func newIssueEditCmd(ctx *cmdContext) *cobra.Command {
 			if title == "" && body == "" && assignee == "" && !removeAssignee && len(labels) == 0 {
 				return fmt.Errorf("--title, --body, --assignee, --remove-assignee, --label 중 하나는 지정해야 합니다")
 			}
+			if assignee != "" && removeAssignee {
+				return fmt.Errorf("--assignee와 --remove-assignee는 함께 쓸 수 없습니다")
+			}
 			client, err := ctx.newClient()
 			if err != nil {
 				return err
 			}
-			current, err := client.GetIssue(cmd.Context(), owner, project, number)
-			if err != nil {
-				return err
+			req := api.UpdateIssueRequest{}
+			if title != "" {
+				req.Title = &title
 			}
-			newTitle, newBody := title, body
-			if newTitle == "" {
-				newTitle = rawStr(current, "title")
+			if body != "" {
+				req.Body = &body
 			}
-			if newBody == "" {
-				newBody = rawStr(current, "body")
-			}
-			req := api.UpdateIssueRequest{Title: newTitle, Body: newBody}
-
-			// milestoneId: 이 명령엔 아직 마일스톤 변경 플래그가 없으므로 항상 현재 값을 보존한다.
-			if milestoneID, ok := rawInt64(current, "milestoneId"); ok {
-				req.MilestoneID = &milestoneID
-			}
-
-			// assigneeId: --remove-assignee면 명시적으로 비움(nil), --assignee면 새로 지정,
-			// 둘 다 없으면 현재 담당자를 그대로 보존한다.
 			switch {
 			case removeAssignee:
-				// req.AssigneeID는 nil 그대로 둔다 (담당자 해제).
+				req.Assignees = &[]string{}
 			case assignee != "":
-				id, err := resolveAssigneeFlag(cmd, client, owner, project, assignee)
-				if err != nil {
-					return err
-				}
-				req.AssigneeID = id
-			default:
-				if id, ok := currentAssigneeUserID(current); ok {
-					req.AssigneeID = &id
-				}
+				req.Assignees = &[]string{assignee}
 			}
-
-			// labelIds: --label을 하나라도 지정하면 그 집합으로 완전히 교체하고(서버가 부분
-			// 추가/제거가 아닌 전체 교체만 지원), 지정하지 않으면 현재 라벨 집합을 그대로 보존한다.
 			if len(labels) > 0 {
-				ids, err := resolveLabelFlags(cmd, client, owner, project, labels)
+				ids, err := client.ResolveLabelIDs(cmd.Context(), owner, project, labels)
 				if err != nil {
 					return err
 				}
-				req.LabelIDs = ids
-			} else {
-				req.LabelIDs = currentLabelIDs(current)
+				req.Labels = &ids
 			}
-
-			issue, err := client.UpdateIssue(cmd.Context(), owner, project, number, req)
-			if err != nil {
+			if _, err := client.UpdateIssue(cmd.Context(), owner, project, number, req); err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "이슈 #%s을(를) 수정했습니다.\n", num(issue, "number"))
+			fmt.Fprintf(cmd.OutOrStdout(), "이슈 #%d을(를) 수정했습니다.\n", number)
 			return nil
 		},
 	}
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (생략 시 현재 디렉터리의 git origin remote로 자동감지)`)
 	cmd.Flags().StringVar(&title, "title", "", "새 제목")
 	cmd.Flags().StringVar(&body, "body", "", "새 본문")
-	cmd.Flags().StringVar(&assignee, "assignee", "", "담당자로 지정할 로그인ID")
+	cmd.Flags().StringVar(&assignee, "assignee", "", "담당자로 지정할 로그인ID (한 명까지)")
 	cmd.Flags().BoolVar(&removeAssignee, "remove-assignee", false, "담당자 지정을 해제한다")
 	cmd.Flags().StringArrayVar(&labels, "label", nil, "라벨 이름 (반복 지정 가능 — 지정하면 기존 라벨 전체를 이 집합으로 교체)")
 	return cmd
@@ -325,7 +287,7 @@ func newIssueCommentCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if _, err := client.AddIssueComment(cmd.Context(), owner, project, number, api.CommentRequest{Contents: body}); err != nil {
+			if _, err := client.AddIssueComment(cmd.Context(), owner, project, number, api.IssueCommentRequest{Comment: body}); err != nil {
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "이슈 #%d에 댓글을 남겼습니다.\n", number)
@@ -368,8 +330,8 @@ func newIssueCloseCmd(ctx *cmdContext) *cobra.Command {
 	return cmd
 }
 
-// newIssueReopenCmd는 "gh issue reopen" 대응 — yona-wiki P3-02 4라운드가 추가한
-// POST .../issues/{number}/reopen을 그대로 감싼다.
+// newIssueReopenCmd는 "gh issue reopen" 대응이다. 서버에 전용 경로가 없어 `PATCH $P/issues/{n}`에
+// 상태 `open`만 보낸다(close도 `closed`만 보낸다).
 func newIssueReopenCmd(ctx *cmdContext) *cobra.Command {
 	var repo string
 	cmd := &cobra.Command{
@@ -400,9 +362,9 @@ func newIssueReopenCmd(ctx *cmdContext) *cobra.Command {
 	return cmd
 }
 
-// newIssueTransferCmd는 "gh issue transfer" 대응 — yona-wiki P3-02 4라운드가 추가한
-// POST .../issues/{number}/transfer(대상을 owner/project 이름으로 받아 서버가 내부에서
-// 숫자 id로 resolve)를 그대로 감싼다.
+// newIssueTransferCmd는 "gh issue transfer" 대응이며 `POST $P/issues/{n}/transfer`를 감싼다.
+// 대상 프로젝트를 owner/project 이름으로 보내면 서버가 번호를 찾는다. 이슈는 대상 프로젝트의 다음
+// 번호를 받고 마일스톤은 지워진다.
 func newIssueTransferCmd(ctx *cmdContext) *cobra.Command {
 	var repo, target string
 	cmd := &cobra.Command{
@@ -444,10 +406,22 @@ func newIssueTransferCmd(ctx *cmdContext) *cobra.Command {
 	return cmd
 }
 
-// newIssueStatusCmd는 "gh issue status" 대응 — GET /api/v1/user/issues/status를 그대로
-// 감싼다. 서버가 담당(assigned)/작성(created) 외에 댓글단(commented)/멘션된(mentioned)/
-// 즐겨찾기한(favorite)/공유받은(shared) 이슈까지 6개 섹션과 state/filter/pageNum 파라미터를
-// 지원하도록 확장돼(UserIssueStatusRestApiController.kt), CLI도 이를 그대로 배선한다.
+// issueStatusSections는 `issue status`가 filter를 주지 않았을 때 차례로 보여 주는 구분과
+// 제목이다(서버의 `GET /user/issues?filter=` 값).
+var issueStatusSections = []struct{ Filter, Heading string }{
+	{api.MyIssuesAssigned, "담당 중인 이슈"},
+	{api.MyIssuesCreated, "작성한 이슈"},
+	{api.MyIssuesCommented, "댓글단 이슈"},
+	{api.MyIssuesMentioned, "멘션된 이슈"},
+	{api.MyIssuesFavorite, "즐겨찾기한 이슈"},
+	{api.MyIssuesShared, "공유받은 이슈"},
+}
+
+// newIssueStatusCmd는 "gh issue status" 대응이며 `GET /user/issues?filter=`를 감싼다. 서버는 한
+// 번에 한 구분(assigned, created, mentioned, favorite, commented, shared, all)만 주므로 --filter를
+// 생략하면 여섯 구분을 차례로 불러 구분별로 보여 주고, 지정하면 그 구분만 부른다. 서버에 상태
+// 조건과 열림/닫힘 집계가 없어 --state는 받아 온 쪽 안에서 클라이언트가 거르며(기본 open) 구분
+// 제목에는 거른 뒤의 개수를 적는다. --page는 서버의 page(1부터)이다.
 func newIssueStatusCmd(ctx *cmdContext) *cobra.Command {
 	var state, filter, jsonFields string
 	var page int
@@ -459,41 +433,60 @@ func newIssueStatusCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			status, err := client.GetIssueStatus(cmd.Context(), api.IssueStatusOptions{
-				State:  state,
-				Filter: filter,
-				Page:   page,
-			})
-			if err != nil {
-				return err
+			if state == "" {
+				state = "open"
+			}
+			sections := issueStatusSections
+			if filter != "" {
+				sections = []struct{ Filter, Heading string }{{filter, filter}}
+			}
+			result := map[string][]api.MyIssue{}
+			for _, section := range sections {
+				issues, err := client.ListMyIssues(cmd.Context(), section.Filter, page, 0)
+				if err != nil {
+					return err
+				}
+				result[section.Filter] = filterIssuesByState(issues, state)
 			}
 			if cmd.Flags().Changed("json") {
-				return printJSON(cmd, status, jsonFields)
+				return printJSON(cmd, result, jsonFields)
 			}
 			out := cmd.OutOrStdout()
-			printIssueStatusSection(out, "담당 중인 이슈", status.Assigned)
-			printIssueStatusSection(out, "작성한 이슈", status.Created)
-			printIssueStatusSection(out, "댓글단 이슈", status.Commented)
-			printIssueStatusSection(out, "멘션된 이슈", status.Mentioned)
-			printIssueStatusSection(out, "즐겨찾기한 이슈", status.Favorite)
-			printIssueStatusSection(out, "공유받은 이슈", status.Shared)
+			for _, section := range sections {
+				printIssueStatusSection(out, section.Heading, result[section.Filter])
+			}
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&state, "state", "", "상태로 필터링 (open/closed/all, 생략 시 서버 기본값 open)")
-	cmd.Flags().StringVar(&filter, "filter", "", "제목/본문 키워드로 필터링")
-	cmd.Flags().IntVar(&page, "page", 0, "페이지 번호 (1부터 시작, 생략 시 서버 기본값 1)")
-	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json assigned,mentioned)")
+	cmd.Flags().StringVar(&state, "state", "", "상태로 거름 (open, closed, all, 생략 시 open — 받아 온 쪽 안에서 거른다)")
+	cmd.Flags().StringVar(&filter, "filter", "", "한 구분만 본다 (assigned, created, commented, mentioned, favorite, shared, all)")
+	cmd.Flags().IntVar(&page, "page", 0, "쪽 번호 (1부터 시작, 생략 시 서버 기본값 1)")
+	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 구분 이름만 뽑아 JSON으로 출력 (예: --json assigned,mentioned)")
 	return cmd
 }
 
-func printIssueStatusSection(out io.Writer, heading string, section api.IssueStatusGroup) {
-	fmt.Fprintf(out, "%s (열림 %d / 닫힘 %d)\n", heading, section.OpenCount, section.ClosedCount)
-	if len(section.Items) == 0 {
+// filterIssuesByState는 서버가 준 상태(`OPEN`, `CLOSED`)를 대소문자 없이 견주어 거른다. state가
+// `all`이면 거르지 않는다.
+func filterIssuesByState(issues []api.MyIssue, state string) []api.MyIssue {
+	if strings.EqualFold(state, "all") {
+		return issues
+	}
+	var kept []api.MyIssue
+	for _, issue := range issues {
+		if strings.EqualFold(issue.State, state) {
+			kept = append(kept, issue)
+		}
+	}
+	return kept
+}
+
+func printIssueStatusSection(out io.Writer, heading string, issues []api.MyIssue) {
+	fmt.Fprintf(out, "%s (%d건)\n", heading, len(issues))
+	if len(issues) == 0 {
 		fmt.Fprintf(out, "  (없음)\n")
 	}
-	for _, issue := range section.Items {
-		fmt.Fprintf(out, "  #%s\t%s\n", num(issue, "number"), str(issue, "title"))
+	for _, issue := range issues {
+		fmt.Fprintf(out, "  %s/%s#%d\t%s\n", issue.Owner, issue.Project.Name, issue.Number, issue.Title)
 	}
 	fmt.Fprintln(out)
 }
