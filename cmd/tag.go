@@ -7,10 +7,9 @@ import (
 	"github.com/yona-projects/yona-cli/internal/api"
 )
 
-// newTagCmd는 "git tag"/GitHub 저장소의 태그 관리에 대응 — yona-wiki P3-10이 추가한
-// /api/v1/projects/{owner}/{project}/tags를 그대로 감싼다. gh CLI에는 독립된 최상위 "gh tag"가
-// 없지만(태그는 gh release에 종속되거나 순수 git으로 다룸 — P3-10 계획 문서 조사 참고) yona는
-// 릴리즈 개념이 없어 이 명령이 곧 태그 관리의 유일한 CLI 경로다.
+// newTagCmd는 "git tag"/GitHub 저장소의 태그 관리에 대응하며 서버의 `$P/tags`를 감싼다.
+// gh CLI에는 독립된 최상위 "gh tag"가 없지만 yona는 릴리즈 개념이 없어 이 명령이 곧 태그 관리의
+// 유일한 CLI 경로다.
 func newTagCmd(ctx *cmdContext) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "tag",
@@ -49,16 +48,20 @@ func newTagListCmd(ctx *cmdContext) *cobra.Command {
 			}
 			for _, t := range tags {
 				kind := "lightweight"
-				if annotated, ok := t["annotated"].(bool); ok && annotated {
+				if t.Annotated {
 					kind = "annotated"
 				}
-				fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\n", str(t, "name"), kind, str(t, "targetCommitId"))
+				commit := "-"
+				if t.Commit != nil {
+					commit = t.Commit.ID
+				}
+				fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\n", t.Name, kind, commit)
 			}
 			return nil
 		},
 	}
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (생략 시 현재 디렉터리의 git origin remote로 자동감지)`)
-	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json name,annotated,targetCommitId)")
+	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json name,annotated,commit)")
 	return cmd
 }
 
@@ -85,7 +88,11 @@ func newTagCreateCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "태그 %s 생성됨 (대상 커밋: %s)\n", str(tag, "name"), str(tag, "targetCommitId"))
+			commit := "-"
+			if tag.Commit != nil {
+				commit = tag.Commit.ID
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "태그 %s 생성됨 (대상 커밋: %s)\n", tag.Name, commit)
 			return nil
 		},
 	}

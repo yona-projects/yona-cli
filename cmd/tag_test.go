@@ -14,12 +14,12 @@ import (
 func TestTagList_PrintsTable(t *testing.T) {
 	isolateConfigDir(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/tags", r.URL.Path)
+		assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets/tags", r.URL.Path)
 		assert.Equal(t, http.MethodGet, r.Method)
-		_, _ = w.Write([]byte(`[
-			{"name":"v1.0","targetCommitId":"abc123","annotated":false,"message":null,"tagger":"alice"},
-			{"name":"v2.0","targetCommitId":"def456","annotated":true,"message":"릴리즈 메모","tagger":"bob"}
-		]`))
+		_, _ = w.Write([]byte(`{"tags":[
+			{"name":"v1.0","annotated":false,"commit":{"id":"abc123","date":"2026-10-29"}},
+			{"name":"v2.0","annotated":true,"message":"릴리즈 메모","tagger":{"name":"bob","date":"2026-10-30"},"commit":{"id":"def456"}}
+		]}`))
 	}))
 	defer server.Close()
 
@@ -35,7 +35,7 @@ func TestTagList_PrintsTable(t *testing.T) {
 func TestTagList_NoTags_PrintsPlaceholder(t *testing.T) {
 	isolateConfigDir(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`[]`))
+		_, _ = w.Write([]byte(`{"tags":[]}`))
 	}))
 	defer server.Close()
 
@@ -48,7 +48,7 @@ func TestTagList_NoTags_PrintsPlaceholder(t *testing.T) {
 func TestTagList_JSONFlag_FiltersFields(t *testing.T) {
 	isolateConfigDir(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`[{"name":"v1.0","targetCommitId":"abc123","annotated":false}]`))
+		_, _ = w.Write([]byte(`{"tags":[{"name":"v1.0","annotated":false,"commit":{"id":"abc123"}}]}`))
 	}))
 	defer server.Close()
 
@@ -59,7 +59,7 @@ func TestTagList_JSONFlag_FiltersFields(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(out), &got))
 	require.Len(t, got, 1)
 	assert.Equal(t, "v1.0", got[0]["name"])
-	_, hasCommit := got[0]["targetCommitId"]
+	_, hasCommit := got[0]["commit"]
 	assert.False(t, hasCommit)
 }
 
@@ -67,12 +67,12 @@ func TestTagCreate_SendsNameOnly_ForLightweightTag(t *testing.T) {
 	isolateConfigDir(t)
 	var gotBody map[string]interface{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/tags", r.URL.Path)
+		assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets/tags", r.URL.Path)
 		assert.Equal(t, http.MethodPost, r.Method)
 		data, _ := io.ReadAll(r.Body)
 		require.NoError(t, json.Unmarshal(data, &gotBody))
 		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write([]byte(`{"name":"v1.0","targetCommitId":"abc123","annotated":false}`))
+		_, _ = w.Write([]byte(`{"result":{"name":"v1.0","annotated":false,"commit":{"id":"abc123"}}}`))
 	}))
 	defer server.Close()
 
@@ -93,7 +93,7 @@ func TestTagCreate_WithMessageAndTarget_SendsBoth(t *testing.T) {
 		data, _ := io.ReadAll(r.Body)
 		require.NoError(t, json.Unmarshal(data, &gotBody))
 		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write([]byte(`{"name":"v2.0","targetCommitId":"def456","annotated":true,"message":"릴리즈 메모"}`))
+		_, _ = w.Write([]byte(`{"result":{"name":"v2.0","annotated":true,"message":"릴리즈 메모","commit":{"id":"def456"}}}`))
 	}))
 	defer server.Close()
 
@@ -110,7 +110,7 @@ func TestTagCreate_WithMessageAndTarget_SendsBoth(t *testing.T) {
 func TestTagDelete_DeletesTag(t *testing.T) {
 	isolateConfigDir(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/tags/v1.0", r.URL.Path)
+		assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets/tags/v1.0", r.URL.Path)
 		assert.Equal(t, http.MethodDelete, r.Method)
 		w.WriteHeader(http.StatusNoContent)
 	}))

@@ -12,146 +12,122 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestListProjects_ParsesResponse(t *testing.T) {
-	var gotPath string
+// 명세(`ProjectDetail`)와 같은 모양의 프로젝트 한 건.
+const projectDetailJSON = `{"id":7,"owner":"acme","name":"widgets","overview":"설명","vcs":"GIT","scope":"PUBLIC",
+ "createdAt":"2026-10-30","url":"http://x/acme/widgets","originalProject":{"owner":"up","name":"widgets"},
+ "organization":"acme","menus":{"code":true,"issue":true,"pullRequest":false,"review":true,"milestone":true,"board":true}}`
+
+func TestListProjects_DecodesProjectsWrapper(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotPath = r.URL.Path
-		_, _ = w.Write([]byte(`[{"id":1,"owner":"acme","name":"widgets","overview":"desc","vcs":"GIT","scope":"PUBLIC"}]`))
+		assert.Equal(t, "/-_-api/v1/owners/acme/projects", r.URL.Path)
+		_, _ = w.Write([]byte(`{"projects":[` + projectDetailJSON + `]}`))
 	}))
 	defer server.Close()
 
-	client := NewClient(server.URL, "t")
-	projects, err := client.ListProjects(context.Background(), "acme")
+	projects, err := NewClient(server.URL, "t").ListProjects(context.Background(), "acme")
 
 	require.NoError(t, err)
-	assert.Equal(t, "/api/v1/projects/acme", gotPath)
 	require.Len(t, projects, 1)
 	assert.Equal(t, "widgets", projects[0].Name)
 	assert.Equal(t, "PUBLIC", projects[0].Scope)
+	assert.False(t, projects[0].Menus.PullRequest)
+	assert.Equal(t, "up", projects[0].OriginalProject.Owner)
 }
 
-func TestGetProject_ParsesResponse(t *testing.T) {
+func TestGetProject_DecodesUnwrappedDetail(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets", r.URL.Path)
-		_, _ = w.Write([]byte(`{"id":1,"owner":"acme","name":"widgets","overview":"","vcs":"GIT","scope":"PUBLIC"}`))
+		assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets", r.URL.Path)
+		_, _ = w.Write([]byte(projectDetailJSON))
 	}))
 	defer server.Close()
 
-	client := NewClient(server.URL, "t")
-	project, err := client.GetProject(context.Background(), "acme", "widgets")
+	p, err := NewClient(server.URL, "t").GetProject(context.Background(), "acme", "widgets")
 
 	require.NoError(t, err)
-	assert.Equal(t, int64(1), project.ID)
-	assert.Equal(t, "widgets", project.Name)
+	assert.EqualValues(t, 7, p.ID)
+	assert.Equal(t, "설명", p.Overview)
 }
 
-func TestGetProject_ReturnsAPIErrorOnNotFound(t *testing.T) {
+func TestCreateUserProject_PostsToUserProjects(t *testing.T) {
+	var gotBody map[string]interface{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusNotFound)
-	}))
-	defer server.Close()
-
-	client := NewClient(server.URL, "t")
-	_, err := client.GetProject(context.Background(), "acme", "missing")
-
-	require.Error(t, err)
-	var apiErr *APIError
-	require.ErrorAs(t, err, &apiErr)
-	assert.Equal(t, http.StatusNotFound, apiErr.StatusCode)
-}
-
-func TestCreateProject_PostsToBarePath(t *testing.T) {
-	var gotPath string
-	var gotBody CreateProjectRequest
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotPath = r.URL.Path
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, "/-_-api/v1/user/projects", r.URL.Path)
 		data, _ := io.ReadAll(r.Body)
 		require.NoError(t, json.Unmarshal(data, &gotBody))
 		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write([]byte(`{"id":9,"owner":"acme","name":"newproj"}`))
+		_, _ = w.Write([]byte(`{"result":` + projectDetailJSON + `}`))
 	}))
 	defer server.Close()
 
-	client := NewClient(server.URL, "t")
-	project, err := client.CreateProject(context.Background(), CreateProjectRequest{Owner: "acme", Name: "newproj"})
+	p, err := NewClient(server.URL, "t").CreateUserProject(context.Background(), CreateProjectRequest{Name: "widgets", Description: "d", Scope: "PRIVATE", VCS: "GIT"})
 
 	require.NoError(t, err)
-	assert.Equal(t, "/api/v1/projects", gotPath)
-	assert.Equal(t, "acme", gotBody.Owner)
-	assert.Equal(t, "newproj", gotBody.Name)
-	assert.EqualValues(t, 9, project.ID)
+	assert.Equal(t, map[string]interface{}{"name": "widgets", "description": "d", "scope": "PRIVATE", "vcs": "GIT"}, gotBody)
+	assert.Equal(t, "widgets", p.Name)
 }
 
-func TestForkProject_PostsToForkPath(t *testing.T) {
+func TestCreateOrgProject_PostsToOrgProjects(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/fork", r.URL.Path)
-		assert.Equal(t, http.MethodPost, r.Method)
-		_, _ = w.Write([]byte(`{"owner":"bob","name":"widgets"}`))
+		assert.Equal(t, "/-_-api/v1/orgs/acme/projects", r.URL.Path)
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"result":` + projectDetailJSON + `}`))
 	}))
 	defer server.Close()
 
-	client := NewClient(server.URL, "t")
-	forked, err := client.ForkProject(context.Background(), "acme", "widgets", ForkProjectRequest{})
+	p, err := NewClient(server.URL, "t").CreateOrgProject(context.Background(), "acme", CreateProjectRequest{Name: "widgets"})
 
 	require.NoError(t, err)
-	assert.Equal(t, "bob", forked["owner"])
+	assert.Equal(t, "acme", p.Owner)
 }
 
-func TestForkProject_SendsDestinationOwnerAndName(t *testing.T) {
-	var gotBody ForkProjectRequest
+func TestForkProject_PostsToForks(t *testing.T) {
+	var gotBody map[string]interface{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewDecoder(r.Body).Decode(&gotBody)
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"owner":"some-org","name":"widgets"}`))
-	}))
-	defer server.Close()
-
-	client := NewClient(server.URL, "t")
-	forked, err := client.ForkProject(context.Background(), "acme", "widgets", ForkProjectRequest{
-		DestinationOwner: "some-org",
-		DestinationName:  "renamed-widgets",
-	})
-
-	require.NoError(t, err)
-	assert.Equal(t, "some-org", gotBody.DestinationOwner)
-	assert.Equal(t, "renamed-widgets", gotBody.DestinationName)
-	assert.Equal(t, "some-org", forked["owner"])
-}
-
-func TestUpdateProject_PatchesSettingsPath(t *testing.T) {
-	var gotMethod, gotPath string
-	var gotBody UpdateProjectRequest
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotMethod = r.Method
-		gotPath = r.URL.Path
+		assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets/forks", r.URL.Path)
 		data, _ := io.ReadAll(r.Body)
 		require.NoError(t, json.Unmarshal(data, &gotBody))
-		_, _ = w.Write([]byte(`{"id":1}`))
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"result":{"id":8,"owner":"bob","name":"widgets","url":"u","menus":{}}}`))
 	}))
 	defer server.Close()
 
-	client := NewClient(server.URL, "t")
-	_, err := client.UpdateProject(context.Background(), "acme", "widgets", UpdateProjectRequest{Overview: "새 설명", ProjectScope: "PUBLIC"})
+	p, err := NewClient(server.URL, "t").ForkProject(context.Background(), "acme", "widgets", ForkProjectRequest{Owner: "bob"})
 
 	require.NoError(t, err)
-	assert.Equal(t, http.MethodPatch, gotMethod)
-	assert.Equal(t, "/api/v1/projects/acme/widgets/settings", gotPath)
-	assert.Equal(t, "새 설명", gotBody.Overview)
+	assert.Equal(t, map[string]interface{}{"owner": "bob"}, gotBody)
+	assert.Equal(t, "bob", p.Owner)
 }
 
-func TestDeleteProject_DeletesSettingsPath(t *testing.T) {
-	var gotMethod, gotPath string
+func TestUpdateProject_PatchesOnlyGivenFields(t *testing.T) {
+	var gotBody map[string]interface{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotMethod = r.Method
-		gotPath = r.URL.Path
-		_, _ = w.Write([]byte(`{"status":"success"}`))
+		assert.Equal(t, http.MethodPatch, r.Method)
+		assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets", r.URL.Path)
+		data, _ := io.ReadAll(r.Body)
+		require.NoError(t, json.Unmarshal(data, &gotBody))
+		_, _ = w.Write([]byte(`{"result":` + projectDetailJSON + `}`))
 	}))
 	defer server.Close()
 
-	client := NewClient(server.URL, "t")
-	err := client.DeleteProject(context.Background(), "acme", "widgets")
+	branch := "develop"
+	_, err := NewClient(server.URL, "t").UpdateProject(context.Background(), "acme", "widgets", UpdateProjectRequest{DefaultBranch: &branch})
+
+	require.NoError(t, err)
+	assert.Equal(t, map[string]interface{}{"defaultBranch": "develop"}, gotBody)
+}
+
+func TestDeleteProject_SendsDeleteAndAccepts204(t *testing.T) {
+	var gotMethod, gotPath string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod, gotPath = r.Method, r.URL.Path
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+
+	err := NewClient(server.URL, "t").DeleteProject(context.Background(), "acme", "widgets")
 
 	require.NoError(t, err)
 	assert.Equal(t, http.MethodDelete, gotMethod)
-	assert.Equal(t, "/api/v1/projects/acme/widgets/settings", gotPath)
+	assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets", gotPath)
 }

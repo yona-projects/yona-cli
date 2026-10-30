@@ -41,7 +41,7 @@ func newProjectListCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			// 서버 GET /api/v1/projects/{owner}는 페이지네이션이 없어(List<Project> 전체 반환)
+			// 서버 GET /owners/{owner}/projects는 쪽 나누기가 없어(전체 반환)
 			// -L/--limit은 클라이언트 사이드 슬라이싱으로 처리한다.
 			if limit > 0 && limit < len(projects) {
 				projects = projects[:limit]
@@ -64,9 +64,8 @@ func newProjectListCmd(ctx *cmdContext) *cobra.Command {
 	return cmd
 }
 
-// yona-wiki P3-02 계획 문서의 명령 예시("yona project view <name>")는 프로젝트 이름 하나만
-// 받는 것처럼 보이지만, 서버 API(GET /api/v1/projects/{owner}/{project})는 owner도 필요하다.
-// gh CLI의 "-R owner/repo" 관례를 그대로 따라 <owner/project> 형식의 단일 인자로 받는다.
+// 서버 API(GET /owners/{owner}/projects/{projectName})는 소유자와 프로젝트 이름이 모두
+// 필요하다. gh CLI의 "-R owner/repo" 관례를 따라 <owner/project> 형식의 단일 인자로 받는다.
 func newProjectViewCmd(ctx *cmdContext) *cobra.Command {
 	var jsonFields string
 	var web bool
@@ -107,14 +106,15 @@ func newProjectViewCmd(ctx *cmdContext) *cobra.Command {
 	return cmd
 }
 
-// newProjectCreateCmd는 "gh repo create" 대응 — yona-wiki P3-02 4라운드가 추가한
-// POST /api/v1/projects(bare)를 그대로 감싼다. 이 경로는 어떤 Fine-grained 스코프 패턴과도
-// 매칭되지 않아 세션 로그인/레거시 전권 토큰으로만 성공한다(계획 문서에 의도적 설계로 기록됨).
+// newProjectCreateCmd는 "gh repo create" 대응이다. 소유자가 로그인한 본인이면
+// `POST /user/projects`, 아니면 조직으로 보고 `POST /orgs/{org}/projects`를 부른다(조직 관리자만
+// 가능). 본인 여부는 `GET /user`의 로그인 ID와 비교해 정한다. 공개 범위와 저장소 종류는 생략하면
+// 서버가 사이트 설정의 기본값을 쓰므로 플래그 기본값을 두지 않는다.
 func newProjectCreateCmd(ctx *cmdContext) *cobra.Command {
 	var overview, scope, vcs string
 	cmd := &cobra.Command{
 		Use:   "create <owner/name>",
-		Short: "새 프로젝트를 만든다",
+		Short: "새 프로젝트를 만든다 (owner가 본인이면 내 계정에, 아니면 그 조직에)",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			owner, name, err := parseRepo(args[0])
@@ -125,9 +125,17 @@ func newProjectCreateCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			p, err := client.CreateProject(cmd.Context(), api.CreateProjectRequest{
-				Owner: owner, Name: name, Overview: overview, ProjectScope: scope, VCS: vcs,
-			})
+			me, err := client.GetCurrentUser(cmd.Context())
+			if err != nil {
+				return err
+			}
+			req := api.CreateProjectRequest{Name: name, Description: overview, Scope: scope, VCS: vcs}
+			var p *api.Project
+			if owner == me.LoginID {
+				p, err = client.CreateUserProject(cmd.Context(), req)
+			} else {
+				p, err = client.CreateOrgProject(cmd.Context(), owner, req)
+			}
 			if err != nil {
 				return err
 			}
@@ -136,16 +144,13 @@ func newProjectCreateCmd(ctx *cmdContext) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&overview, "overview", "", "프로젝트 설명")
-	cmd.Flags().StringVar(&scope, "scope", "PUBLIC", "공개 범위 (PUBLIC 또는 PRIVATE)")
-	cmd.Flags().StringVar(&vcs, "vcs", "GIT", "버전관리시스템 (예: GIT)")
+	cmd.Flags().StringVar(&scope, "scope", "", "공개 범위 (PUBLIC, PROTECTED, PRIVATE, 생략 시 사이트 설정의 기본값)")
+	cmd.Flags().StringVar(&vcs, "vcs", "", "버전관리시스템 (GIT 또는 Subversion, 생략 시 GIT)")
 	return cmd
 }
 
-// newProjectForkCmd는 "gh repo fork" 대응 — yona-wiki P3-02 4라운드가 추가한
-// POST /api/v1/projects/{owner}/{project}/fork를 그대로 감싼다.
-// newProjectForkCmd — `gh repo fork --org`와 동일하게 --to-owner로 조직(또는 다른 목적지
-// 이름)을 지정할 수 있다. 서버(ProjectServiceImpl.forkProject())가 forker가 그 조직의
-// ORG_ADMIN인지 실제로 검증하므로, 권한이 없으면 명확한 에러 메시지와 함께 거부된다.
+// newProjectForkCmd는 "gh repo fork" 대응이며 `POST $P/forks`를 감싼다. gh의 --org처럼
+// --to-owner로 조직을 지정할 수 있고, 서버가 본인이 관리하는 조직인지 검사한다(아니면 403).
 func newProjectForkCmd(ctx *cmdContext) *cobra.Command {
 	var toOwner, toName string
 	cmd := &cobra.Command{
@@ -162,25 +167,24 @@ func newProjectForkCmd(ctx *cmdContext) *cobra.Command {
 				return err
 			}
 			forked, err := client.ForkProject(cmd.Context(), owner, project, api.ForkProjectRequest{
-				DestinationOwner: toOwner,
-				DestinationName:  toName,
+				Owner: toOwner,
+				Name:  toName,
 			})
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "%s/%s을(를) %s/%s(으)로 fork했습니다.\n", owner, project, str(forked, "owner"), str(forked, "name"))
+			fmt.Fprintf(cmd.OutOrStdout(), "%s/%s을(를) %s/%s(으)로 fork했습니다.\n", owner, project, forked.Owner, forked.Name)
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&toOwner, "to-owner", "", "fork 목적지 계정/조직 이름 (기본값: 본인 계정, 본인이 ORG_ADMIN인 조직만 지정 가능)")
-	cmd.Flags().StringVar(&toName, "to-name", "", "fork된 프로젝트 이름 (기본값: 원본과 동일)")
+	cmd.Flags().StringVar(&toOwner, "to-owner", "", "fork 목적지 계정/조직 이름 (기본값: 본인 계정, 본인이 관리하는 조직만 지정 가능)")
+	cmd.Flags().StringVar(&toName, "to-name", "", "fork된 프로젝트 이름 (기본값: 소유자에게 비어 있는 이름)")
 	return cmd
 }
 
-// newProjectEditCmd는 "gh repo edit" 대응 — yona-wiki P3-02 4라운드가 추가한
-// PATCH /api/v1/projects/{owner}/{project}/settings를 그대로 감싼다. overview/projectScope는
-// 서버에서 non-null 필수값이라(UpdateProjectRequest), 플래그로 지정하지 않으면 read-modify-write로
-// 현재 값을 GetProject()에서 읽어와 그대로 유지한다.
+// newProjectEditCmd는 "gh repo edit" 대응이며 `PATCH $P`를 감싼다. 서버가 보낸 항목만 바꾸므로
+// 플래그로 지정한 항목만 보낸다(읽고-고쳐-쓰기가 필요 없다). 프로젝트 관리자, 조직 관리자,
+// 사이트 관리자만 할 수 있다.
 func newProjectEditCmd(ctx *cmdContext) *cobra.Command {
 	var name, overview, scope, defaultBranch string
 	cmd := &cobra.Command{
@@ -192,29 +196,25 @@ func newProjectEditCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			req := api.UpdateProjectRequest{}
+			if cmd.Flags().Changed("name") {
+				req.Name = &name
+			}
+			if cmd.Flags().Changed("overview") {
+				req.Description = &overview
+			}
+			if cmd.Flags().Changed("scope") {
+				req.Scope = &scope
+			}
+			if cmd.Flags().Changed("default-branch") {
+				req.DefaultBranch = &defaultBranch
+			}
+			if req.Name == nil && req.Description == nil && req.Scope == nil && req.DefaultBranch == nil {
+				return fmt.Errorf("--name, --overview, --scope, --default-branch 중 하나는 지정해야 합니다")
+			}
 			client, err := ctx.newClient()
 			if err != nil {
 				return err
-			}
-			current, err := client.GetProject(cmd.Context(), owner, project)
-			if err != nil {
-				return err
-			}
-			req := api.UpdateProjectRequest{
-				Overview:     current.Overview,
-				ProjectScope: current.Scope,
-			}
-			if overview != "" {
-				req.Overview = overview
-			}
-			if scope != "" {
-				req.ProjectScope = scope
-			}
-			if name != "" {
-				req.Name = &name
-			}
-			if defaultBranch != "" {
-				req.DefaultBranch = &defaultBranch
 			}
 			if _, err := client.UpdateProject(cmd.Context(), owner, project, req); err != nil {
 				return err
@@ -224,15 +224,14 @@ func newProjectEditCmd(ctx *cmdContext) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&name, "name", "", "새 프로젝트 이름(개명)")
-	cmd.Flags().StringVar(&overview, "overview", "", "새 설명")
-	cmd.Flags().StringVar(&scope, "scope", "", "새 공개 범위 (PUBLIC 또는 PRIVATE)")
+	cmd.Flags().StringVar(&overview, "overview", "", "새 설명 (빈 값을 주면 설명을 비운다)")
+	cmd.Flags().StringVar(&scope, "scope", "", "새 공개 범위 (PUBLIC, PROTECTED, PRIVATE)")
 	cmd.Flags().StringVar(&defaultBranch, "default-branch", "", "새 기본 브랜치")
 	return cmd
 }
 
-// newProjectDeleteCmd는 "gh repo delete" 대응 — yona-wiki P3-02 4라운드가 추가한
-// DELETE /api/v1/projects/{owner}/{project}/settings를 그대로 감싼다. gh repo delete와 동일하게
-// 되돌릴 수 없는 작업이라 --yes로 명시적 확인을 요구한다.
+// newProjectDeleteCmd는 "gh repo delete" 대응이며 `DELETE $P`를 감싼다. 저장소와 이슈 등
+// 속한 것을 모두 지우는 되돌릴 수 없는 작업이라 --yes로 명시적 확인을 요구한다.
 func newProjectDeleteCmd(ctx *cmdContext) *cobra.Command {
 	var yes bool
 	cmd := &cobra.Command{
