@@ -9,31 +9,44 @@ import (
 	"github.com/yona-projects/yona-cli/internal/config"
 )
 
-func TestAuthLogin_WithTokenFlag_SavesConfig(t *testing.T) {
+func TestAuthLogin_WithTokenFlag_VerifiesAndSavesTokenAndUser(t *testing.T) {
 	isolateConfigDir(t)
+	f := newFakeYona(t)
 
-	out, err := runCLI(t, "", "auth", "login", "--server", "https://yona.example.com", "--token", "secret123")
+	out, err := runCLI(t, "", "auth", "login", "--server", f.URL, "--token", f.ValidToken, "--no-git-setup")
 
 	require.NoError(t, err)
-	assert.Contains(t, out, "https://yona.example.com")
-
+	assert.Contains(t, out, "jiho")
 	cfg, loadErr := config.Load()
 	require.NoError(t, loadErr)
-	assert.Equal(t, "https://yona.example.com", cfg.CurrentHost)
-	assert.Equal(t, "secret123", cfg.Hosts["https://yona.example.com"].Token)
+	assert.Equal(t, f.URL, cfg.CurrentHost)
+	assert.Equal(t, f.ValidToken, cfg.Hosts[f.URL].Token)
+	assert.Equal(t, "jiho", cfg.Hosts[f.URL].User)
 }
 
-func TestAuthLogin_PromptsForTokenWhenFlagMissing(t *testing.T) {
+func TestAuthLogin_WithTokenFlag_RejectsTokenTheServerDoesNotKnow(t *testing.T) {
 	isolateConfigDir(t)
+	f := newFakeYona(t)
 
-	out, err := runCLI(t, "typed-token\n", "auth", "login", "--server", "https://yona.example.com")
+	_, err := runCLI(t, "", "auth", "login", "--server", f.URL, "--token", "wrong", "--no-git-setup")
 
-	require.NoError(t, err)
-	assert.Contains(t, out, "Personal Access Token")
-
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "토큰")
 	cfg, loadErr := config.Load()
 	require.NoError(t, loadErr)
-	assert.Equal(t, "typed-token", cfg.Hosts["https://yona.example.com"].Token)
+	assert.Empty(t, cfg.Hosts, "확인에 실패한 토큰은 저장하지 않는다")
+}
+
+func TestAuthLogin_WithTokenFromStdin(t *testing.T) {
+	isolateConfigDir(t)
+	f := newFakeYona(t)
+
+	_, err := runCLI(t, f.ValidToken+"\n", "auth", "login", "--server", f.URL, "--with-token", "--no-git-setup")
+
+	require.NoError(t, err)
+	cfg, loadErr := config.Load()
+	require.NoError(t, loadErr)
+	assert.Equal(t, f.ValidToken, cfg.Hosts[f.URL].Token)
 }
 
 func TestAuthLogin_ErrorsWithoutServer(t *testing.T) {
@@ -47,17 +60,17 @@ func TestAuthLogin_ErrorsWithoutServer(t *testing.T) {
 
 func TestAuthLogout_RemovesStoredHost(t *testing.T) {
 	isolateConfigDir(t)
-	_, err := runCLI(t, "", "auth", "login", "--server", "https://yona.example.com", "--token", "t")
-	require.NoError(t, err)
+	f := newFakeYona(t)
+	loginTo(t, f)
 
-	out, err := runCLI(t, "", "auth", "logout", "--server", "https://yona.example.com")
+	out, err := runCLI(t, "", "auth", "logout", "--server", f.URL)
 
 	require.NoError(t, err)
 	assert.Contains(t, out, "로그아웃")
 
 	cfg, loadErr := config.Load()
 	require.NoError(t, loadErr)
-	_, ok := cfg.Hosts["https://yona.example.com"]
+	_, ok := cfg.Hosts[f.URL]
 	assert.False(t, ok)
 }
 
@@ -78,16 +91,29 @@ func TestAuthStatus_ReportsNoLoginWhenEmpty(t *testing.T) {
 	assert.Contains(t, out, "로그인된 yona 서버가 없습니다")
 }
 
-func TestAuthStatus_ListsHostsAndMasksToken(t *testing.T) {
+func TestAuthStatus_ListsHostsUserAndMasksToken(t *testing.T) {
 	isolateConfigDir(t)
-	_, err := runCLI(t, "", "auth", "login", "--server", "https://yona.example.com", "--token", "abcd1234efgh")
-	require.NoError(t, err)
+	f := newFakeYona(t)
+	f.ValidToken = "abcd1234efgh"
+	loginTo(t, f)
 
 	out, err := runCLI(t, "", "auth", "status")
 
 	require.NoError(t, err)
-	assert.True(t, strings.Contains(out, "https://yona.example.com"))
+	assert.True(t, strings.Contains(out, f.URL))
+	assert.Contains(t, out, "jiho")
 	assert.False(t, strings.Contains(out, "abcd1234efgh"))
 	assert.Contains(t, out, "abcd")
 	assert.Contains(t, out, "efgh")
+}
+
+func TestAuthToken_PrintsStoredToken(t *testing.T) {
+	isolateConfigDir(t)
+	f := newFakeYona(t)
+	loginTo(t, f)
+
+	out, err := runCLI(t, "", "auth", "token")
+
+	require.NoError(t, err)
+	assert.Equal(t, f.ValidToken+"\n", out)
 }

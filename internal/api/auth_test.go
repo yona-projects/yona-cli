@@ -1,0 +1,132 @@
+package api
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestRequestDeviceCode_PostsFormAndDecodes(t *testing.T) {
+	var gotPath, gotType, gotName, gotScope, gotAuth string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath, gotType, gotAuth = r.URL.Path, r.Header.Get("Content-Type"), r.Header.Get("Authorization")
+		_ = r.ParseForm()
+		gotName, gotScope = r.PostForm.Get("client_name"), r.PostForm.Get("scope")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"device_code":"dev123","user_code":"BCDF-GHJK","verification_uri":"https://y/users/device","verification_uri_complete":"https://y/users/device?user_code=BCDF-GHJK","expires_in":900,"interval":5}`))
+	}))
+	defer server.Close()
+
+	code, err := RequestDeviceCode(context.Background(), server.URL, "yona-cli on laptop", "repo read:org")
+
+	require.NoError(t, err)
+	assert.Equal(t, "/-_-api/v1/oauth/device/code", gotPath)
+	assert.Equal(t, "application/x-www-form-urlencoded", gotType)
+	assert.Equal(t, "yona-cli on laptop", gotName)
+	assert.Equal(t, "repo read:org", gotScope)
+	assert.Empty(t, gotAuth, "기기 코드 요청은 토큰 없이 보낸다")
+	assert.Equal(t, "dev123", code.DeviceCode)
+	assert.Equal(t, "BCDF-GHJK", code.UserCode)
+	assert.Equal(t, "https://y/users/device?user_code=BCDF-GHJK", code.VerificationURIComplete)
+	assert.Equal(t, 900, code.ExpiresIn)
+	assert.Equal(t, 5, code.Interval)
+}
+
+func TestRequestDeviceCode_ServerErrorIsReported(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"invalid_scope","error_description":"unknown scope"}`))
+	}))
+	defer server.Close()
+
+	_, err := RequestDeviceCode(context.Background(), server.URL, "", "nothing")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "invalid_scope")
+}
+
+// 서버가 pending → slow_down → 승인 순서로 답하면 간격을 늘려 가며 기다린 끝에 토큰을 돌려준다.
+func TestPollDeviceToken_WaitsThroughPendingAndSlowDown(t *testing.T) {
+	var calls int32
+	var gotGrant, gotDevice string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		gotGrant, gotDevice = r.PostForm.Get("grant_type"), r.PostForm.Get("device_code")
+		w.Header().Set("Content-Type", "application/json")
+		switch atomic.AddInt32(&calls, 1) {
+		case 1:
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":"authorization_pending"}`))
+		case 2:
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":"slow_down"}`))
+		default:
+			_, _ = w.Write([]byte(`{"access_token":"yona_pat_abc","token_type":"bearer","scope":"repo read:org"}`))
+		}
+	}))
+	defer server.Close()
+
+	var sleeps []time.Duration
+	token, err := PollDeviceToken(context.Background(), server.URL, &DeviceCode{DeviceCode: "dev123", ExpiresIn: 900, Interval: 5}, func(d time.Duration) { sleeps = append(sleeps, d) })
+
+	require.NoError(t, err)
+	assert.Equal(t, "urn:ietf:params:oauth:grant-type:device_code", gotGrant)
+	assert.Equal(t, "dev123", gotDevice)
+	assert.Equal(t, "yona_pat_abc", token.AccessToken)
+	assert.Equal(t, "repo read:org", token.Scope)
+	assert.Equal(t, []time.Duration{5 * time.Second, 5 * time.Second, 10 * time.Second}, sleeps, "첫 호출 전 간격, pending 뒤 간격, slow_down 뒤에는 5초 늘린 간격")
+}
+
+func TestPollDeviceToken_DeniedAndExpiredAreDistinctErrors(t *testing.T) {
+	for _, tc := range []struct {
+		code string
+		want error
+	}{{"access_denied", ErrDeviceAccessDenied}, {"expired_token", ErrDeviceExpired}} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":"` + tc.code + `"}`))
+		}))
+		_, err := PollDeviceToken(context.Background(), server.URL, &DeviceCode{DeviceCode: "d", ExpiresIn: 900, Interval: 1}, func(time.Duration) {})
+		server.Close()
+		assert.ErrorIs(t, err, tc.want, tc.code)
+	}
+}
+
+func TestPollDeviceToken_StopsWhenContextIsCancelled(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"authorization_pending"}`))
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, err := PollDeviceToken(ctx, server.URL, &DeviceCode{DeviceCode: "d", ExpiresIn: 900, Interval: 1}, func(time.Duration) {})
+
+	assert.ErrorIs(t, err, context.Canceled)
+}
+
+func TestGetCurrentUser_CallsUserEndpointWithToken(t *testing.T) {
+	var gotPath, gotAuth string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath, gotAuth = r.URL.Path, r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"loginId":"jiho","name":"Ji-ho","email":"j@example.com","siteAdmin":true,"scopes":["repo"]}`))
+	}))
+	defer server.Close()
+
+	user, err := NewClient(server.URL, "yona_pat_abc").GetCurrentUser(context.Background())
+
+	require.NoError(t, err)
+	assert.Equal(t, "/-_-api/v1/user", gotPath)
+	assert.Equal(t, "token yona_pat_abc", gotAuth)
+	assert.Equal(t, "jiho", user.LoginID)
+	assert.True(t, user.SiteAdmin)
+	assert.Equal(t, []string{"repo"}, user.Scopes)
+}

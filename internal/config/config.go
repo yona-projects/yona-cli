@@ -5,15 +5,27 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
 
-// Host는 한 yona 서버에 대해 저장된 인증 정보다.
+// Host는 한 yona 서버에 대해 저장된 인증 정보다. User는 토큰 주인의 로그인 ID다 — Git HTTP 인증이
+// 사용자 이름을 토큰 주인의 로그인 ID와 대조하므로 Git 자격 증명 도우미가 함께 내보낸다.
+// 옛 설정 파일에는 없을 수 있다.
 type Host struct {
 	Token string `yaml:"token"`
+	User  string `yaml:"user,omitempty"`
+}
+
+// Credential은 Git 자격 증명 도우미가 찾은 서버, 사용자 이름, 토큰이다.
+type Credential struct {
+	Server string
+	User   string
+	Token  string
 }
 
 // Config는 config.yml 파일 전체 내용을 표현한다.
@@ -113,6 +125,28 @@ func (c *Config) SetHost(server, token string) {
 	}
 	c.Hosts[server] = Host{Token: token}
 	c.CurrentHost = server
+}
+
+// SetHostUser는 SetHost와 같되 토큰 주인의 로그인 ID도 함께 저장한다.
+func (c *Config) SetHostUser(server, token, user string) {
+	c.SetHost(server, token)
+	c.Hosts[server] = Host{Token: token, User: user}
+}
+
+// LookupCredential은 Git이 물어 온 스킴(protocol)과 호스트(host, 포트가 있으면 "host:port")에 해당하는
+// 서버의 자격 증명을 찾는다. 서버 URL에 경로(컨텍스트 경로)나 끝 슬래시가 있어도 스킴과 호스트만 비교하고,
+// 호스트 이름은 대소문자를 가리지 않는다.
+func (c *Config) LookupCredential(protocol, host string) (Credential, bool) {
+	for server, entry := range c.Hosts {
+		u, err := url.Parse(server)
+		if err != nil || u.Host == "" {
+			continue
+		}
+		if strings.EqualFold(u.Scheme, protocol) && strings.EqualFold(u.Host, host) && entry.Token != "" {
+			return Credential{Server: server, User: entry.User, Token: entry.Token}, true
+		}
+	}
+	return Credential{}, false
 }
 
 // RemoveHost는 서버 URL에 대한 저장된 인증 정보를 삭제한다. 그 서버가 current host였다면

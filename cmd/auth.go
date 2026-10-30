@@ -2,41 +2,58 @@ package cmd
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/yona-projects/yona-cli/internal/api"
 	"github.com/yona-projects/yona-cli/internal/config"
-	"golang.org/x/term"
+	"github.com/yona-projects/yona-cli/internal/gitutil"
 )
 
 func newAuthCmd(ctx *cmdContext) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "auth",
-		Short: "yona 서버 인증 관리 (login/logout/status)",
+		Short: "yona 서버 인증 관리 (login/logout/status/token/setup-git)",
 	}
 	cmd.AddCommand(newAuthLoginCmd(ctx))
 	cmd.AddCommand(newAuthLogoutCmd(ctx))
 	cmd.AddCommand(newAuthStatusCmd(ctx))
+	cmd.AddCommand(newAuthTokenCmd(ctx))
+	cmd.AddCommand(newAuthSetupGitCmd(ctx))
+	cmd.AddCommand(newAuthGitCredentialCmd())
 	return cmd
 }
 
-// yona-wiki P3-02 "CLI 로그인 토큰의 기본 스코프"(2026-08-28 결정) 대응: yona auth login은
-// 사용자 본인 계정의 전체 권한을 가진 토큰(레거시 전권 토큰 또는 전체 스코프로 발급한
-// Fine-grained 토큰)을 그대로 저장하는 것을 기본 흐름으로 삼는다 — yuna 서버에 "로그인 API"
-// 자체가 없고(세션 로그인은 브라우저 폼 기반, 토큰은 웹 UI에서 발급) OAuth 유사 플로우도 없으므로
-// gh CLI의 `gh auth login --with-token`과 동일하게 "이미 발급받은 토큰 값을 CLI에 알려주는"
-// 방식으로 구현한다. 제한된 토큰을 쓰고 싶으면 --token으로 그 값을 직접 넘기면 된다(범위
-// 제한은 토큰 발급 시점에 웹 UI에서 이미 결정돼 있으므로 CLI가 별도로 스코프를 선택하지 않는다).
+// 로그인은 GitHub CLI(gh auth login)와 같은 기기 인증(Device Flow, RFC 8628)이 기본이다. 서버에서 일회용
+// 코드를 받아 보여 주면 사용자가 웹 브라우저에서 로그인해 코드를 승인하고, CLI는 그동안 기다렸다가 서버가
+// 만든 개인용 API 토큰을 받아 저장한다. 비밀번호가 CLI를 거치지 않으며 토큰은 사용자 설정의 토큰 목록에서
+// 언제든 폐기할 수 있다. 이미 발급받은 토큰이 있으면 --token(값을 직접) 또는 --with-token(표준입력)으로
+// 같은 서버에 저장할 수 있다. 어느 쪽이든 토큰 주인의 로그인 ID를 서버에서 확인해 함께 저장한다 — Git HTTP
+// 인증이 사용자 이름을 토큰 주인의 로그인 ID와 대조하기 때문이다.
+
+// pollSleep은 기기 인증의 대기를 바꿔 끼우는 자리다(시험에서 건너뛴다).
+var pollSleep = time.Sleep
+
+// defaultOpenBrowser는 승인 주소를 기본 브라우저로 연다.
+var defaultOpenBrowser = gitutil.OpenInBrowser
+
+// openBrowser는 브라우저 열기를 바꿔 끼우는 자리다(시험에서 열지 않는다).
+var openBrowser = defaultOpenBrowser
+
 func newAuthLoginCmd(ctx *cmdContext) *cobra.Command {
-	var tokenFlag string
+	var tokenFlag, scopesFlag string
+	var withToken, noBrowser, noGitSetup bool
 	cmd := &cobra.Command{
 		Use:   "login",
-		Short: "Personal Access Token으로 yona 서버에 로그인한다",
-		Long: "yona 서버 URL과 Personal Access Token을 로컬 설정 파일에 저장한다.\n" +
-			"토큰은 yona 웹 UI(사용자 설정 > API 토큰)에서 미리 발급받아야 한다.\n" +
-			"--token을 생략하면 표준입력에서 프롬프트로 입력받는다.",
+		Short: "yona 서버에 로그인한다 (기본: 브라우저 승인)",
+		Long: "yona 서버에 로그인하고 개인용 API 토큰을 로컬 설정 파일(권한 0600)에 저장한다.\n" +
+			"기본은 기기 인증이다. 화면에 나온 코드를 브라우저에서 승인하면 토큰이 발급된다.\n" +
+			"이미 발급받은 토큰이 있으면 --token <값> 또는 --with-token(표준입력)으로 저장한다.\n" +
+			"로그인하면 git clone/push가 저장된 토큰을 쓰도록 Git 자격 증명 도우미도 설정한다(--no-git-setup으로 생략).",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			server := *ctx.server
 			if server == "" {
@@ -45,57 +62,94 @@ func newAuthLoginCmd(ctx *cmdContext) *cobra.Command {
 			if server == "" {
 				return fmt.Errorf("서버 URL이 필요합니다 — --server 플래그 또는 %s 환경변수를 지정하세요", config.ServerEnvVar)
 			}
+			server = strings.TrimRight(server, "/")
+			out := cmd.OutOrStdout()
 
-			token := tokenFlag
+			token := strings.TrimSpace(tokenFlag)
+			if token == "" && withToken {
+				line, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
+				if err != nil && line == "" {
+					return fmt.Errorf("표준입력에서 토큰을 읽을 수 없습니다: %w", err)
+				}
+				token = strings.TrimSpace(line)
+				if token == "" {
+					return fmt.Errorf("토큰이 비어 있습니다")
+				}
+			}
 			if token == "" {
-				var err error
-				token, err = promptForToken(cmd)
+				issued, err := deviceLogin(cmd, server, scopesFlag, noBrowser)
 				if err != nil {
 					return err
 				}
+				token = issued
 			}
-			if strings.TrimSpace(token) == "" {
-				return fmt.Errorf("토큰이 비어 있습니다")
+
+			user, err := api.NewClient(server, token).GetCurrentUser(cmd.Context())
+			if err != nil {
+				var apiErr *api.APIError
+				if errors.As(err, &apiErr) && apiErr.StatusCode == 401 {
+					return fmt.Errorf("토큰이 올바르지 않거나 만료되었습니다 (%s)", server)
+				}
+				return fmt.Errorf("토큰 주인을 확인할 수 없습니다: %w", err)
 			}
 
 			cfg, err := config.Load()
 			if err != nil {
 				return err
 			}
-			cfg.SetHost(server, strings.TrimSpace(token))
+			cfg.SetHostUser(server, token, user.LoginID)
 			if err := config.Save(cfg); err != nil {
 				return err
 			}
+			fmt.Fprintf(out, "✓ %s 서버에 %s(으)로 로그인했습니다.\n", server, user.LoginID)
 
-			fmt.Fprintf(cmd.OutOrStdout(), "%s 서버에 로그인했습니다.\n", server)
+			if !noGitSetup {
+				if err := setupGitCredential(server); err != nil {
+					fmt.Fprintf(cmd.ErrOrStderr(), "! Git 자격 증명 도우미를 설정하지 못했습니다(%v). 나중에 'yona auth setup-git'으로 설정하세요.\n", err)
+				} else {
+					fmt.Fprintf(out, "✓ Git 자격 증명 도우미를 설정했습니다. 이제 git clone/push가 저장된 토큰을 씁니다.\n")
+				}
+			}
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&tokenFlag, "token", "", "저장할 Personal Access Token (생략 시 프롬프트로 입력)")
+	cmd.Flags().StringVar(&tokenFlag, "token", "", "이미 발급받은 토큰을 직접 지정한다(기기 인증을 건너뜀)")
+	cmd.Flags().BoolVar(&withToken, "with-token", false, "표준입력 한 줄을 토큰으로 읽는다(기기 인증을 건너뜀)")
+	cmd.Flags().StringVar(&scopesFlag, "scopes", "", "기기 인증에서 요청할 범위(쉼표나 공백으로 구분, 생략 시 서버 기본: 모든 일반 범위)")
+	cmd.Flags().BoolVar(&noBrowser, "no-browser", false, "브라우저를 열지 않고 주소와 코드만 보여 준다")
+	cmd.Flags().BoolVar(&noGitSetup, "no-git-setup", false, "Git 자격 증명 도우미를 설정하지 않는다")
 	return cmd
 }
 
-// promptForToken은 표준입력이 실제 터미널(TTY)이면 golang.org/x/term으로 입력을 화면에 표시하지
-// 않고 받는다. 테스트나 파이프 입력처럼 TTY가 아닌 경우(cmd.InOrStdin()이 일반 io.Reader일 때)는
-// 한 줄을 그대로 읽는다.
-func promptForToken(cmd *cobra.Command) (string, error) {
-	fmt.Fprint(cmd.OutOrStdout(), "Personal Access Token: ")
-
-	if f, ok := cmd.InOrStdin().(*os.File); ok && term.IsTerminal(int(f.Fd())) {
-		data, err := term.ReadPassword(int(f.Fd()))
-		fmt.Fprintln(cmd.OutOrStdout())
-		if err != nil {
-			return "", fmt.Errorf("토큰을 입력받을 수 없습니다: %w", err)
+// deviceLogin은 기기 인증을 진행해 발급된 토큰을 돌려준다.
+func deviceLogin(cmd *cobra.Command, server, scopes string, noBrowser bool) (string, error) {
+	out := cmd.OutOrStdout()
+	scope := strings.Join(strings.FieldsFunc(scopes, func(r rune) bool { return r == ',' || r == ' ' }), " ")
+	code, err := api.RequestDeviceCode(cmd.Context(), server, deviceClientName(), scope)
+	if err != nil {
+		return "", err
+	}
+	fmt.Fprintf(out, "! 먼저 아래 일회용 코드를 복사하세요: %s\n", code.UserCode)
+	fmt.Fprintf(out, "  브라우저에서 아래 주소를 열어 로그인하고 코드를 승인하세요:\n  %s\n", code.VerificationURIComplete)
+	if !noBrowser {
+		if err := openBrowser(code.VerificationURIComplete); err != nil {
+			fmt.Fprintf(out, "  (브라우저를 열 수 없어 주소만 보여 드립니다: %v)\n", err)
 		}
-		return string(data), nil
 	}
+	fmt.Fprintln(out, "  승인을 기다리는 중입니다...")
+	token, err := api.PollDeviceToken(cmd.Context(), server, code, pollSleep)
+	if err != nil {
+		return "", err
+	}
+	return token.AccessToken, nil
+}
 
-	reader := bufio.NewReader(cmd.InOrStdin())
-	line, err := reader.ReadString('\n')
-	if err != nil && line == "" {
-		return "", fmt.Errorf("토큰을 입력받을 수 없습니다: %w", err)
+// deviceClientName은 승인 화면과 토큰 이름에 쓰이는 기기 이름이다("yona-cli on <호스트 이름>").
+func deviceClientName() string {
+	if host, err := os.Hostname(); err == nil && host != "" {
+		return "yona-cli on " + host
 	}
-	return strings.TrimRight(line, "\r\n"), nil
+	return "yona-cli"
 }
 
 func newAuthLogoutCmd(ctx *cmdContext) *cobra.Command {
@@ -145,6 +199,9 @@ func newAuthStatusCmd(ctx *cmdContext) *cobra.Command {
 					marker = "* "
 				}
 				fmt.Fprintf(cmd.OutOrStdout(), "%s%s\n", marker, server)
+				if host.User != "" {
+					fmt.Fprintf(cmd.OutOrStdout(), "    사용자: %s\n", host.User)
+				}
 				fmt.Fprintf(cmd.OutOrStdout(), "    토큰: %s\n", maskToken(host.Token))
 			}
 			return nil

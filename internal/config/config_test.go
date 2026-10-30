@@ -214,3 +214,49 @@ func TestRemoveAlias_ReturnsFalseWhenNotRegistered(t *testing.T) {
 
 	assert.False(t, cfg.RemoveAlias("unknown"))
 }
+
+func TestSetHostUser_StoresLoginIDNextToTheToken(t *testing.T) {
+	withTempConfigDir(t)
+	cfg := &Config{Hosts: map[string]Host{}}
+
+	cfg.SetHostUser("https://yona.example.com", "secret-token", "jiho")
+	require.NoError(t, Save(cfg))
+
+	loaded, err := Load()
+	require.NoError(t, err)
+	assert.Equal(t, "jiho", loaded.Hosts["https://yona.example.com"].User)
+	assert.Equal(t, "secret-token", loaded.Hosts["https://yona.example.com"].Token)
+	assert.Equal(t, "https://yona.example.com", loaded.CurrentHost)
+}
+
+func TestLookupCredential_MatchesSchemeHostAndPort(t *testing.T) {
+	cfg := &Config{Hosts: map[string]Host{}}
+	cfg.SetHostUser("https://yona.example.com", "tok-a", "alice")
+	cfg.SetHostUser("http://localhost:9000", "tok-b", "bob")
+
+	host, ok := cfg.LookupCredential("https", "yona.example.com")
+	assert.True(t, ok)
+	assert.Equal(t, "https://yona.example.com", host.Server)
+	assert.Equal(t, "alice", host.User)
+	assert.Equal(t, "tok-a", host.Token)
+
+	host, ok = cfg.LookupCredential("http", "localhost:9000")
+	assert.True(t, ok)
+	assert.Equal(t, "bob", host.User)
+
+	_, ok = cfg.LookupCredential("http", "yona.example.com")
+	assert.False(t, ok, "스킴이 다르면 다른 서버다")
+	_, ok = cfg.LookupCredential("https", "other.example.com")
+	assert.False(t, ok)
+	_, ok = cfg.LookupCredential("https", "YONA.example.com")
+	assert.True(t, ok, "호스트 이름은 대소문자를 가리지 않는다")
+}
+
+func TestLookupCredential_ServerWithTrailingSlashAndContextPath(t *testing.T) {
+	cfg := &Config{Hosts: map[string]Host{}}
+	cfg.SetHostUser("https://example.com/yona/", "tok", "alice")
+
+	host, ok := cfg.LookupCredential("https", "example.com")
+	assert.True(t, ok)
+	assert.Equal(t, "tok", host.Token)
+}
