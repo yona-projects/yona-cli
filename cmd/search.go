@@ -6,14 +6,10 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// newSearchCmd는 "gh search issues/prs/repos" 대응 — yona-wiki P3-02 4라운드가 추가한
-// /api/v1/search/issues, /api/v1/search/projects와 7라운드가 추가한 /api/v1/search/prs를
-// 그대로 감싼다.
-//
-// "yona search prs"는 한동안 이 CLI에 의도적으로 구현하지 않았었다 — 착수 당시(4라운드) yona
-// SearchType enum에 PR을 색인하는 값이 없어 서버 자체에 대응 기능이 없었기 때문. 7라운드가
-// 서버에 SearchType.PULL_REQUEST + GET /api/v1/search/prs를 추가했는데 CLI 배선이 따라가지 못한
-// 채 남아있던 갭을 12라운드에서 메웠다.
+// newSearchCmd는 "gh search issues/prs/repos" 대응이다. 이슈와 프로젝트는 사이트 전체 검색
+// `GET /search?searchType=issue|project&keyword=`를, 풀 리퀘스트는 전용 경로
+// `GET /search/pullrequests?keyword=`를 감싼다(웹 통합 검색에는 풀 리퀘스트 종류가 없다).
+// 서버의 쪽 번호는 1부터이고 한 쪽은 20개로 고정이라 예전의 --size 플래그는 없앴다.
 func newSearchCmd(ctx *cmdContext) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "search",
@@ -26,10 +22,10 @@ func newSearchCmd(ctx *cmdContext) *cobra.Command {
 }
 
 func newSearchIssuesCmd(ctx *cmdContext) *cobra.Command {
-	var page, size int
+	var page int
 	var jsonFields string
 	cmd := &cobra.Command{
-		Use:   "issues <query>",
+		Use:   "issues <keyword>",
 		Short: "이슈를 검색한다",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -37,34 +33,37 @@ func newSearchIssuesCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			result, err := client.SearchIssues(cmd.Context(), args[0], page, size)
+			result, err := client.SearchIssues(cmd.Context(), args[0], page)
 			if err != nil {
 				return err
 			}
 			if cmd.Flags().Changed("json") {
-				return printJSON(cmd, result.Content, jsonFields)
+				return printJSON(cmd, result.Items, jsonFields)
 			}
-			if len(result.Content) == 0 {
+			if len(result.Items) == 0 {
 				fmt.Fprintln(cmd.OutOrStdout(), "검색 결과가 없습니다.")
 				return nil
 			}
-			for _, issue := range result.Content {
-				fmt.Fprintf(cmd.OutOrStdout(), "#%s\t%s\n", num(issue, "number"), str(issue, "title"))
+			for _, item := range result.Items {
+				number := "-"
+				if item.Number != nil {
+					number = fmt.Sprintf("%d", *item.Number)
+				}
+				fmt.Fprintf(cmd.OutOrStdout(), "%s#%s\t%s\n", item.Project, number, item.Title)
 			}
 			return nil
 		},
 	}
-	cmd.Flags().IntVar(&page, "page", 0, "페이지 번호 (0부터 시작)")
-	cmd.Flags().IntVar(&size, "size", 0, "페이지 크기 (생략 시 서버 기본값)")
-	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json number,title)")
+	cmd.Flags().IntVar(&page, "page", 0, "쪽 번호 (1부터, 생략 시 1, 한 쪽은 20개)")
+	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json number,title,project)")
 	return cmd
 }
 
 func newSearchProjectsCmd(ctx *cmdContext) *cobra.Command {
-	var page, size int
+	var page int
 	var jsonFields string
 	cmd := &cobra.Command{
-		Use:   "projects <query>",
+		Use:   "projects <keyword>",
 		Short: "프로젝트를 검색한다",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -72,34 +71,33 @@ func newSearchProjectsCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			result, err := client.SearchProjects(cmd.Context(), args[0], page, size)
+			result, err := client.SearchProjects(cmd.Context(), args[0], page)
 			if err != nil {
 				return err
 			}
 			if cmd.Flags().Changed("json") {
-				return printJSON(cmd, result.Content, jsonFields)
+				return printJSON(cmd, result.Items, jsonFields)
 			}
-			if len(result.Content) == 0 {
+			if len(result.Items) == 0 {
 				fmt.Fprintln(cmd.OutOrStdout(), "검색 결과가 없습니다.")
 				return nil
 			}
-			for _, project := range result.Content {
-				fmt.Fprintf(cmd.OutOrStdout(), "%s/%s\n", str(project, "owner"), str(project, "name"))
+			for _, project := range result.Items {
+				fmt.Fprintf(cmd.OutOrStdout(), "%s/%s\n", project.Owner, project.Name)
 			}
 			return nil
 		},
 	}
-	cmd.Flags().IntVar(&page, "page", 0, "페이지 번호 (0부터 시작)")
-	cmd.Flags().IntVar(&size, "size", 0, "페이지 크기 (생략 시 서버 기본값)")
+	cmd.Flags().IntVar(&page, "page", 0, "쪽 번호 (1부터, 생략 시 1, 한 쪽은 20개)")
 	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json owner,name)")
 	return cmd
 }
 
 func newSearchPullRequestsCmd(ctx *cmdContext) *cobra.Command {
-	var page, size int
-	var jsonFields string
+	var page int
+	var state, jsonFields string
 	cmd := &cobra.Command{
-		Use:   "prs <query>",
+		Use:   "prs <keyword>",
 		Short: "풀 리퀘스트를 검색한다",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -107,25 +105,25 @@ func newSearchPullRequestsCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			result, err := client.SearchPullRequests(cmd.Context(), args[0], page, size)
+			result, err := client.SearchPullRequests(cmd.Context(), args[0], state, page)
 			if err != nil {
 				return err
 			}
 			if cmd.Flags().Changed("json") {
-				return printJSON(cmd, result.Content, jsonFields)
+				return printJSON(cmd, result.Items, jsonFields)
 			}
-			if len(result.Content) == 0 {
+			if len(result.Items) == 0 {
 				fmt.Fprintln(cmd.OutOrStdout(), "검색 결과가 없습니다.")
 				return nil
 			}
-			for _, pr := range result.Content {
-				fmt.Fprintf(cmd.OutOrStdout(), "#%s\t%s\n", num(pr, "number"), str(pr, "title"))
+			for _, pr := range result.Items {
+				fmt.Fprintf(cmd.OutOrStdout(), "%s/%s#%d\t%s\t%s\n", pr.ToProject.Owner, pr.ToProject.Name, pr.Number, pr.State, pr.Title)
 			}
 			return nil
 		},
 	}
-	cmd.Flags().IntVar(&page, "page", 0, "페이지 번호 (0부터 시작)")
-	cmd.Flags().IntVar(&size, "size", 0, "페이지 크기 (생략 시 서버 기본값)")
-	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json number,title)")
+	cmd.Flags().StringVar(&state, "state", "", "상태로 필터링 (all, open, closed, 생략 시 서버 기본값)")
+	cmd.Flags().IntVar(&page, "page", 0, "쪽 번호 (1부터, 생략 시 1, 한 쪽은 20개)")
+	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json number,title,state)")
 	return cmd
 }

@@ -10,35 +10,33 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestListOrganizations_RequestsCorrectPath(t *testing.T) {
-	var gotPath string
+func TestListMyOrganizations_DecodesResultArray(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotPath = r.URL.String()
-		_, _ = w.Write([]byte(`{"content":[{"id":1,"name":"acme","descr":"설명"}],"totalElements":1}`))
+		assert.Equal(t, "/-_-api/v1/user/organizations", r.URL.Path)
+		_, _ = w.Write([]byte(`{"result":[{"name":"acme","description":"설명","createdAt":"2026-10-30","projectCount":3,"role":"admin"}]}`))
 	}))
 	defer server.Close()
 
-	client := NewClient(server.URL, "t")
-	page, err := client.ListOrganizations(context.Background(), "ac", 0)
+	orgs, err := NewClient(server.URL, "t").ListMyOrganizations(context.Background())
 
 	require.NoError(t, err)
-	assert.Equal(t, "/api/v1/organizations?filter=ac", gotPath)
-	require.Len(t, page.Content, 1)
-	assert.Equal(t, "acme", page.Content[0].Name)
+	require.Len(t, orgs, 1)
+	assert.Equal(t, "acme", orgs[0].Name)
+	assert.Equal(t, "admin", orgs[0].Role)
+	assert.Equal(t, 3, orgs[0].ProjectCount)
 }
 
-func TestGetOrganization_RequestsCorrectPath(t *testing.T) {
+func TestGetOrganization_UnwrapsResult(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/organizations/acme", r.URL.Path)
-		_, _ = w.Write([]byte(`{"id":1,"name":"acme","descr":"설명","projects":[{"owner":"acme","name":"widgets"}]}`))
+		assert.Equal(t, "/-_-api/v1/orgs/acme", r.URL.Path)
+		_, _ = w.Write([]byte(`{"result":{"name":"acme","description":null,"projectCount":0}}`))
 	}))
 	defer server.Close()
 
-	client := NewClient(server.URL, "t")
-	org, err := client.GetOrganization(context.Background(), "acme")
+	org, err := NewClient(server.URL, "t").GetOrganization(context.Background(), "acme")
 
 	require.NoError(t, err)
 	assert.Equal(t, "acme", org.Name)
-	require.Len(t, org.Projects, 1)
-	assert.Equal(t, "widgets", org.Projects[0].Name)
+	assert.Equal(t, "", org.Description)
+	assert.Equal(t, "", org.Role)
 }
