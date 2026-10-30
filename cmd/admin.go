@@ -3,14 +3,14 @@ package cmd
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/yona-projects/yona-cli/internal/api"
 )
 
-// yona-wiki P3-02 13라운드(TASK-0430): 웹훅/권한 "목록 조회"는 Step8.6(7라운드)이 서버에
-// JSON API(GET .../webhooks, GET .../permissions)를 신설했음에도 이 CLI가 계속 스텁으로
-// 남겨뒀던 갭이었다(internal/api/admin.go 상단 주석 참고) — 이번 라운드가 실제로 연결했다.
+// newAdminCmd는 관리자 운영 명령을 묶는다: 사이트 백업(`/admin/export`, `/admin/import`, 사이트
+// 관리자 전용), 프로젝트 웹훅(`$P/hooks`), 프로젝트 구성원(`$P/members`).
 func newAdminCmd(ctx *cmdContext) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "admin",
@@ -36,7 +36,7 @@ func newAdminBackupExportCmd(ctx *cmdContext) *cobra.Command {
 	var output string
 	cmd := &cobra.Command{
 		Use:   "export",
-		Short: "GET /site/export로 전체 데이터 백업 JSON을 내려받는다",
+		Short: "GET /admin/export로 전체 데이터 백업 JSON을 내려받는다",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := ctx.newClient()
 			if err != nil {
@@ -64,7 +64,7 @@ func newAdminBackupExportCmd(ctx *cmdContext) *cobra.Command {
 func newAdminBackupImportCmd(ctx *cmdContext) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "import <file>",
-		Short: "POST /site/import로 백업 파일을 업로드해 전체 데이터를 복원한다",
+		Short: "POST /admin/import로 백업 파일을 업로드해 전체 데이터를 복원한다",
 		Long:  "주의: 서버의 모든 테이블을 업로드한 백업으로 완전히 교체한다(부분 복원이 아님).",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -78,10 +78,16 @@ func newAdminBackupImportCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := client.ImportBackup(cmd.Context(), args[0], file); err != nil {
+			result, err := client.ImportBackup(cmd.Context(), args[0], file)
+			if err != nil {
 				return err
 			}
-			fmt.Fprintln(cmd.OutOrStdout(), "백업을 복원했습니다.")
+			// 서버는 테이블마다 따로 확정하거나 되돌린다. 되돌린 테이블이 있으면 일부만 복원된 것이다.
+			if len(result.Failed) > 0 {
+				fmt.Fprintf(cmd.OutOrStdout(), "가져온 테이블: %s\n", strings.Join(result.Imported, ", "))
+				return fmt.Errorf("일부 테이블을 가져오지 못해 되돌렸습니다: %s", strings.Join(result.Failed, ", "))
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "백업을 복원했습니다 (테이블 %d개).\n", len(result.Imported))
 			return nil
 		},
 	}
@@ -117,18 +123,24 @@ func newAdminWebhookCreateCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := client.CreateWebhook(cmd.Context(), owner, project, payloadURL, secret, gitPush, webhookType); err != nil {
+			req := api.CreateWebhookRequest{PayloadURL: payloadURL, Secret: secret, WebhookType: webhookType}
+			// --git-push를 주지 않으면 보내지 않아 서버 기본값(JSON 형식만 푸시 이벤트를 켠다)을 따른다.
+			if cmd.Flags().Changed("git-push") {
+				req.GitPush = &gitPush
+			}
+			hook, err := client.CreateWebhook(cmd.Context(), owner, project, req)
+			if err != nil {
 				return err
 			}
-			fmt.Fprintln(cmd.OutOrStdout(), "웹훅을 생성했습니다.")
+			fmt.Fprintf(cmd.OutOrStdout(), "웹훅 #%d을(를) 생성했습니다.\n", hook.ID)
 			return nil
 		},
 	}
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (필수)`)
 	cmd.Flags().StringVar(&payloadURL, "url", "", "Payload URL (필수)")
-	cmd.Flags().StringVar(&secret, "secret", "", "Authorization Token(secret)")
+	cmd.Flags().StringVar(&secret, "secret", "", "비밀 값(secret, 250자까지)")
 	cmd.Flags().BoolVar(&gitPush, "git-push", false, "git push 이벤트에도 발송할지 여부")
-	cmd.Flags().StringVar(&webhookType, "type", "SIMPLE", "웹훅 타입 (예: SIMPLE)")
+	cmd.Flags().StringVar(&webhookType, "type", "SIMPLE", "웹훅 형식 (SIMPLE, DETAIL_SLACK, DETAIL_HANGOUT_CHAT, JSON)")
 	_ = cmd.MarkFlagRequired("repo")
 	_ = cmd.MarkFlagRequired("url")
 	return cmd
@@ -165,9 +177,7 @@ func newAdminWebhookDeleteCmd(ctx *cmdContext) *cobra.Command {
 	return cmd
 }
 
-// newAdminWebhookListCmd는 GET /api/v1/projects/{owner}/{project}/webhooks를 호출한다.
-// yona-wiki P3-02 Step8.6(7라운드)이 서버에 이 JSON API를 신설했지만("서버에 API가 없어서
-// 미구현"이라던 이전 주석이 낡아 있었다) CLI 배선이 없던 갭을 13라운드(TASK-0430)가 해소했다.
+// newAdminWebhookListCmd는 `GET $P/hooks`를 호출한다. 비밀 값은 응답에 없고 hasSecret만 있다.
 func newAdminWebhookListCmd(ctx *cmdContext) *cobra.Command {
 	var repo, jsonFields string
 	cmd := &cobra.Command{
@@ -194,7 +204,7 @@ func newAdminWebhookListCmd(ctx *cmdContext) *cobra.Command {
 				return nil
 			}
 			for _, wh := range webhooks {
-				fmt.Fprintf(cmd.OutOrStdout(), "#%s\t%s\t%s\n", num(wh, "id"), str(wh, "payloadUrl"), str(wh, "webhookType"))
+				fmt.Fprintf(cmd.OutOrStdout(), "#%d\t%s\t%s\n", wh.ID, wh.PayloadURL, wh.WebhookType)
 			}
 			return nil
 		},
@@ -208,7 +218,7 @@ func newAdminWebhookListCmd(ctx *cmdContext) *cobra.Command {
 func newAdminPermissionCmd(ctx *cmdContext) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "permission",
-		Short: "프로젝트 멤버 권한 추가/변경/삭제/조회",
+		Short: "프로젝트 구성원 추가/역할 변경/제거/조회",
 	}
 	cmd.AddCommand(newAdminPermissionAddCmd(ctx))
 	cmd.AddCommand(newAdminPermissionUpdateRoleCmd(ctx))
@@ -217,36 +227,37 @@ func newAdminPermissionCmd(ctx *cmdContext) *cobra.Command {
 	return cmd
 }
 
-// resolveProjectID는 "owner/project" 표기를 web/ProjectMemberController.kt가 요구하는 숫자
-// projectId로 변환한다(GET /api/v1/projects/{owner}/{project} 응답의 id 필드 재사용).
-func resolveProjectID(ctx *cmdContext, cmd *cobra.Command, repo string) (client *api.Client, projectID int64, err error) {
-	owner, project, err := parseRepo(repo)
-	if err != nil {
-		return nil, 0, err
+// validMemberRole은 서버가 받는 프로젝트 구성원 역할(`manager`, `member`)인지 확인한다.
+func validMemberRole(role string) error {
+	if role != api.RoleManager && role != api.RoleMember {
+		return fmt.Errorf("역할은 %s 또는 %s여야 합니다 (입력값: %q)", api.RoleManager, api.RoleMember, role)
 	}
-	client, err = ctx.newClient()
-	if err != nil {
-		return nil, 0, err
-	}
-	p, err := client.GetProject(cmd.Context(), owner, project)
-	if err != nil {
-		return nil, 0, fmt.Errorf("프로젝트 id를 조회할 수 없습니다: %w", err)
-	}
-	return client, p.ID, nil
+	return nil
 }
 
+// newAdminPermissionAddCmd는 `POST $P/members`로 구성원을 더한다. 사용자는 숫자 번호가 아니라
+// 로그인 ID로 가리키며 역할을 생략하면 서버 기본값인 member이다. 이미 구성원이면 409이다.
 func newAdminPermissionAddCmd(ctx *cmdContext) *cobra.Command {
-	var repo string
+	var repo, role string
 	cmd := &cobra.Command{
 		Use:   "add <loginId>",
-		Short: "프로젝트 멤버를 추가한다",
+		Short: "프로젝트 구성원을 추가한다",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			client, projectID, err := resolveProjectID(ctx, cmd, repo)
+			owner, project, err := parseRepo(repo)
 			if err != nil {
 				return err
 			}
-			if _, err := client.AddProjectMember(cmd.Context(), projectID, args[0]); err != nil {
+			if role != "" {
+				if err := validMemberRole(role); err != nil {
+					return err
+				}
+			}
+			client, err := ctx.newClient()
+			if err != nil {
+				return err
+			}
+			if _, err := client.AddProjectMember(cmd.Context(), owner, project, args[0], role); err != nil {
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "%s님을 멤버로 추가했습니다.\n", args[0])
@@ -254,30 +265,32 @@ func newAdminPermissionAddCmd(ctx *cmdContext) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (필수)`)
+	cmd.Flags().StringVar(&role, "role", "", "역할 (manager 또는 member, 생략 시 member)")
 	_ = cmd.MarkFlagRequired("repo")
 	return cmd
 }
 
+// newAdminPermissionUpdateRoleCmd는 `PATCH $P/members/{loginId}`로 구성원의 역할을 manager와
+// member 사이에서 바꾼다.
 func newAdminPermissionUpdateRoleCmd(ctx *cmdContext) *cobra.Command {
 	var repo string
 	cmd := &cobra.Command{
-		Use:   "update-role <userId> <roleId>",
-		Short: "프로젝트 멤버의 역할을 변경한다",
+		Use:   "update-role <loginId> <manager|member>",
+		Short: "프로젝트 구성원의 역할을 변경한다",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			userID, err := parseNumberArg(args[0])
+			owner, project, err := parseRepo(repo)
 			if err != nil {
 				return err
 			}
-			roleID, err := parseNumberArg(args[1])
+			if err := validMemberRole(args[1]); err != nil {
+				return err
+			}
+			client, err := ctx.newClient()
 			if err != nil {
 				return err
 			}
-			client, projectID, err := resolveProjectID(ctx, cmd, repo)
-			if err != nil {
-				return err
-			}
-			if _, err := client.UpdateProjectMemberRole(cmd.Context(), projectID, userID, roleID); err != nil {
+			if _, err := client.UpdateProjectMemberRole(cmd.Context(), owner, project, args[0], args[1]); err != nil {
 				return err
 			}
 			fmt.Fprintln(cmd.OutOrStdout(), "역할을 변경했습니다.")
@@ -289,22 +302,24 @@ func newAdminPermissionUpdateRoleCmd(ctx *cmdContext) *cobra.Command {
 	return cmd
 }
 
+// newAdminPermissionRemoveCmd는 `DELETE $P/members/{loginId}`로 구성원을 뺀다. 소유자는 내보낼 수
+// 없다(403).
 func newAdminPermissionRemoveCmd(ctx *cmdContext) *cobra.Command {
 	var repo string
 	cmd := &cobra.Command{
-		Use:   "remove <userId>",
-		Short: "프로젝트 멤버를 제거한다",
+		Use:   "remove <loginId>",
+		Short: "프로젝트 구성원을 제거한다",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			userID, err := parseNumberArg(args[0])
+			owner, project, err := parseRepo(repo)
 			if err != nil {
 				return err
 			}
-			client, projectID, err := resolveProjectID(ctx, cmd, repo)
+			client, err := ctx.newClient()
 			if err != nil {
 				return err
 			}
-			if _, err := client.RemoveProjectMember(cmd.Context(), projectID, userID); err != nil {
+			if err := client.RemoveProjectMember(cmd.Context(), owner, project, args[0]); err != nil {
 				return err
 			}
 			fmt.Fprintln(cmd.OutOrStdout(), "멤버를 제거했습니다.")
@@ -316,16 +331,12 @@ func newAdminPermissionRemoveCmd(ctx *cmdContext) *cobra.Command {
 	return cmd
 }
 
-// newAdminPermissionListCmd는 GET /api/v1/projects/{owner}/{project}/permissions를 호출한다.
-// yona-wiki P3-02 Step8.6(7라운드)이 서버에 이 JSON API를 신설했지만("엔드포인트 자체가 없다"던
-// 이전 주석이 낡아 있었다) CLI 배선이 없던 갭을 13라운드(TASK-0430)가 해소했다. 다른
-// admin permission 명령과 달리 owner/project 이름 기반이라 resolveProjectID(숫자 id 변환)를
-// 거치지 않는다.
+// newAdminPermissionListCmd는 `GET $P/members`로 구성원과 역할을 보여 준다.
 func newAdminPermissionListCmd(ctx *cmdContext) *cobra.Command {
 	var repo, jsonFields string
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "프로젝트 멤버/권한 목록을 조회한다",
+		Short: "프로젝트 구성원과 역할을 조회한다",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			owner, project, err := parseRepo(repo)
 			if err != nil {
@@ -335,7 +346,7 @@ func newAdminPermissionListCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			members, err := client.ListProjectPermissions(cmd.Context(), owner, project)
+			members, err := client.ListProjectMembers(cmd.Context(), owner, project)
 			if err != nil {
 				return err
 			}
@@ -347,13 +358,13 @@ func newAdminPermissionListCmd(ctx *cmdContext) *cobra.Command {
 				return nil
 			}
 			for _, m := range members {
-				fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\n", num(m, "userId"), str(m, "loginId"), str(m, "roleName"))
+				fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\n", m.LoginID, m.Name, m.Role)
 			}
 			return nil
 		},
 	}
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (필수)`)
-	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json loginId,roleName)")
+	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json loginId,role)")
 	_ = cmd.MarkFlagRequired("repo")
 	return cmd
 }

@@ -5,45 +5,48 @@ import (
 	"net/http"
 )
 
-// StatusSection은 UserStatusRestApiController.StatusSectionResponse({openCount, closedCount,
-// items})와 일치한다. items는 IssueResponse/PullRequestResponse 목록이라 map으로 느슨하게 받는다
-// (IssueStatusGroup과 동일한 관례).
-type StatusSection struct {
-	OpenCount   int64                    `json:"openCount"`
-	ClosedCount int64                    `json:"closedCount"`
-	Items       []map[string]interface{} `json:"items"`
+// IssueStatusSection은 `GET /user/status`의 이슈 구역(`StatusIssueSection`)이다. 열림과 닫힘
+// 수는 읽을 수 있는 것만 센 값이고 Items는 열린 항목이다.
+type IssueStatusSection struct {
+	OpenCount   int            `json:"openCount"`
+	ClosedCount int            `json:"closedCount"`
+	Items       []IssueSummary `json:"items"`
 }
 
-// RepositoryActivityItem은 UserStatusRestApiController.RepositoryActivityItemResponse와 일치한다.
-type RepositoryActivityItem struct {
-	ID           int64  `json:"id"`
-	Title        string `json:"title"`
-	EventType    string `json:"eventType"`
-	ResourceType string `json:"resourceType"`
-	ResourceID   string `json:"resourceId"`
-	SenderID     *int64 `json:"senderId"`
-	Created      string `json:"created"`
+// PullRequestStatusSection은 풀 리퀘스트 구역(`StatusPullRequestSection`)이다. 닫힘 수에는
+// 병합된 것도 들어간다.
+type PullRequestStatusSection struct {
+	OpenCount   int           `json:"openCount"`
+	ClosedCount int           `json:"closedCount"`
+	Items       []PullRequest `json:"items"`
 }
 
-// UserStatus는 GET /api/v1/user/status의 응답 필드와 일치한다("gh status" 대응 — 이미 있던
-// GetIssueStatus(/api/v1/user/issues/status)보다 범위가 넓어 PR(담당/리뷰요청)과 저장소 활동까지
-// 포함한다). Mentions 섹션은 yuna의 MentionService가 이슈(ISSUE_POST/ISSUE_COMMENT)만 추적하고
-// PR 본문·리뷰 코멘트 멘션은 감지하지 않아 "멘션된 이슈"만 담는다(서버 쪽 주석 참고).
+// StatusNotification은 최근 알림 한 건(`StatusNotification`)이다. 이전 서버의 저장소 활동
+// (`repositoryActivity`)을 대신한다.
+type StatusNotification struct {
+	ID        int64        `json:"id"`
+	Type      string       `json:"type,omitempty"`
+	Title     string       `json:"title,omitempty"`
+	URL       string       `json:"url,omitempty"`
+	CreatedAt string       `json:"createdAt,omitempty"`
+	Sender    *UserSummary `json:"sender,omitempty"`
+}
+
+// UserStatus는 `GET /user/status`의 응답 `UserStatusResponse`다("gh status" 대응): 담당 이슈,
+// 담당 풀 리퀘스트, 리뷰 요청, 멘션된 이슈, 최근 알림 10건.
 type UserStatus struct {
-	AssignedIssues       StatusSection            `json:"assignedIssues"`
-	AssignedPullRequests StatusSection            `json:"assignedPullRequests"`
-	ReviewRequests       StatusSection            `json:"reviewRequests"`
-	MentionedIssues      StatusSection            `json:"mentionedIssues"`
-	RepositoryActivity   []RepositoryActivityItem `json:"repositoryActivity"`
+	AssignedIssues       IssueStatusSection       `json:"assignedIssues"`
+	AssignedPullRequests PullRequestStatusSection `json:"assignedPullRequests"`
+	ReviewRequests       PullRequestStatusSection `json:"reviewRequests"`
+	MentionedIssues      IssueStatusSection       `json:"mentionedIssues"`
+	Notifications        []StatusNotification     `json:"notifications"`
 }
 
-// GetUserStatus는 GET /api/v1/user/status를 호출한다. GetIssueStatus와 마찬가지로 세션 로그인/
-// 레거시 전권 토큰 또는 ISSUES+PULL_REQUESTS 두 스코프를 모두 가진 Fine-grained PAT으로 인증된다
-// (서버 쪽 ApiTokenAuthenticationFilter.userStatusApiPattern 참고 — 두 스코프 중 하나라도 없으면
-// 403).
+// GetUserStatus는 `GET /user/status`를 호출한다. 비공개 프로젝트까지 걸리므로 `repo` 범위가
+// 필요하다.
 func (c *Client) GetUserStatus(ctx context.Context) (*UserStatus, error) {
 	var out UserStatus
-	if err := c.DoJSON(ctx, http.MethodGet, "/api/v1/user/status", nil, &out); err != nil {
+	if err := c.DoJSON(ctx, http.MethodGet, apiPrefix+"/user/status", nil, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil

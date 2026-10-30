@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,15 +13,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestExportBackup_DownloadsRawJSON(t *testing.T) {
+func TestExportBackup_DownloadsRawJSONFromAdminExport(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/site/export", r.URL.Path)
+		assert.Equal(t, "/-_-api/v1/admin/export", r.URL.Path)
 		_, _ = w.Write([]byte(`{"users":[]}`))
 	}))
 	defer server.Close()
 
-	client := NewClient(server.URL, "t")
-	data, err := client.ExportBackup(context.Background())
+	data, err := NewClient(server.URL, "t").ExportBackup(context.Background())
 
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"users":[]}`, string(data))
@@ -28,149 +29,155 @@ func TestExportBackup_DownloadsRawJSON(t *testing.T) {
 func TestExportBackup_ReturnsAPIErrorWhenNotAdmin(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"message":"사이트 관리자만 쓸 수 있습니다"}`))
 	}))
 	defer server.Close()
 
-	client := NewClient(server.URL, "t")
-	_, err := client.ExportBackup(context.Background())
+	_, err := NewClient(server.URL, "t").ExportBackup(context.Background())
 
 	require.Error(t, err)
 	var apiErr *APIError
 	require.ErrorAs(t, err, &apiErr)
 	assert.Equal(t, http.StatusForbidden, apiErr.StatusCode)
+	assert.Contains(t, err.Error(), "사이트 관리자만")
 }
 
-func TestImportBackup_UploadsMultipartFile(t *testing.T) {
+func TestImportBackup_UploadsDataPartAndDecodesResult(t *testing.T) {
 	var receivedContent string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/site/import", r.URL.Path)
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, "/-_-api/v1/admin/import", r.URL.Path)
 		require.NoError(t, r.ParseMultipartForm(1<<20))
 		file, _, err := r.FormFile("data")
 		require.NoError(t, err)
 		defer file.Close()
-		buf := make([]byte, 1024)
-		n, _ := file.Read(buf)
-		receivedContent = string(buf[:n])
-		w.WriteHeader(http.StatusFound) // 302 redirect:/ 시뮬레이션
+		data, _ := io.ReadAll(file)
+		receivedContent = string(data)
+		_, _ = w.Write([]byte(`{"imported":["user","project"],"failed":["issue"]}`))
 	}))
 	defer server.Close()
 
-	client := NewClient(server.URL, "t")
-	err := client.ImportBackup(context.Background(), "backup.json", strings.NewReader(`{"a":1}`))
+	result, err := NewClient(server.URL, "t").ImportBackup(context.Background(), "backup.json", strings.NewReader(`{"a":1}`))
 
 	require.NoError(t, err)
 	assert.Equal(t, `{"a":1}`, receivedContent)
+	assert.Equal(t, []string{"user", "project"}, result.Imported)
+	assert.Equal(t, []string{"issue"}, result.Failed)
 }
 
-func TestCreateWebhook_SendsFormEncodedFields(t *testing.T) {
+func TestListWebhooks_DecodesResultArray(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/projects/acme/widgets/webhooks", r.URL.Path)
-		require.NoError(t, r.ParseForm())
-		assert.Equal(t, "https://example.com/hook", r.Form.Get("payloadUrl"))
-		assert.Equal(t, "SIMPLE", r.Form.Get("webhookType"))
-		assert.Equal(t, "true", r.Form.Get("gitPush"))
-		w.WriteHeader(http.StatusFound)
+		assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets/hooks", r.URL.Path)
+		_, _ = w.Write([]byte(`{"result":[{"id":9,"payloadUrl":"http://example.com","webhookType":"SIMPLE","gitPush":true,"hasSecret":true,"createdAt":null}]}`))
 	}))
 	defer server.Close()
 
-	client := NewClient(server.URL, "t")
-	err := client.CreateWebhook(context.Background(), "acme", "widgets", "https://example.com/hook", "", true, "SIMPLE")
+	hooks, err := NewClient(server.URL, "t").ListWebhooks(context.Background(), "acme", "widgets")
 
 	require.NoError(t, err)
+	require.Len(t, hooks, 1)
+	assert.EqualValues(t, 9, hooks[0].ID)
+	assert.True(t, hooks[0].HasSecret)
 }
 
-func TestDeleteWebhook_CallsDeletePath(t *testing.T) {
+func TestCreateWebhook_PostsJSONAndUnwrapsResult(t *testing.T) {
+	var gotBody map[string]interface{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/projects/acme/widgets/webhooks/5", r.URL.Path)
-		assert.Equal(t, http.MethodDelete, r.Method)
-		w.WriteHeader(http.StatusOK)
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets/hooks", r.URL.Path)
+		data, _ := io.ReadAll(r.Body)
+		require.NoError(t, json.Unmarshal(data, &gotBody))
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"result":{"id":9,"payloadUrl":"http://example.com","webhookType":"SIMPLE","gitPush":false,"hasSecret":false}}`))
 	}))
 	defer server.Close()
 
-	client := NewClient(server.URL, "t")
-	err := client.DeleteWebhook(context.Background(), "acme", "widgets", 5)
+	push := false
+	hook, err := NewClient(server.URL, "t").CreateWebhook(context.Background(), "acme", "widgets",
+		CreateWebhookRequest{PayloadURL: "http://example.com", WebhookType: "SIMPLE", GitPush: &push})
 
 	require.NoError(t, err)
+	assert.Equal(t, map[string]interface{}{"payloadUrl": "http://example.com", "webhookType": "SIMPLE", "gitPush": false}, gotBody)
+	assert.EqualValues(t, 9, hook.ID)
 }
 
-// TestListWebhooks_CallsListEndpoint — yona-wiki P3-02 13라운드(TASK-0430) 회귀 테스트.
-// 서버가 7라운드부터 GET /api/v1/projects/{owner}/{project}/webhooks를 지원했는데도 CLI가
-// 계속 ErrNotSupportedByServer 스텁을 반환하던 갭을 고쳤다.
-func TestListWebhooks_CallsListEndpoint(t *testing.T) {
+func TestDeleteWebhook_DeletesHookIDPath(t *testing.T) {
+	var gotMethod, gotPath string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/webhooks", r.URL.Path)
-		assert.Equal(t, http.MethodGet, r.Method)
-		_, _ = w.Write([]byte(`[{"id":5,"payloadUrl":"http://example.com","webhookType":"SIMPLE"}]`))
+		gotMethod, gotPath = r.Method, r.URL.Path
+		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer server.Close()
 
-	client := NewClient(server.URL, "t")
-	webhooks, err := client.ListWebhooks(context.Background(), "acme", "widgets")
+	err := NewClient(server.URL, "t").DeleteWebhook(context.Background(), "acme", "widgets", 9)
 
 	require.NoError(t, err)
-	require.Len(t, webhooks, 1)
-	assert.Equal(t, "http://example.com", webhooks[0]["payloadUrl"])
+	assert.Equal(t, http.MethodDelete, gotMethod)
+	assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets/hooks/9", gotPath)
 }
 
-func TestAddProjectMember_EncodesLoginIDAsQueryParam(t *testing.T) {
+func TestListProjectMembers_DecodesMembersWrapper(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/projects/3/members", r.URL.Path)
-		assert.Equal(t, "alice", r.URL.Query().Get("loginId"))
-		_, _ = w.Write([]byte(`{"status":"success"}`))
+		assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets/members", r.URL.Path)
+		_, _ = w.Write([]byte(`{"members":[{"loginId":"alice","name":"앨리스","role":"manager"}]}`))
 	}))
 	defer server.Close()
 
-	client := NewClient(server.URL, "t")
-	result, err := client.AddProjectMember(context.Background(), 3, "alice")
-
-	require.NoError(t, err)
-	assert.Equal(t, "success", result["status"])
-}
-
-func TestUpdateProjectMemberRole_UsesPutMethod(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, http.MethodPut, r.Method)
-		assert.Equal(t, "/api/projects/3/members/9/role", r.URL.Path)
-		assert.Equal(t, "2", r.URL.Query().Get("roleId"))
-		_, _ = w.Write([]byte(`{"status":"success"}`))
-	}))
-	defer server.Close()
-
-	client := NewClient(server.URL, "t")
-	_, err := client.UpdateProjectMemberRole(context.Background(), 3, 9, 2)
-
-	require.NoError(t, err)
-}
-
-func TestRemoveProjectMember_UsesDeleteMethod(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, http.MethodDelete, r.Method)
-		assert.Equal(t, "/api/projects/3/members/9", r.URL.Path)
-		_, _ = w.Write([]byte(`{"status":"success"}`))
-	}))
-	defer server.Close()
-
-	client := NewClient(server.URL, "t")
-	_, err := client.RemoveProjectMember(context.Background(), 3, 9)
-
-	require.NoError(t, err)
-}
-
-// TestListProjectPermissions_CallsListEndpoint — yona-wiki P3-02 13라운드(TASK-0430) 회귀
-// 테스트. 서버가 7라운드부터 GET /api/v1/projects/{owner}/{project}/permissions를 지원했는데도
-// CLI가 계속 ErrNotSupportedByServer 스텁을 반환하던 갭을 고쳤다.
-func TestListProjectPermissions_CallsListEndpoint(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/permissions", r.URL.Path)
-		assert.Equal(t, http.MethodGet, r.Method)
-		_, _ = w.Write([]byte(`[{"userId":9,"loginId":"alice","roleName":"manager"}]`))
-	}))
-	defer server.Close()
-
-	client := NewClient(server.URL, "t")
-	members, err := client.ListProjectPermissions(context.Background(), "acme", "widgets")
+	members, err := NewClient(server.URL, "t").ListProjectMembers(context.Background(), "acme", "widgets")
 
 	require.NoError(t, err)
 	require.Len(t, members, 1)
-	assert.Equal(t, "alice", members[0]["loginId"])
+	assert.Equal(t, "manager", members[0].Role)
+}
+
+func TestAddProjectMember_PostsLoginIDAndRole(t *testing.T) {
+	var gotBody map[string]interface{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets/members", r.URL.Path)
+		data, _ := io.ReadAll(r.Body)
+		require.NoError(t, json.Unmarshal(data, &gotBody))
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"result":{"loginId":"alice","name":"앨리스","role":"manager"}}`))
+	}))
+	defer server.Close()
+
+	member, err := NewClient(server.URL, "t").AddProjectMember(context.Background(), "acme", "widgets", "alice", RoleManager)
+
+	require.NoError(t, err)
+	assert.Equal(t, map[string]interface{}{"loginId": "alice", "role": "manager"}, gotBody)
+	assert.Equal(t, "alice", member.LoginID)
+}
+
+func TestUpdateProjectMemberRole_PatchesRole(t *testing.T) {
+	var gotBody map[string]interface{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodPatch, r.Method)
+		assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets/members/alice", r.URL.Path)
+		data, _ := io.ReadAll(r.Body)
+		require.NoError(t, json.Unmarshal(data, &gotBody))
+		_, _ = w.Write([]byte(`{"result":{"loginId":"alice","name":"앨리스","role":"member"}}`))
+	}))
+	defer server.Close()
+
+	member, err := NewClient(server.URL, "t").UpdateProjectMemberRole(context.Background(), "acme", "widgets", "alice", RoleMember)
+
+	require.NoError(t, err)
+	assert.Equal(t, map[string]interface{}{"role": "member"}, gotBody)
+	assert.Equal(t, "member", member.Role)
+}
+
+func TestRemoveProjectMember_DeletesMemberPath(t *testing.T) {
+	var gotMethod, gotPath string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod, gotPath = r.Method, r.URL.Path
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+
+	err := NewClient(server.URL, "t").RemoveProjectMember(context.Background(), "acme", "widgets", "alice")
+
+	require.NoError(t, err)
+	assert.Equal(t, http.MethodDelete, gotMethod)
+	assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets/members/alice", gotPath)
 }

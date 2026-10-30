@@ -165,7 +165,7 @@ func (c *Client) DownloadRaw(ctx context.Context, path string) ([]byte, error) {
 	return data, nil
 }
 
-// UploadMultipart는 multipart/form-data로 파일 하나를 업로드한다(예: 사이트 백업 import).
+// UploadMultipart는 multipart/form-data로 파일 하나를 업로드한다(응답 본문은 해석하지 않는다).
 func (c *Client) UploadMultipart(ctx context.Context, path, fieldName, fileName string, content io.Reader) ([]byte, error) {
 	var buf bytes.Buffer
 	writer := multipart.NewWriter(&buf)
@@ -180,7 +180,7 @@ func (c *Client) UploadMultipart(ctx context.Context, path, fieldName, fileName 
 		return nil, fmt.Errorf("multipart 폼을 마무리할 수 없습니다: %w", err)
 	}
 
-	headers := map[string]string{"Content-Type": writer.FormDataContentType()}
+	headers := map[string]string{"Content-Type": writer.FormDataContentType(), "Accept": "application/json"}
 	resp, data, err := c.RawRequest(ctx, http.MethodPost, path, &buf, headers)
 	if err != nil {
 		return nil, err
@@ -189,4 +189,18 @@ func (c *Client) UploadMultipart(ctx context.Context, path, fieldName, fileName 
 		return data, &APIError{Method: http.MethodPost, Path: path, StatusCode: resp.StatusCode, Body: string(data)}
 	}
 	return data, nil
+}
+
+// UploadMultipartJSON은 UploadMultipart로 올린 뒤 JSON 응답을 out에 디코딩한다.
+func (c *Client) UploadMultipartJSON(ctx context.Context, path, fieldName, fileName string, content io.Reader, out interface{}) error {
+	data, err := c.UploadMultipart(ctx, path, fieldName, fileName, content)
+	if err != nil {
+		return err
+	}
+	if out != nil && len(bytes.TrimSpace(data)) > 0 {
+		if err := json.Unmarshal(data, out); err != nil {
+			return fmt.Errorf("POST %s 응답 JSON을 해석할 수 없습니다: %w", path, err)
+		}
+	}
+	return nil
 }

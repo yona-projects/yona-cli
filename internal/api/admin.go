@@ -1,123 +1,154 @@
-// admin.go는 yona-wiki P3-02 Step9 조사 결과를 반영해 시작됐지만, 웹훅/권한 "목록 조회"는
-// 13라운드(TASK-0430) 기준으로 더 이상 스텁이 아니다.
-//
-// 조사 결과 요약(yuna 저장소 src/main/kotlin/com/github/search5/yona/web/ 기준):
-//   - 백업: web/SiteApiController.kt의 GET /site/export(전체 DB JSON 백업 다운로드, 사이트
-//     매니저 전용), POST /site/import(멀티파트 업로드로 전체 복원)가 실제로 존재한다. 응답이
-//     JSON API로 깔끔히 설계돼 있어(export는 순수 JSON 바이트, import는 redirect) 그대로
-//     연결했다.
-//   - 웹훅: web/WebhookController.kt에 CRUD가 존재하지만 세션/폼 기반 레거시 MVC
-//     컨트롤러다(`/projects/{owner}/{projectName}/webhooks`, `/api/v1` 네임스페이스 밖).
-//     생성(POST, form-urlencoded)과 삭제(DELETE, 빈 JSON 202/200)는 구조상 CLI에서도 그대로
-//     호출 가능해 연결했다. 목록 조회는 Step8.6(7라운드)이 `web/WebhookRestApiController.kt`
-//     (`GET /api/v1/projects/{owner}/{project}/webhooks`)를 신설했는데, 그 사실을 몰랐던 이
-//     CLI 쪽은 계속 스텁으로 남아 있었다 — 13라운드(TASK-0430)가 뒤늦게 CLI 배선을 연결했다
-//     (같은 부류의 "서버엔 있는데 CLI가 못 따라간" 갭).
-//   - 권한: web/ProjectMemberController.kt에 멤버 추가/역할변경/삭제(`/api/projects/{projectId}
-//     (숫자 ID)/members/...`)가 JSON으로 존재해 연결했다. "현재 멤버 목록 + 역할"도 마찬가지로
-//     Step8.6(7라운드)이 `web/ProjectPermissionRestApiController.kt`
-//     (`GET /api/v1/projects/{owner}/{project}/permissions`)를 신설했지만 CLI가 못 따라갔던
-//     것을 13라운드가 해소했다.
+// admin.go는 관리자 운영 명령이 쓰는 서버 REST를 감싼다: 사이트 백업(`/admin/export`,
+// `/admin/import`, 사이트 관리자 전용), 프로젝트 웹훅(`$P/hooks`), 프로젝트 구성원(`$P/members`).
+// 모두 번호가 아니라 로그인 ID와 프로젝트 이름으로 가리키며, 오류 본문은 `{"message": "..."}`이다.
 package api
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 )
 
-// ExportBackup은 GET /site/export를 호출해 전체 데이터 백업 JSON 바이트를 그대로 반환한다.
-// 사이트 매니저 권한이 필요하다(서버 쪽 checkAdmin).
+// ExportBackup은 `GET /admin/export`를 호출해 DB 전체 백업 JSON(`yobi-data-<시각>.json`의
+// 내용) 바이트를 그대로 돌려준다. 사이트 관리자이면서 `site_admin` 범위가 있는 토큰만 쓸 수
+// 있다. Git 저장소 디렉터리와 첨부 파일 본문은 들어 있지 않다.
 func (c *Client) ExportBackup(ctx context.Context) ([]byte, error) {
-	return c.DownloadRaw(ctx, "/site/export")
+	return c.DownloadRaw(ctx, apiPrefix+"/admin/export")
 }
 
-// ImportBackup은 POST /site/import에 멀티파트로 백업 파일을 업로드한다. 서버는 성공 시
-// "redirect:/"(303/302)를 반환하고 실패 시 "error/400" 뷰(HTML)를 반환한다 — 어느 쪽도 JSON이
-// 아니므로 호출부는 오류(4xx/5xx) 여부만으로 성공/실패를 판단해야 한다.
-func (c *Client) ImportBackup(ctx context.Context, fileName string, content io.Reader) error {
-	_, err := c.UploadMultipart(ctx, "/site/import", "data", fileName, content)
-	return err
+// ImportResult는 `POST /admin/import`의 응답 `SiteImportResult`다. 테이블마다 따로 확정하거나
+// 되돌리며 Imported는 가져온 테이블, Failed는 되돌린 테이블이다.
+type ImportResult struct {
+	Imported []string `json:"imported"`
+	Failed   []string `json:"failed"`
 }
 
-// CreateWebhook은 POST /projects/{owner}/{project}/webhooks를 form-urlencoded로 호출한다
-// (web/WebhookController.kt의 파라미터 이름 그대로: payloadUrl/secret/gitPush/webhookType).
-func (c *Client) CreateWebhook(ctx context.Context, owner, project, payloadURL, secret string, gitPush bool, webhookType string) error {
-	values := url.Values{
-		"payloadUrl":  {payloadURL},
-		"webhookType": {webhookType},
-		"gitPush":     {fmt.Sprintf("%t", gitPush)},
+// ImportBackup은 `POST /admin/import`에 `data` 파트(multipart)로 백업 파일을 올린다. 기존 데이터가
+// 지워지므로 되돌릴 수 없다.
+func (c *Client) ImportBackup(ctx context.Context, fileName string, content io.Reader) (*ImportResult, error) {
+	var out ImportResult
+	if err := c.UploadMultipartJSON(ctx, apiPrefix+"/admin/import", "data", fileName, content, &out); err != nil {
+		return nil, err
 	}
-	if secret != "" {
-		values.Set("secret", secret)
-	}
-	path := fmt.Sprintf("/projects/%s/%s/webhooks", owner, project)
-	_, err := c.PostForm(ctx, http.MethodPost, path, values)
-	return err
+	return &out, nil
 }
 
-// DeleteWebhook은 DELETE /projects/{owner}/{project}/webhooks/{id}를 호출한다.
+// Webhook은 서버의 `HookDetail`(웹훅 한 건)이다. 비밀 값은 응답에 없고 HasSecret만 알린다.
+// WebhookType은 `SIMPLE`, `DETAIL_SLACK`, `DETAIL_HANGOUT_CHAT`, `JSON` 중 하나이다.
+type Webhook struct {
+	ID          int64  `json:"id"`
+	PayloadURL  string `json:"payloadUrl"`
+	WebhookType string `json:"webhookType"`
+	GitPush     bool   `json:"gitPush"`
+	HasSecret   bool   `json:"hasSecret"`
+	CreatedAt   string `json:"createdAt,omitempty"`
+}
+
+// CreateWebhookRequest는 `POST $P/hooks`의 본문 `HookCreateRequest`다. payloadUrl만 필수이다.
+// GitPush를 nil로 두면 서버가 JSON 형식만 푸시 이벤트를 켠다.
+type CreateWebhookRequest struct {
+	PayloadURL  string `json:"payloadUrl"`
+	Secret      string `json:"secret,omitempty"`
+	WebhookType string `json:"webhookType,omitempty"`
+	GitPush     *bool  `json:"gitPush,omitempty"`
+}
+
+func hooksBasePath(owner, project string) string {
+	return projectPath(owner, project) + "/hooks"
+}
+
+// ListWebhooks는 `GET $P/hooks`를 호출한다(응답은 `{"result": [...]}`이고 만든 순서다).
+// 프로젝트를 고칠 수 있는 사용자만 쓸 수 있다.
+func (c *Client) ListWebhooks(ctx context.Context, owner, project string) ([]Webhook, error) {
+	var out struct {
+		Result []Webhook `json:"result"`
+	}
+	if err := c.DoJSON(ctx, http.MethodGet, hooksBasePath(owner, project), nil, &out); err != nil {
+		return nil, err
+	}
+	return out.Result, nil
+}
+
+// CreateWebhook은 `POST $P/hooks`를 호출하고 만든 웹훅(`result`)을 돌려준다.
+func (c *Client) CreateWebhook(ctx context.Context, owner, project string, req CreateWebhookRequest) (*Webhook, error) {
+	var out struct {
+		Result Webhook `json:"result"`
+	}
+	if err := c.DoJSON(ctx, http.MethodPost, hooksBasePath(owner, project), req, &out); err != nil {
+		return nil, err
+	}
+	return &out.Result, nil
+}
+
+// DeleteWebhook은 `DELETE $P/hooks/{hookId}`를 호출한다(성공하면 204, 이 프로젝트의 웹훅이
+// 아니면 404).
 func (c *Client) DeleteWebhook(ctx context.Context, owner, project string, id int64) error {
-	path := fmt.Sprintf("/projects/%s/%s/webhooks/%d", owner, project, id)
-	return c.DoJSON(ctx, http.MethodDelete, path, nil, nil)
+	return c.DoJSON(ctx, http.MethodDelete, hooksBasePath(owner, project)+"/"+strconv.FormatInt(id, 10), nil, nil)
 }
 
-// ListWebhooks는 GET /api/v1/projects/{owner}/{project}/webhooks를 호출한다(yona-wiki P3-02
-// 13라운드/TASK-0430 — 서버는 7라운드부터 지원했지만 CLI 배선이 없던 갭 해소). 응답은
-// WebhookController.listWebhooksJson()가 웹 화면과 동일한 노출 수준으로 그대로 돌려주는
-// map 목록이라 느슨하게 받는다.
-func (c *Client) ListWebhooks(ctx context.Context, owner, project string) ([]map[string]interface{}, error) {
-	var out []map[string]interface{}
-	path := fmt.Sprintf("/api/v1/projects/%s/%s/webhooks", owner, project)
-	if err := c.DoJSON(ctx, http.MethodGet, path, nil, &out); err != nil {
-		return nil, err
-	}
-	return out, nil
+// 프로젝트 구성원의 역할이다(`ProjectMember.role`).
+const (
+	RoleManager = "manager"
+	RoleMember  = "member"
+)
+
+// ProjectMember는 서버의 `ProjectMember`(프로젝트 구성원)다. Role은 `manager` 또는 `member`
+// 이다.
+type ProjectMember struct {
+	LoginID string `json:"loginId"`
+	Name    string `json:"name"`
+	Role    string `json:"role,omitempty"`
 }
 
-// AddProjectMember는 POST /api/projects/{projectId}/members?loginId=...를 호출한다
-// (web/ProjectMemberController.kt). projectId는 숫자 ID다 — owner/project 이름으로 먼저
-// GetProject를 호출해 id를 얻어야 한다(cmd 계층에서 처리).
-func (c *Client) AddProjectMember(ctx context.Context, projectID int64, loginID string) (map[string]string, error) {
-	path := fmt.Sprintf("/api/projects/%d/members?%s", projectID, url.Values{"loginId": {loginID}}.Encode())
-	var out map[string]string
-	if err := c.DoJSON(ctx, http.MethodPost, path, nil, &out); err != nil {
-		return nil, err
-	}
-	return out, nil
+func membersBasePath(owner, project string) string {
+	return projectPath(owner, project) + "/members"
 }
 
-// UpdateProjectMemberRole은 PUT /api/projects/{projectId}/members/{userId}/role?roleId=...를 호출한다.
-func (c *Client) UpdateProjectMemberRole(ctx context.Context, projectID, userID, roleID int64) (map[string]string, error) {
-	path := fmt.Sprintf("/api/projects/%d/members/%d/role?%s", projectID, userID, url.Values{"roleId": {fmt.Sprintf("%d", roleID)}}.Encode())
-	var out map[string]string
-	if err := c.DoJSON(ctx, http.MethodPut, path, nil, &out); err != nil {
+// ListProjectMembers는 `GET $P/members`를 호출한다(응답은 `{"members": [...]}`이고 사이트 관리자
+// 역할은 빠진다).
+func (c *Client) ListProjectMembers(ctx context.Context, owner, project string) ([]ProjectMember, error) {
+	var out struct {
+		Members []ProjectMember `json:"members"`
+	}
+	if err := c.DoJSON(ctx, http.MethodGet, membersBasePath(owner, project), nil, &out); err != nil {
 		return nil, err
 	}
-	return out, nil
+	return out.Members, nil
 }
 
-// RemoveProjectMember는 DELETE /api/projects/{projectId}/members/{userId}를 호출한다.
-func (c *Client) RemoveProjectMember(ctx context.Context, projectID, userID int64) (map[string]string, error) {
-	path := fmt.Sprintf("/api/projects/%d/members/%d", projectID, userID)
-	var out map[string]string
-	if err := c.DoJSON(ctx, http.MethodDelete, path, nil, &out); err != nil {
+// AddProjectMember는 `POST $P/members`로 사용자를 구성원으로 더한다. role을 비우면 서버 기본값인
+// `member`이다. 없는 사용자는 404, 이미 구성원이면 409, 역할이 틀리면 400이다.
+func (c *Client) AddProjectMember(ctx context.Context, owner, project, loginID, role string) (*ProjectMember, error) {
+	body := struct {
+		LoginID string `json:"loginId"`
+		Role    string `json:"role,omitempty"`
+	}{loginID, role}
+	var out struct {
+		Result ProjectMember `json:"result"`
+	}
+	if err := c.DoJSON(ctx, http.MethodPost, membersBasePath(owner, project), body, &out); err != nil {
 		return nil, err
 	}
-	return out, nil
+	return &out.Result, nil
 }
 
-// ListProjectPermissions는 GET /api/v1/projects/{owner}/{project}/permissions를 호출한다
-// (yona-wiki P3-02 13라운드/TASK-0430 — 서버는 7라운드부터 지원했지만 CLI 배선이 없던 갭
-// 해소). owner/project 이름 기반이라 다른 admin permission 명령(숫자 projectId 기반)과 달리
-// resolveProjectID를 거치지 않는다.
-func (c *Client) ListProjectPermissions(ctx context.Context, owner, project string) ([]map[string]interface{}, error) {
-	var out []map[string]interface{}
-	path := fmt.Sprintf("/api/v1/projects/%s/%s/permissions", owner, project)
-	if err := c.DoJSON(ctx, http.MethodGet, path, nil, &out); err != nil {
+// UpdateProjectMemberRole은 `PATCH $P/members/{loginId}`로 구성원의 역할을 `manager`와
+// `member` 사이에서 바꾼다. 구성원이 아니면 404이다.
+func (c *Client) UpdateProjectMemberRole(ctx context.Context, owner, project, loginID, role string) (*ProjectMember, error) {
+	var out struct {
+		Result ProjectMember `json:"result"`
+	}
+	path := membersBasePath(owner, project) + "/" + url.PathEscape(loginID)
+	if err := c.DoJSON(ctx, http.MethodPatch, path, map[string]string{"role": role}, &out); err != nil {
 		return nil, err
 	}
-	return out, nil
+	return &out.Result, nil
+}
+
+// RemoveProjectMember는 `DELETE $P/members/{loginId}`를 호출한다(성공하면 204). 소유자는 내보낼
+// 수 없고(403) 구성원이 아니면 404이다.
+func (c *Client) RemoveProjectMember(ctx context.Context, owner, project, loginID string) error {
+	return c.DoJSON(ctx, http.MethodDelete, membersBasePath(owner, project)+"/"+url.PathEscape(loginID), nil, nil)
 }

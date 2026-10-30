@@ -1,6 +1,8 @@
 package cmd
 
 import (
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,7 +16,7 @@ import (
 func TestAdminBackupExport_WritesToStdoutByDefault(t *testing.T) {
 	isolateConfigDir(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/site/export", r.URL.Path)
+		assert.Equal(t, "/-_-api/v1/admin/export", r.URL.Path)
 		_, _ = w.Write([]byte(`{"users":[]}`))
 	}))
 	defer server.Close()
@@ -55,12 +57,18 @@ func TestAdminBackupExport_ErrorsWhenForbidden(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestAdminBackupImport_UploadsFile(t *testing.T) {
+func TestAdminBackupImport_UploadsFileToAdminImport(t *testing.T) {
 	isolateConfigDir(t)
-	var receivedPath string
+	var receivedPath, receivedContent string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		receivedPath = r.URL.Path
-		w.WriteHeader(http.StatusFound)
+		require.NoError(t, r.ParseMultipartForm(1<<20))
+		file, _, err := r.FormFile("data")
+		require.NoError(t, err)
+		defer file.Close()
+		data, _ := io.ReadAll(file)
+		receivedContent = string(data)
+		_, _ = w.Write([]byte(`{"imported":["user","project"],"failed":[]}`))
 	}))
 	defer server.Close()
 
@@ -70,8 +78,26 @@ func TestAdminBackupImport_UploadsFile(t *testing.T) {
 	out, err := runCLI(t, "", "admin", "backup", "import", backupFile, "--server", server.URL, "--token", "t")
 
 	require.NoError(t, err)
-	assert.Equal(t, "/site/import", receivedPath)
+	assert.Equal(t, "/-_-api/v1/admin/import", receivedPath)
+	assert.Equal(t, `{"a":1}`, receivedContent)
 	assert.Contains(t, out, "복원")
+	assert.Contains(t, out, "2개")
+}
+
+// 서버는 테이블마다 따로 확정하거나 되돌린다 — 되돌린 테이블이 있으면 오류로 알린다.
+func TestAdminBackupImport_ReportsRolledBackTables(t *testing.T) {
+	isolateConfigDir(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"imported":["user"],"failed":["issue"]}`))
+	}))
+	defer server.Close()
+	backupFile := filepath.Join(t.TempDir(), "backup.json")
+	require.NoError(t, os.WriteFile(backupFile, []byte(`{}`), 0o600))
+
+	_, err := runCLI(t, "", "admin", "backup", "import", backupFile, "--server", server.URL, "--token", "t")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "issue")
 }
 
 func TestAdminBackupImport_ErrorsWhenFileMissing(t *testing.T) {
@@ -82,28 +108,53 @@ func TestAdminBackupImport_ErrorsWhenFileMissing(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestAdminWebhookCreate_PostsFormFields(t *testing.T) {
+func TestAdminWebhookCreate_PostsJSON(t *testing.T) {
 	isolateConfigDir(t)
+	var gotBody map[string]interface{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/projects/acme/widgets/webhooks", r.URL.Path)
-		require.NoError(t, r.ParseForm())
-		assert.Equal(t, "https://example.com/hook", r.Form.Get("payloadUrl"))
-		w.WriteHeader(http.StatusFound)
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets/hooks", r.URL.Path)
+		data, _ := io.ReadAll(r.Body)
+		require.NoError(t, json.Unmarshal(data, &gotBody))
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"result":{"id":9,"payloadUrl":"https://example.com/hook","webhookType":"SIMPLE","gitPush":false,"hasSecret":true}}`))
 	}))
 	defer server.Close()
 
 	out, err := runCLI(t, "", "admin", "webhook", "create", "--server", server.URL, "--token", "t",
-		"--repo", "acme/widgets", "--url", "https://example.com/hook")
+		"--repo", "acme/widgets", "--url", "https://example.com/hook", "--secret", "s3")
 
 	require.NoError(t, err)
+	assert.Equal(t, map[string]interface{}{"payloadUrl": "https://example.com/hook", "secret": "s3", "webhookType": "SIMPLE"}, gotBody)
+	assert.Contains(t, out, "#9")
 	assert.Contains(t, out, "생성했습니다")
+}
+
+func TestAdminWebhookCreate_GitPushFlagIsSentOnlyWhenGiven(t *testing.T) {
+	isolateConfigDir(t)
+	var gotBody map[string]interface{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		require.NoError(t, json.Unmarshal(data, &gotBody))
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"result":{"id":9,"payloadUrl":"u","webhookType":"JSON","gitPush":true,"hasSecret":false}}`))
+	}))
+	defer server.Close()
+
+	_, err := runCLI(t, "", "admin", "webhook", "create", "--server", server.URL, "--token", "t",
+		"--repo", "acme/widgets", "--url", "u", "--type", "JSON", "--git-push")
+
+	require.NoError(t, err)
+	assert.Equal(t, true, gotBody["gitPush"])
+	assert.Equal(t, "JSON", gotBody["webhookType"])
 }
 
 func TestAdminWebhookDelete_CallsDeleteEndpoint(t *testing.T) {
 	isolateConfigDir(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/projects/acme/widgets/webhooks/9", r.URL.Path)
+		assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets/hooks/9", r.URL.Path)
 		assert.Equal(t, http.MethodDelete, r.Method)
+		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer server.Close()
 
@@ -113,12 +164,11 @@ func TestAdminWebhookDelete_CallsDeleteEndpoint(t *testing.T) {
 	assert.Contains(t, out, "삭제했습니다")
 }
 
-// TestAdminWebhookList_PrintsWebhooks — yona-wiki P3-02 13라운드(TASK-0430) 회귀 테스트.
 func TestAdminWebhookList_PrintsWebhooks(t *testing.T) {
 	isolateConfigDir(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/webhooks", r.URL.Path)
-		_, _ = w.Write([]byte(`[{"id":9,"payloadUrl":"http://example.com","webhookType":"SIMPLE"}]`))
+		assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets/hooks", r.URL.Path)
+		_, _ = w.Write([]byte(`{"result":[{"id":9,"payloadUrl":"http://example.com","webhookType":"SIMPLE","gitPush":false,"hasSecret":false}]}`))
 	}))
 	defer server.Close()
 
@@ -129,70 +179,83 @@ func TestAdminWebhookList_PrintsWebhooks(t *testing.T) {
 	assert.Contains(t, out, "http://example.com")
 }
 
-func TestAdminPermissionAdd_ResolvesProjectIDThenAddsMember(t *testing.T) {
+// 사용자는 번호가 아니라 로그인 ID로 가리키고 프로젝트 번호를 조회하지 않는다.
+func TestAdminPermissionAdd_PostsLoginIDAndRole(t *testing.T) {
 	isolateConfigDir(t)
-	mux := http.NewServeMux()
-	mux.HandleFunc("/api/v1/projects/acme/widgets", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"id":42,"owner":"acme","name":"widgets"}`))
-	})
-	mux.HandleFunc("/api/projects/42/members", func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "alice", r.URL.Query().Get("loginId"))
-		_, _ = w.Write([]byte(`{"status":"success"}`))
-	})
-	server := httptest.NewServer(mux)
+	var gotBody map[string]interface{}
+	var requests []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.Method+" "+r.URL.Path)
+		data, _ := io.ReadAll(r.Body)
+		require.NoError(t, json.Unmarshal(data, &gotBody))
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"result":{"loginId":"alice","name":"앨리스","role":"manager"}}`))
+	}))
 	defer server.Close()
 
-	out, err := runCLI(t, "", "admin", "permission", "add", "alice", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
+	out, err := runCLI(t, "", "admin", "permission", "add", "alice", "--role", "manager", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
 
 	require.NoError(t, err)
+	assert.Equal(t, []string{"POST /-_-api/v1/owners/acme/projects/widgets/members"}, requests)
+	assert.Equal(t, map[string]interface{}{"loginId": "alice", "role": "manager"}, gotBody)
 	assert.Contains(t, out, "alice")
 }
 
-func TestAdminPermissionUpdateRole_ResolvesProjectIDThenUpdatesRole(t *testing.T) {
+func TestAdminPermissionAdd_RejectsUnknownRole(t *testing.T) {
 	isolateConfigDir(t)
-	mux := http.NewServeMux()
-	mux.HandleFunc("/api/v1/projects/acme/widgets", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"id":42}`))
-	})
-	mux.HandleFunc("/api/projects/42/members/9/role", func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, http.MethodPut, r.Method)
-		assert.Equal(t, "2", r.URL.Query().Get("roleId"))
-		_, _ = w.Write([]byte(`{"status":"success"}`))
-	})
-	server := httptest.NewServer(mux)
+
+	_, err := runCLI(t, "", "admin", "permission", "add", "alice", "--role", "owner", "--server", "http://unused.invalid", "--token", "t", "--repo", "acme/widgets")
+
+	require.Error(t, err)
+}
+
+func TestAdminPermissionUpdateRole_PatchesRole(t *testing.T) {
+	isolateConfigDir(t)
+	var gotBody map[string]interface{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodPatch, r.Method)
+		assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets/members/alice", r.URL.Path)
+		data, _ := io.ReadAll(r.Body)
+		require.NoError(t, json.Unmarshal(data, &gotBody))
+		_, _ = w.Write([]byte(`{"result":{"loginId":"alice","name":"앨리스","role":"member"}}`))
+	}))
 	defer server.Close()
 
-	out, err := runCLI(t, "", "admin", "permission", "update-role", "9", "2", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
+	out, err := runCLI(t, "", "admin", "permission", "update-role", "alice", "member", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
 
 	require.NoError(t, err)
+	assert.Equal(t, map[string]interface{}{"role": "member"}, gotBody)
 	assert.Contains(t, out, "변경했습니다")
 }
 
-func TestAdminPermissionRemove_ResolvesProjectIDThenRemoves(t *testing.T) {
+func TestAdminPermissionUpdateRole_RejectsUnknownRole(t *testing.T) {
 	isolateConfigDir(t)
-	mux := http.NewServeMux()
-	mux.HandleFunc("/api/v1/projects/acme/widgets", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"id":42}`))
-	})
-	mux.HandleFunc("/api/projects/42/members/9", func(w http.ResponseWriter, r *http.Request) {
+
+	_, err := runCLI(t, "", "admin", "permission", "update-role", "alice", "7", "--server", "http://unused.invalid", "--token", "t", "--repo", "acme/widgets")
+
+	require.Error(t, err)
+}
+
+func TestAdminPermissionRemove_DeletesMember(t *testing.T) {
+	isolateConfigDir(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, http.MethodDelete, r.Method)
-		_, _ = w.Write([]byte(`{"status":"success"}`))
-	})
-	server := httptest.NewServer(mux)
+		assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets/members/alice", r.URL.Path)
+		w.WriteHeader(http.StatusNoContent)
+	}))
 	defer server.Close()
 
-	out, err := runCLI(t, "", "admin", "permission", "remove", "9", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
+	out, err := runCLI(t, "", "admin", "permission", "remove", "alice", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
 
 	require.NoError(t, err)
 	assert.Contains(t, out, "제거했습니다")
 }
 
-// TestAdminPermissionList_PrintsMembers — yona-wiki P3-02 13라운드(TASK-0430) 회귀 테스트.
 func TestAdminPermissionList_PrintsMembers(t *testing.T) {
 	isolateConfigDir(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/permissions", r.URL.Path)
-		_, _ = w.Write([]byte(`[{"userId":9,"loginId":"alice","roleName":"manager"}]`))
+		assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets/members", r.URL.Path)
+		_, _ = w.Write([]byte(`{"members":[{"loginId":"alice","name":"앨리스","role":"manager"}]}`))
 	}))
 	defer server.Close()
 
