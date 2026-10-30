@@ -142,3 +142,15 @@ func TestAPIError_ErrorMessageIncludesStatusAndBody(t *testing.T) {
 	assert.Contains(t, err.Error(), "404")
 	assert.Contains(t, err.Error(), "not found")
 }
+
+func TestAPIError_ShowsOnlyServerMessageForJSONBody(t *testing.T) {
+	err := &APIError{Method: "GET", Path: "/x", StatusCode: 409, Body: `{"message":"충돌이 있습니다"}`}
+
+	assert.Equal(t, "GET /x: HTTP 409: 충돌이 있습니다", err.Error())
+}
+
+func TestAPIError_KeepsRawBodyWhenNotJSON(t *testing.T) {
+	err := &APIError{Method: "GET", Path: "/x", StatusCode: 502, Body: "<html>bad gateway</html>"}
+
+	assert.Equal(t, "GET /x: HTTP 502: <html>bad gateway</html>", err.Error())
+}

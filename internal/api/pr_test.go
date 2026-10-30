@@ -6,225 +6,268 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func TestListPullRequests_AppendsStateQueryParam(t *testing.T) {
-	var gotURL string
+// 명세(`PullRequestDetail`)와 같은 모양의 풀 리퀘스트 한 건.
+const prDetailJSON = `{"number":5,"id":55,"title":"기능","body":null,"state":"open",
+ "author":{"loginId":"alice","name":"앨리스"},"receiver":null,
+ "fromProject":{"owner":"forker","name":"widgets"},"toProject":{"owner":"acme","name":"widgets"},
+ "fromBranch":"feature","toBranch":"master","createdAt":"2026-10-30","updatedAt":null,"mergedAt":null,
+ "mergeable":"clean","url":"http://x/acme/widgets/pullRequest/5",
+ "assignees":[{"loginId":"bob","name":"밥"}],"labels":[{"id":2,"labelName":"bug","labelColor":"#f00","category":"Type"}],
+ "requestedReviewers":[],"approvals":{"count":1,"required":2,"approvers":[{"loginId":"carol","name":"캐럴"}]},
+ "mergeMethod":null,"mergeMethods":{},"isMerging":false,"isConflict":false}`
+
+func TestListPullRequests_SendsSpecQueryAndDecodesPage(t *testing.T) {
+	var gotPath string
+	var gotQuery map[string][]string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotURL = r.URL.String()
-		_, _ = w.Write([]byte(`[{"number":1,"title":"pr1"}]`))
-	}))
-	defer server.Close()
-
-	client := NewClient(server.URL, "t")
-	prs, err := client.ListPullRequests(context.Background(), "acme", "widgets", PullRequestListOptions{State: "OPEN"})
-
-	require.NoError(t, err)
-	assert.Equal(t, "/api/v1/projects/acme/widgets/pull-requests?state=OPEN", gotURL)
-	require.Len(t, prs, 1)
-}
-
-func TestListPullRequests_AppendsAuthorQueryParam(t *testing.T) {
-	var gotQuery url.Values
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
 		gotQuery = r.URL.Query()
-		_, _ = w.Write([]byte(`[]`))
+		_, _ = w.Write([]byte(`{"page":1,"pageSize":15,"totalPages":1,"totalCount":1,"items":[` + prDetailJSON + `]}`))
 	}))
 	defer server.Close()
 
-	client := NewClient(server.URL, "t")
-	_, err := client.ListPullRequests(context.Background(), "acme", "widgets", PullRequestListOptions{Author: "alice"})
-
-	require.NoError(t, err)
-	assert.Equal(t, "alice", gotQuery.Get("author"))
-}
-
-func TestGetPullRequest_RequestsCorrectPath(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/pull-requests/7", r.URL.Path)
-		_, _ = w.Write([]byte(`{"number":7}`))
-	}))
-	defer server.Close()
-
-	client := NewClient(server.URL, "t")
-	pr, err := client.GetPullRequest(context.Background(), "acme", "widgets", 7)
-
-	require.NoError(t, err)
-	assert.EqualValues(t, 7, pr["number"])
-}
-
-func TestCreatePullRequest_SendsRequestBody(t *testing.T) {
-	var gotBody CreatePullRequestRequest
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		data, _ := io.ReadAll(r.Body)
-		require.NoError(t, json.Unmarshal(data, &gotBody))
-		_, _ = w.Write([]byte(`{"number":1}`))
-	}))
-	defer server.Close()
-
-	client := NewClient(server.URL, "t")
-	_, err := client.CreatePullRequest(context.Background(), "acme", "widgets", CreatePullRequestRequest{
-		Title: "feature", FromProjectID: 2, FromBranch: "feature", ToBranch: "main",
+	page, err := NewClient(server.URL, "t").ListPullRequests(context.Background(), "acme", "widgets", PullRequestListOptions{
+		State: "OPEN", Query: "버그", Author: "alice", Assignee: "bob", ReviewRequested: "carol", LabelIDs: []int64{2, 3}, Page: 2, Limit: 5,
 	})
 
 	require.NoError(t, err)
-	assert.Equal(t, "feature", gotBody.Title)
-	assert.EqualValues(t, 2, gotBody.FromProjectID)
+	assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets/pullrequests", gotPath)
+	assert.Equal(t, []string{"open"}, gotQuery["state"])
+	assert.Equal(t, []string{"버그"}, gotQuery["q"])
+	assert.Equal(t, []string{"alice"}, gotQuery["author"])
+	assert.Equal(t, []string{"bob"}, gotQuery["assignee"])
+	assert.Equal(t, []string{"carol"}, gotQuery["reviewRequested"])
+	assert.Equal(t, []string{"2,3"}, gotQuery["labelIds"])
+	assert.Equal(t, []string{"2"}, gotQuery["page"])
+	assert.Equal(t, []string{"5"}, gotQuery["pageSize"])
+	require.Len(t, page.Items, 1)
+	assert.EqualValues(t, 5, page.Items[0].Number)
+	assert.Equal(t, "forker", page.Items[0].FromProject.Owner)
+	assert.Equal(t, "bug", page.Items[0].Labels[0].Name)
+	assert.Equal(t, 2, page.Items[0].Approvals.Required)
 }
 
-func TestMergePullRequest_PostsToMergePath(t *testing.T) {
+func TestListPullRequests_OmitsEmptyOptions(t *testing.T) {
+	var gotRaw string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/pull-requests/1/merge", r.URL.Path)
-		assert.Equal(t, http.MethodPost, r.Method)
-		_, _ = w.Write([]byte(`{"conflicts":false}`))
+		gotRaw = r.URL.RawQuery
+		_, _ = w.Write([]byte(`{"items":[]}`))
 	}))
 	defer server.Close()
 
-	client := NewClient(server.URL, "t")
-	result, err := client.MergePullRequest(context.Background(), "acme", "widgets", 1)
+	_, err := NewClient(server.URL, "t").ListPullRequests(context.Background(), "acme", "widgets", PullRequestListOptions{})
 
 	require.NoError(t, err)
-	assert.Equal(t, false, result["conflicts"])
+	assert.Equal(t, "", gotRaw)
 }
 
-func TestAddReviewer_PostsToReviewersPathWithNoBody(t *testing.T) {
+func TestGetPullRequest_DecodesUnwrappedDetail(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/pull-requests/1/reviewers", r.URL.Path)
-		assert.Equal(t, http.MethodPost, r.Method)
-		w.WriteHeader(http.StatusOK)
+		assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets/pullrequests/5", r.URL.Path)
+		_, _ = w.Write([]byte(prDetailJSON))
 	}))
 	defer server.Close()
 
-	client := NewClient(server.URL, "t")
-	err := client.AddReviewer(context.Background(), "acme", "widgets", 1)
+	pr, err := NewClient(server.URL, "t").GetPullRequest(context.Background(), "acme", "widgets", 5)
 
 	require.NoError(t, err)
+	assert.Equal(t, "기능", pr.Title)
+	assert.Equal(t, "", pr.Body)
+	assert.Equal(t, "alice", pr.Author.LoginID)
+	assert.Nil(t, pr.Receiver)
 }
 
-// yona-wiki P3-15(PR 승인/변경요청 워크플로) — SubmitPullRequestReview/GetPullRequestReviews.
-func TestSubmitPullRequestReview_PostsToReviewsPathWithBody(t *testing.T) {
-	var gotBody SubmitPullRequestReviewRequest
+func TestCreatePullRequest_SendsFromProjectAsOwnerAndName(t *testing.T) {
+	var gotBody map[string]interface{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/pull-requests/1/reviews", r.URL.Path)
 		assert.Equal(t, http.MethodPost, r.Method)
 		data, _ := io.ReadAll(r.Body)
 		require.NoError(t, json.Unmarshal(data, &gotBody))
 		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write([]byte(`{"state":"APPROVE"}`))
+		_, _ = w.Write([]byte(prDetailJSON))
 	}))
 	defer server.Close()
 
-	client := NewClient(server.URL, "t")
-	out, err := client.SubmitPullRequestReview(context.Background(), "acme", "widgets", 1, SubmitPullRequestReviewRequest{State: "APPROVE", Body: "LGTM"})
+	pr, err := NewClient(server.URL, "t").CreatePullRequest(context.Background(), "acme", "widgets", CreatePullRequestRequest{
+		Title: "기능", FromProject: &ProjectRef{Owner: "forker", Name: "widgets"}, FromBranch: "feature", ToBranch: "master",
+	})
 
 	require.NoError(t, err)
-	assert.Equal(t, "APPROVE", gotBody.State)
-	assert.Equal(t, "LGTM", gotBody.Body)
-	assert.Equal(t, "APPROVE", out["state"])
+	assert.Equal(t, map[string]interface{}{"owner": "forker", "name": "widgets"}, gotBody["fromProject"])
+	assert.Equal(t, "feature", gotBody["fromBranch"])
+	assert.NotContains(t, gotBody, "fromProjectId")
+	assert.EqualValues(t, 5, pr.Number)
 }
 
-func TestGetPullRequestReviews_RequestsCorrectPath(t *testing.T) {
+func TestUpdatePullRequest_PatchesOnlyGivenFields(t *testing.T) {
+	var gotBody map[string]interface{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/pull-requests/1/reviews", r.URL.Path)
-		assert.Equal(t, http.MethodGet, r.Method)
-		_, _ = w.Write([]byte(`[{"state":"APPROVE"}]`))
-	}))
-	defer server.Close()
-
-	client := NewClient(server.URL, "t")
-	out, err := client.GetPullRequestReviews(context.Background(), "acme", "widgets", 1)
-
-	require.NoError(t, err)
-	require.Len(t, out, 1)
-	assert.Equal(t, "APPROVE", out[0]["state"])
-}
-
-func TestUpdatePullRequest_UsesPatchMethodAndSendsBody(t *testing.T) {
-	var gotMethod string
-	var gotBody UpdatePullRequestRequest
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotMethod = r.Method
+		assert.Equal(t, http.MethodPatch, r.Method)
 		data, _ := io.ReadAll(r.Body)
 		require.NoError(t, json.Unmarshal(data, &gotBody))
-		_, _ = w.Write([]byte(`{"number":1}`))
+		_, _ = w.Write([]byte(prDetailJSON))
 	}))
 	defer server.Close()
 
-	client := NewClient(server.URL, "t")
-	body := "새 본문"
-	_, err := client.UpdatePullRequest(context.Background(), "acme", "widgets", 1, UpdatePullRequestRequest{Title: "새 제목", Body: &body})
+	title := "새 제목"
+	_, err := NewClient(server.URL, "t").UpdatePullRequest(context.Background(), "acme", "widgets", 5, UpdatePullRequestRequest{Title: &title})
 
 	require.NoError(t, err)
-	assert.Equal(t, http.MethodPatch, gotMethod)
-	assert.Equal(t, "새 제목", gotBody.Title)
-	require.NotNil(t, gotBody.Body)
-	assert.Equal(t, "새 본문", *gotBody.Body)
+	assert.Equal(t, map[string]interface{}{"title": "새 제목"}, gotBody)
 }
 
-func TestClosePullRequest_PostsToClosePath(t *testing.T) {
+func TestPullRequestStateTransitions_PostToActionPaths(t *testing.T) {
+	var gotMethod, gotPath string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/pull-requests/1/close", r.URL.Path)
-		assert.Equal(t, http.MethodPost, r.Method)
-		_, _ = w.Write([]byte(`{"state":"CLOSED"}`))
+		gotMethod, gotPath = r.Method, r.URL.Path
+		_, _ = w.Write([]byte(prDetailJSON))
+	}))
+	defer server.Close()
+	client := NewClient(server.URL, "t")
+	base := "/-_-api/v1/owners/acme/projects/widgets/pullrequests/5/"
+
+	_, err := client.MergePullRequest(context.Background(), "acme", "widgets", 5)
+	require.NoError(t, err)
+	assert.Equal(t, http.MethodPost, gotMethod)
+	assert.Equal(t, base+"merge", gotPath)
+
+	_, err = client.ClosePullRequest(context.Background(), "acme", "widgets", 5)
+	require.NoError(t, err)
+	assert.Equal(t, base+"close", gotPath)
+
+	_, err = client.ReopenPullRequest(context.Background(), "acme", "widgets", 5)
+	require.NoError(t, err)
+	assert.Equal(t, base+"reopen", gotPath)
+}
+
+func TestGetPullRequestFiles_DecodesFilesWrapper(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets/pullrequests/5/files", r.URL.Path)
+		_, _ = w.Write([]byte(`{"files":[
+			{"path":"b.txt","oldPath":"a.txt","status":"renamed","additions":1,"deletions":2,"binary":false,"patch":"@@ -1 +1 @@\n-x\n+y","truncated":false},
+			{"path":"img.png","status":"added","additions":0,"deletions":0,"binary":true,"patch":null,"truncated":false}]}`))
 	}))
 	defer server.Close()
 
-	client := NewClient(server.URL, "t")
-	pr, err := client.ClosePullRequest(context.Background(), "acme", "widgets", 1)
+	files, err := NewClient(server.URL, "t").GetPullRequestFiles(context.Background(), "acme", "widgets", 5)
 
 	require.NoError(t, err)
-	assert.Equal(t, "CLOSED", pr["state"])
+	require.Len(t, files, 2)
+	assert.Equal(t, "renamed", files[0].Status)
+	assert.Equal(t, "a.txt", files[0].OldPath)
+	assert.Contains(t, files[0].Patch, "+y")
+	assert.True(t, files[1].Binary)
+	assert.Equal(t, "", files[1].Patch)
 }
 
-func TestReopenPullRequest_PostsToReopenPath(t *testing.T) {
+func TestAddPullRequestComment_PostsBodyAndDecodesThread(t *testing.T) {
+	var gotBody map[string]interface{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/pull-requests/1/reopen", r.URL.Path)
-		assert.Equal(t, http.MethodPost, r.Method)
-		_, _ = w.Write([]byte(`{"state":"OPEN"}`))
-	}))
-	defer server.Close()
-
-	client := NewClient(server.URL, "t")
-	pr, err := client.ReopenPullRequest(context.Background(), "acme", "widgets", 1)
-
-	require.NoError(t, err)
-	assert.Equal(t, "OPEN", pr["state"])
-}
-
-func TestGetPullRequestDiff_RequestsCorrectPath(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/pull-requests/1/diff", r.URL.Path)
-		_, _ = w.Write([]byte(`[{"pathA":"a.txt","pathB":"a.txt","changeType":"MODIFY"}]`))
-	}))
-	defer server.Close()
-
-	client := NewClient(server.URL, "t")
-	diffs, err := client.GetPullRequestDiff(context.Background(), "acme", "widgets", 1)
-
-	require.NoError(t, err)
-	require.Len(t, diffs, 1)
-	assert.Equal(t, "a.txt", diffs[0]["pathA"])
-}
-
-func TestAddPullRequestComment_PostsBody(t *testing.T) {
-	var gotBody PullRequestCommentRequest
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/pull-requests/1/comments", r.URL.Path)
+		assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets/pullrequests/5/comments", r.URL.Path)
 		data, _ := io.ReadAll(r.Body)
 		require.NoError(t, json.Unmarshal(data, &gotBody))
-		_, _ = w.Write([]byte(`{"id":5}`))
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"comment":{"id":9,"body":"댓글","pending":false,"author":{"loginId":"a","name":"a"}},"threadId":3}`))
 	}))
 	defer server.Close()
 
-	client := NewClient(server.URL, "t")
-	comment, err := client.AddPullRequestComment(context.Background(), "acme", "widgets", 1, PullRequestCommentRequest{Body: "댓글"})
+	out, err := NewClient(server.URL, "t").AddPullRequestComment(context.Background(), "acme", "widgets", 5, PullRequestCommentRequest{Body: "댓글"})
 
 	require.NoError(t, err)
-	assert.EqualValues(t, 5, comment["id"])
-	assert.Equal(t, "댓글", gotBody.Body)
+	assert.Equal(t, map[string]interface{}{"body": "댓글"}, gotBody)
+	assert.EqualValues(t, 3, out.ThreadID)
+	assert.EqualValues(t, 9, out.Comment.ID)
+}
+
+func TestSubmitPullRequestReview_PostsVerdictAndDecodesResponse(t *testing.T) {
+	var gotBody map[string]interface{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets/pullrequests/5/reviews", r.URL.Path)
+		data, _ := io.ReadAll(r.Body)
+		require.NoError(t, json.Unmarshal(data, &gotBody))
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"review":{"id":4,"verdict":"APPROVED","body":"좋음","author":{"loginId":"a","name":"a"},"dismissed":false},"publishedComments":2}`))
+	}))
+	defer server.Close()
+
+	out, err := NewClient(server.URL, "t").SubmitPullRequestReview(context.Background(), "acme", "widgets", 5,
+		SubmitPullRequestReviewRequest{Verdict: ReviewApproved, Body: "좋음"})
+
+	require.NoError(t, err)
+	assert.Equal(t, map[string]interface{}{"verdict": "APPROVED", "body": "좋음"}, gotBody)
+	assert.Equal(t, 2, out.PublishedComments)
+	assert.Equal(t, "APPROVED", out.Review.Verdict)
+}
+
+func TestGetPullRequestReviews_DecodesReviewsWrapper(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets/pullrequests/5/reviews", r.URL.Path)
+		_, _ = w.Write([]byte(`{"reviews":[{"id":4,"verdict":"COMMENTED","author":{"loginId":"a","name":"a"},"dismissed":true}]}`))
+	}))
+	defer server.Close()
+
+	reviews, err := NewClient(server.URL, "t").GetPullRequestReviews(context.Background(), "acme", "widgets", 5)
+
+	require.NoError(t, err)
+	require.Len(t, reviews, 1)
+	assert.True(t, reviews[0].Dismissed)
+}
+
+func TestSetPullRequestAssignees_SendsLoginIDArrayAndEmptyArrayToClear(t *testing.T) {
+	var bodies []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets/pullrequests/5/assignees", r.URL.Path)
+		data, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, string(data))
+		_, _ = w.Write([]byte(prDetailJSON))
+	}))
+	defer server.Close()
+	client := NewClient(server.URL, "t")
+
+	_, err := client.SetPullRequestAssignees(context.Background(), "acme", "widgets", 5, []string{"bob"})
+	require.NoError(t, err)
+	_, err = client.SetPullRequestAssignees(context.Background(), "acme", "widgets", 5, nil)
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{`{"assignees":["bob"]}`, `{"assignees":[]}`}, bodies)
+}
+
+func TestChangePullRequestLabels_SendsAttachingAndDetachingIDs(t *testing.T) {
+	var gotBody map[string]interface{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets/pullrequests/5/labels", r.URL.Path)
+		data, _ := io.ReadAll(r.Body)
+		require.NoError(t, json.Unmarshal(data, &gotBody))
+		_, _ = w.Write([]byte(prDetailJSON))
+	}))
+	defer server.Close()
+
+	_, err := NewClient(server.URL, "t").ChangePullRequestLabels(context.Background(), "acme", "widgets", 5, []int64{2}, []int64{3})
+
+	require.NoError(t, err)
+	assert.Equal(t, map[string]interface{}{"attachingLabelIds": []interface{}{float64(2)}, "detachingLabelIds": []interface{}{float64(3)}}, gotBody)
+}
+
+// 리뷰어 자기 등록 경로는 서버 결정을 기다리는 중이라 접두사만 바뀐다.
+func TestAddAndRemoveReviewer_UseNewPrefixWithLegacySuffix(t *testing.T) {
+	var gotMethod, gotPath string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod, gotPath = r.Method, r.URL.Path
+	}))
+	defer server.Close()
+	client := NewClient(server.URL, "t")
+
+	require.NoError(t, client.AddReviewer(context.Background(), "acme", "widgets", 5))
+	assert.Equal(t, http.MethodPost, gotMethod)
+	assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets/pullrequests/5/reviewers", gotPath)
+
+	require.NoError(t, client.RemoveReviewer(context.Background(), "acme", "widgets", 5))
+	assert.Equal(t, http.MethodDelete, gotMethod)
 }

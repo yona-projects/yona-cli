@@ -45,8 +45,9 @@ func NewClient(baseURL, token string) *Client {
 	}
 }
 
-// APIError는 서버가 4xx/5xx를 반환했을 때의 오류다. Body에는 서버가 돌려준 원문(대개 JSON 에러
-// 메시지, 경우에 따라 HTML 오류 페이지)을 그대로 담는다.
+// APIError는 서버가 4xx/5xx를 반환했을 때의 오류다. Body에는 서버가 돌려준 원문(대개
+// {"message": "..."} 꼴의 JSON, 경우에 따라 HTML 오류 페이지)을 그대로 담고, Error()는 JSON이면
+// message만 보여 준다.
 type APIError struct {
 	Method     string
 	Path       string
@@ -56,6 +57,13 @@ type APIError struct {
 
 func (e *APIError) Error() string {
 	body := strings.TrimSpace(e.Body)
+	// 서버의 오류 본문은 {"message": "..."} 꼴이다. 사람이 읽을 이유만 보여 준다.
+	var parsed struct {
+		Message string `json:"message"`
+	}
+	if json.Unmarshal([]byte(body), &parsed) == nil && parsed.Message != "" {
+		body = parsed.Message
+	}
 	if len(body) > 500 {
 		body = body[:500] + "..."
 	}

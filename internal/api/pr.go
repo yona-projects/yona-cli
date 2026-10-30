@@ -2,61 +2,131 @@ package api
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
+	"strings"
 )
 
-// CreatePullRequestRequest는 web/PullRequestController.kt의 CreatePullRequestRequest와 필드가
-// 동일해야 한다(PullRequestApiController.create()가 그대로 역직렬화해 위임한다).
-type CreatePullRequestRequest struct {
-	Title         string `json:"title"`
-	Body          string `json:"body,omitempty"`
-	FromProjectID int64  `json:"fromProjectId"`
-	FromBranch    string `json:"fromBranch"`
-	ToBranch      string `json:"toBranch"`
+// UserSummary는 서버의 `UserSummary`(로그인 ID와 이름)다.
+type UserSummary struct {
+	LoginID string `json:"loginId"`
+	Name    string `json:"name"`
 }
 
-// UpdatePullRequestRequest는 web/PullRequestController.kt의 UpdatePullRequestRequest와 필드가
-// 동일해야 한다. title은 non-null 필수, 나머지는 null이면 서버가 기존 값을 유지한다.
+// LabelSummary는 서버의 `LabelSummary`(라벨 번호와 이름, 색, 분류)다.
+type LabelSummary struct {
+	ID       int64   `json:"id"`
+	Name     string  `json:"labelName"`
+	Color    string  `json:"labelColor"`
+	Category *string `json:"category,omitempty"`
+}
+
+// ProjectRef는 서버의 `ProjectRef`(소유자와 이름)다. 풀 리퀘스트를 만들 때 보내는 프로젝트를
+// 가리키는 데도 쓴다.
+type ProjectRef struct {
+	Owner string `json:"owner"`
+	Name  string `json:"name"`
+}
+
+// ApprovalState는 풀 리퀘스트의 승인 현황(`ApprovalState`)이다.
+type ApprovalState struct {
+	Count     int           `json:"count"`
+	Required  int           `json:"required"`
+	Approvers []UserSummary `json:"approvers"`
+}
+
+// PullRequest는 서버의 `PullRequestDetail`과 필드가 같다. 목록, 상세, 검색이 모두 같은 모양이다.
+// State는 `open`, `closed`, `merged` 중 하나이고 Mergeable은 `clean`, `conflicting`, `unknown`
+// 중 하나이다.
+type PullRequest struct {
+	Number             int64          `json:"number"`
+	ID                 int64          `json:"id"`
+	Title              string         `json:"title"`
+	Body               string         `json:"body"`
+	State              string         `json:"state"`
+	Author             *UserSummary   `json:"author"`
+	Receiver           *UserSummary   `json:"receiver"`
+	FromProject        ProjectRef     `json:"fromProject"`
+	ToProject          ProjectRef     `json:"toProject"`
+	FromBranch         string         `json:"fromBranch"`
+	ToBranch           string         `json:"toBranch"`
+	CreatedAt          string         `json:"createdAt"`
+	UpdatedAt          string         `json:"updatedAt"`
+	MergedAt           string         `json:"mergedAt"`
+	Mergeable          string         `json:"mergeable"`
+	URL                string         `json:"url"`
+	Assignees          []UserSummary  `json:"assignees"`
+	Labels             []LabelSummary `json:"labels"`
+	RequestedReviewers []UserSummary  `json:"requestedReviewers"`
+	Approvals          ApprovalState  `json:"approvals"`
+	MergeMethod        string         `json:"mergeMethod"`
+	IsMerging          bool           `json:"isMerging"`
+	IsConflict         bool           `json:"isConflict"`
+}
+
+// PullRequestPage는 풀 리퀘스트 목록(`PullRequestListResponse`)이다. 쪽 번호는 1부터이다.
+type PullRequestPage struct {
+	Page       int           `json:"page"`
+	PageSize   int           `json:"pageSize"`
+	TotalPages int           `json:"totalPages"`
+	TotalCount int64         `json:"totalCount"`
+	Items      []PullRequest `json:"items"`
+}
+
+// CreatePullRequestRequest는 `POST $P/pullrequests`의 본문 `PullRequestCreateRequest`다. 경로의
+// 프로젝트가 받는 프로젝트이고, FromProject는 보내는 프로젝트(받는 프로젝트 자신이거나 그 포크나
+// 원본)를 번호가 아니라 소유자와 이름으로 가리킨다.
+type CreatePullRequestRequest struct {
+	Title       string      `json:"title"`
+	Body        string      `json:"body,omitempty"`
+	FromProject *ProjectRef `json:"fromProject,omitempty"`
+	FromBranch  string      `json:"fromBranch"`
+	ToBranch    string      `json:"toBranch"`
+}
+
+// UpdatePullRequestRequest는 `PATCH $P/pullrequests/{number}`의 본문 `PullRequestPatchRequest`다.
+// 주어진 항목만 고치며 아무것도 주지 않으면 서버가 400을 돌려준다.
 type UpdatePullRequestRequest struct {
-	Title      string  `json:"title"`
+	Title      *string `json:"title,omitempty"`
 	Body       *string `json:"body,omitempty"`
 	FromBranch *string `json:"fromBranch,omitempty"`
 	ToBranch   *string `json:"toBranch,omitempty"`
 }
 
-// PullRequestCommentRequest는 web/PullRequestController.kt의 PullRequestCommentRequest와 필드가
-// 동일해야 한다.
-type PullRequestCommentRequest struct {
-	Body string `json:"body"`
-}
-
-// PullRequestListOptions는 GET .../pull-requests의 선택 쿼리 파라미터를 담는다. Limit은 서버가
-// 이 엔드포인트에 페이지네이션을 지원하지 않아(List<PullRequest> 그대로 반환) 클라이언트 사이드
-// 슬라이싱으로 처리한다 — cmd 계층에서 응답을 받은 뒤 자른다.
-//
-// yona-wiki P3-02 7라운드가 PR에 assignee/label 개념을 신설하면서 목록 필터도 함께 추가했지만
-// (PullRequestController.getPullRequests()의 assignee/label 파라미터) CLI 쪽 배선이 없었다 —
-// 13라운드(TASK-0430)가 해소. Assignee는 로그인ID, Label은 라벨 이름 등가비교다(서버 그대로).
+// PullRequestListOptions는 `GET $P/pullrequests`의 선택 쿼리다. 비어 있는 값은 생략한다.
+//   - State: `open` 또는 `closed`(`closed`는 닫힌 것과 병합된 것을 함께 뜻한다)
+//   - Query: 제목, 본문, 커밋 메시지, 리뷰 댓글에서 찾을 낱말(`q`)
+//   - Author, Assignee, ReviewRequested: 로그인 ID. 없는 사용자는 서버가 400으로 답한다
+//   - LabelIDs: 모두 가진 풀 리퀘스트만 찾는다
+//   - Page: 1부터, Limit: 한 쪽의 개수(`pageSize`, 1에서 100)
 type PullRequestListOptions struct {
-	State    string
-	Author   string
-	Assignee string
-	Label    string
+	State           string
+	Query           string
+	Author          string
+	Assignee        string
+	ReviewRequested string
+	LabelIDs        []int64
+	Page            int
+	Limit           int
 }
 
 func pullRequestsBasePath(owner, project string) string {
-	return fmt.Sprintf("/api/v1/projects/%s/%s/pull-requests", owner, project)
+	return projectPath(owner, project) + "/pullrequests"
 }
 
-// ListPullRequests는 GET .../pull-requests[?state=&author=&assignee=&label=]를 호출한다. 응답은
-// PullRequest 엔티티를 직접 직렬화한 배열이라(Issue와 동일한 이유로) map으로 느슨하게 받는다.
-func (c *Client) ListPullRequests(ctx context.Context, owner, project string, opts PullRequestListOptions) ([]map[string]interface{}, error) {
-	path := pullRequestsBasePath(owner, project)
+func pullRequestPath(owner, project string, number int64) string {
+	return pullRequestsBasePath(owner, project) + "/" + strconv.FormatInt(number, 10)
+}
+
+// ListPullRequests는 `GET $P/pullrequests`를 호출한다.
+func (c *Client) ListPullRequests(ctx context.Context, owner, project string, opts PullRequestListOptions) (*PullRequestPage, error) {
 	q := url.Values{}
 	if opts.State != "" {
-		q.Set("state", opts.State)
+		q.Set("state", strings.ToLower(opts.State))
+	}
+	if opts.Query != "" {
+		q.Set("q", opts.Query)
 	}
 	if opts.Author != "" {
 		q.Set("author", opts.Author)
@@ -64,207 +134,237 @@ func (c *Client) ListPullRequests(ctx context.Context, owner, project string, op
 	if opts.Assignee != "" {
 		q.Set("assignee", opts.Assignee)
 	}
-	if opts.Label != "" {
-		q.Set("label", opts.Label)
+	if opts.ReviewRequested != "" {
+		q.Set("reviewRequested", opts.ReviewRequested)
 	}
-	if encoded := q.Encode(); encoded != "" {
-		path += "?" + encoded
+	if len(opts.LabelIDs) > 0 {
+		q.Set("labelIds", joinInt64s(opts.LabelIDs))
 	}
-	var out []map[string]interface{}
-	if err := c.DoJSON(ctx, http.MethodGet, path, nil, &out); err != nil {
+	if opts.Page > 0 {
+		q.Set("page", strconv.Itoa(opts.Page))
+	}
+	if opts.Limit > 0 {
+		q.Set("pageSize", strconv.Itoa(opts.Limit))
+	}
+	var out PullRequestPage
+	if err := c.DoJSON(ctx, http.MethodGet, pullRequestsBasePath(owner, project)+encodeQuery(q), nil, &out); err != nil {
 		return nil, err
 	}
-	return out, nil
+	return &out, nil
 }
 
-// GetPullRequest는 GET .../pull-requests/{number}를 호출한다.
-func (c *Client) GetPullRequest(ctx context.Context, owner, project string, number int64) (map[string]interface{}, error) {
-	var out map[string]interface{}
-	path := fmt.Sprintf("%s/%d", pullRequestsBasePath(owner, project), number)
-	if err := c.DoJSON(ctx, http.MethodGet, path, nil, &out); err != nil {
+// joinInt64s는 번호들을 쉼표로 이어 붙인다(서버가 쉼표 구분 목록을 받는다).
+func joinInt64s(ids []int64) string {
+	parts := make([]string, len(ids))
+	for i, id := range ids {
+		parts[i] = strconv.FormatInt(id, 10)
+	}
+	return strings.Join(parts, ",")
+}
+
+// GetPullRequest는 `GET $P/pullrequests/{number}`를 호출한다(응답에 `result` 껍데기가 없다).
+func (c *Client) GetPullRequest(ctx context.Context, owner, project string, number int64) (*PullRequest, error) {
+	var out PullRequest
+	if err := c.DoJSON(ctx, http.MethodGet, pullRequestPath(owner, project, number), nil, &out); err != nil {
 		return nil, err
 	}
-	return out, nil
+	return &out, nil
 }
 
-// CreatePullRequest는 POST .../pull-requests를 호출한다.
-func (c *Client) CreatePullRequest(ctx context.Context, owner, project string, req CreatePullRequestRequest) (map[string]interface{}, error) {
-	var out map[string]interface{}
+// CreatePullRequest는 `POST $P/pullrequests`를 호출한다. 같은 브랜치 쌍의 열린 풀 리퀘스트가
+// 있으면 서버가 409로 답한다.
+func (c *Client) CreatePullRequest(ctx context.Context, owner, project string, req CreatePullRequestRequest) (*PullRequest, error) {
+	var out PullRequest
 	if err := c.DoJSON(ctx, http.MethodPost, pullRequestsBasePath(owner, project), req, &out); err != nil {
 		return nil, err
 	}
-	return out, nil
+	return &out, nil
 }
 
-// UpdatePullRequest는 PATCH .../pull-requests/{number}를 호출한다(yona-wiki P3-02 4라운드 신설
-// 어댑터 — 서비스 로직 자체는 PullRequestController.updatePullRequest()가 Step5부터 이미 있었다).
-func (c *Client) UpdatePullRequest(ctx context.Context, owner, project string, number int64, req UpdatePullRequestRequest) (map[string]interface{}, error) {
-	var out map[string]interface{}
-	path := fmt.Sprintf("%s/%d", pullRequestsBasePath(owner, project), number)
-	if err := c.DoJSON(ctx, http.MethodPatch, path, req, &out); err != nil {
+// UpdatePullRequest는 `PATCH $P/pullrequests/{number}`를 호출한다.
+func (c *Client) UpdatePullRequest(ctx context.Context, owner, project string, number int64, req UpdatePullRequestRequest) (*PullRequest, error) {
+	var out PullRequest
+	if err := c.DoJSON(ctx, http.MethodPatch, pullRequestPath(owner, project, number), req, &out); err != nil {
 		return nil, err
 	}
-	return out, nil
+	return &out, nil
 }
 
-// MergePullRequest는 POST .../pull-requests/{number}/merge를 호출한다.
-func (c *Client) MergePullRequest(ctx context.Context, owner, project string, number int64) (map[string]interface{}, error) {
-	var out map[string]interface{}
-	path := fmt.Sprintf("%s/%d/merge", pullRequestsBasePath(owner, project), number)
-	if err := c.DoJSON(ctx, http.MethodPost, path, nil, &out); err != nil {
+// changePullRequestState는 본문 없는 상태 전이 POST(`merge`, `close`, `reopen`)를 부른다.
+func (c *Client) changePullRequestState(ctx context.Context, owner, project string, number int64, action string) (*PullRequest, error) {
+	var out PullRequest
+	if err := c.DoJSON(ctx, http.MethodPost, pullRequestPath(owner, project, number)+"/"+action, nil, &out); err != nil {
 		return nil, err
 	}
-	return out, nil
+	return &out, nil
 }
 
-// ClosePullRequest는 POST .../pull-requests/{number}/close를 호출한다.
-func (c *Client) ClosePullRequest(ctx context.Context, owner, project string, number int64) (map[string]interface{}, error) {
-	var out map[string]interface{}
-	path := fmt.Sprintf("%s/%d/close", pullRequestsBasePath(owner, project), number)
-	if err := c.DoJSON(ctx, http.MethodPost, path, nil, &out); err != nil {
+// MergePullRequest는 `POST $P/pullrequests/{number}/merge`를 본문 없이 호출한다. 방식을
+// 생략하면 프로젝트의 기본 방식으로 병합한다. 충돌하거나 규칙 묶음의 조건에 걸리면 서버가 409로
+// 답한다.
+func (c *Client) MergePullRequest(ctx context.Context, owner, project string, number int64) (*PullRequest, error) {
+	return c.changePullRequestState(ctx, owner, project, number, "merge")
+}
+
+// ClosePullRequest는 `POST $P/pullrequests/{number}/close`를 호출한다(병합된 것은 409, 이미 닫힌
+// 것은 그대로 성공).
+func (c *Client) ClosePullRequest(ctx context.Context, owner, project string, number int64) (*PullRequest, error) {
+	return c.changePullRequestState(ctx, owner, project, number, "close")
+}
+
+// ReopenPullRequest는 `POST $P/pullrequests/{number}/reopen`을 호출한다(이미 열렸거나 병합된
+// 것은 409).
+func (c *Client) ReopenPullRequest(ctx context.Context, owner, project string, number int64) (*PullRequest, error) {
+	return c.changePullRequestState(ctx, owner, project, number, "reopen")
+}
+
+// PullRequestFile은 변경된 파일 하나(`PullRequestFileNode`)다. Status는 `added`, `removed`,
+// `renamed`, `copied`, `modified` 중 하나이고, Patch는 헝크를 이은 통합 diff이다(이진 파일이거나
+// 너무 크면 비어 있다).
+type PullRequestFile struct {
+	Path      string `json:"path"`
+	OldPath   string `json:"oldPath,omitempty"`
+	Status    string `json:"status"`
+	Additions int    `json:"additions"`
+	Deletions int    `json:"deletions"`
+	Binary    bool   `json:"binary"`
+	Patch     string `json:"patch,omitempty"`
+	Truncated bool   `json:"truncated"`
+}
+
+// GetPullRequestFiles는 `GET $P/pullrequests/{number}/files`를 호출한다. 병합할 수 없어 변경을 알
+// 수 없으면 빈 목록이다.
+func (c *Client) GetPullRequestFiles(ctx context.Context, owner, project string, number int64) ([]PullRequestFile, error) {
+	var out struct {
+		Files []PullRequestFile `json:"files"`
+	}
+	if err := c.DoJSON(ctx, http.MethodGet, pullRequestPath(owner, project, number)+"/files", nil, &out); err != nil {
 		return nil, err
 	}
-	return out, nil
+	return out.Files, nil
 }
 
-// ReopenPullRequest는 POST .../pull-requests/{number}/reopen을 호출한다.
-func (c *Client) ReopenPullRequest(ctx context.Context, owner, project string, number int64) (map[string]interface{}, error) {
-	var out map[string]interface{}
-	path := fmt.Sprintf("%s/%d/reopen", pullRequestsBasePath(owner, project), number)
-	if err := c.DoJSON(ctx, http.MethodPost, path, nil, &out); err != nil {
+// PullRequestCommentRequest는 `POST $P/pullrequests/{number}/comments`의 본문
+// `ReviewCommentCreateRequest` 중 이 CLI가 쓰는 부분이다. 파일 경로와 줄 범위를 주지 않으면
+// 변경 전체에 다는 스레드 댓글이 된다.
+type PullRequestCommentRequest struct {
+	Body string `json:"body"`
+}
+
+// PullRequestCommentCreated는 댓글 달기 응답(`ReviewCommentCreated`)이다.
+type PullRequestCommentCreated struct {
+	Comment struct {
+		ID      int64  `json:"id"`
+		Body    string `json:"body"`
+		Pending bool   `json:"pending"`
+	} `json:"comment"`
+	ThreadID int64 `json:"threadId"`
+}
+
+// AddPullRequestComment는 `POST $P/pullrequests/{number}/comments`를 호출한다.
+func (c *Client) AddPullRequestComment(ctx context.Context, owner, project string, number int64, req PullRequestCommentRequest) (*PullRequestCommentCreated, error) {
+	var out PullRequestCommentCreated
+	if err := c.DoJSON(ctx, http.MethodPost, pullRequestPath(owner, project, number)+"/comments", req, &out); err != nil {
 		return nil, err
 	}
-	return out, nil
+	return &out, nil
 }
 
-// GetPullRequestDiff는 GET .../pull-requests/{number}/diff를 호출한다.
-//
-// yona-wiki P3-02 10라운드(TASK-0419) — 서버가 원래 FileDiff 엔티티(JGit 내부 타입 RawText/
-// EditList/FileMode를 그대로 들고 있는 값 객체)를 가공 없이 그대로 반환해, pathA/pathB조차
-// 신뢰할 수 없었다(실측: `pr diff`가 "- -> -"로 깨져 나옴). 서버가 이제 pathA/pathB/changeType 등
-// 단순 필드와 서버가 직접 조립한 unified diff 텍스트(patch)만 담은 응답 DTO로 변환해 내려주므로
-// (PullRequestController.getDiff() -> FileDiffResponse), map으로 느슨하게 받는 것 자체는 유지하되
-// (다른 필드가 CLI 버전 변경 없이 늘어나도 깨지지 않도록) 이제 pathA/pathB/changeType/patch 전부
-// 안정적으로 신뢰할 수 있다.
-func (c *Client) GetPullRequestDiff(ctx context.Context, owner, project string, number int64) ([]map[string]interface{}, error) {
-	var out []map[string]interface{}
-	path := fmt.Sprintf("%s/%d/diff", pullRequestsBasePath(owner, project), number)
-	if err := c.DoJSON(ctx, http.MethodGet, path, nil, &out); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-// AddPullRequestComment는 POST .../pull-requests/{number}/comments를 호출한다(yona PR 전체에
-// 붙는 일반 댓글 — commitId/codeRange 없이 CodeReviewService.createReviewComment()를 호출한
-// 결과로 귀결된다, PullRequestApiController.addComment() 참고).
-func (c *Client) AddPullRequestComment(ctx context.Context, owner, project string, number int64, req PullRequestCommentRequest) (map[string]interface{}, error) {
-	var out map[string]interface{}
-	path := fmt.Sprintf("%s/%d/comments", pullRequestsBasePath(owner, project), number)
-	if err := c.DoJSON(ctx, http.MethodPost, path, req, &out); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-// AddReviewer는 POST .../pull-requests/{number}/reviewers를 호출한다. yuna의 구현상 이 엔드포인트는
-// "리뷰어를 지정"하는 게 아니라 "인증된 본인을 리뷰어로 등록"하는 자기등록 방식이라 별도 요청
-// 본문이 없다(PullRequestController.addReviewer 참고). 응답 본문도 없다(200 OK만 반환).
+// AddReviewer는 `POST $P/pullrequests/{number}/reviewers`를 호출한다. 본인을 리뷰어로 자기
+// 등록하는 방식이며 요청 본문이 없다. 이 서버는 다른 사람에게 리뷰를 요청하는
+// `requestedreviewers`만 두고 있어 자기 등록 경로의 대응은 서버 결정을 기다리는 중이므로, 접두사만
+// 새 규약으로 바꾸고 경로 끝은 그대로 둔다.
 func (c *Client) AddReviewer(ctx context.Context, owner, project string, number int64) error {
-	path := fmt.Sprintf("%s/%d/reviewers", pullRequestsBasePath(owner, project), number)
-	return c.DoJSON(ctx, http.MethodPost, path, nil, nil)
+	return c.DoJSON(ctx, http.MethodPost, pullRequestPath(owner, project, number)+"/reviewers", nil, nil)
 }
 
-// RemoveReviewer는 DELETE .../pull-requests/{number}/reviewers를 호출한다(yona-wiki P3-02
-// 12라운드 신설 — 서버는 removeReviewer 서비스/레거시 엔드포인트가 원래부터 있었지만 v1 REST
-// API 어댑터가 없어 "리뷰어 등록은 되는데 취소는 안 되는" 갭이었다). AddReviewer와 동일하게
-// 인증된 본인의 리뷰어 등록을 취소하는 자기등록 해제 방식이라 요청 본문이 없다.
+// RemoveReviewer는 `DELETE $P/pullrequests/{number}/reviewers`를 호출한다(AddReviewer와 같은
+// 이유로 접두사만 바뀌었다).
 func (c *Client) RemoveReviewer(ctx context.Context, owner, project string, number int64) error {
-	path := fmt.Sprintf("%s/%d/reviewers", pullRequestsBasePath(owner, project), number)
-	return c.DoJSON(ctx, http.MethodDelete, path, nil, nil)
+	return c.DoJSON(ctx, http.MethodDelete, pullRequestPath(owner, project, number)+"/reviewers", nil, nil)
 }
 
-// SubmitPullRequestReviewRequest는 web/PullRequestController.kt의
-// SubmitPullRequestReviewRequest와 필드가 동일해야 한다. State는 "APPROVE"/"REQUEST_CHANGES"/
-// "COMMENT" 중 하나(서버의 PullRequestReview.ReviewState).
+// 리뷰 판정 값이다. 서버의 `ReviewSubmitRequest.verdict`가 이 세 값만 받는다.
+const (
+	ReviewApproved         = "APPROVED"
+	ReviewChangesRequested = "CHANGES_REQUESTED"
+	ReviewCommented        = "COMMENTED"
+)
+
+// SubmitPullRequestReviewRequest는 `POST $P/pullrequests/{number}/reviews`의 본문
+// `ReviewSubmitRequest`다. Verdict는 ReviewApproved 등 세 값 중 하나이다.
 type SubmitPullRequestReviewRequest struct {
-	State string `json:"state"`
-	Body  string `json:"body,omitempty"`
+	Verdict string `json:"verdict"`
+	Body    string `json:"body,omitempty"`
 }
 
-// SubmitPullRequestReview는 POST .../pull-requests/{number}/reviews를 호출한다(yona-wiki P3-15,
-// GitHub의 Approve/Request changes/Comment에 대응). AddReviewer/RemoveReviewer(본인을 리뷰어로
-// 자기등록/취소하는 것과는 완전히 별개 개념)와 달리, 여기는 PR 전체에 대한 실제 판정을 새로
-// 남긴다 — 같은 리뷰어가 재판정해도 서버가 매번 새 이력으로 추가한다(cmd/pr.go newPRReviewCmd 참고).
-func (c *Client) SubmitPullRequestReview(ctx context.Context, owner, project string, number int64, req SubmitPullRequestReviewRequest) (map[string]interface{}, error) {
-	var out map[string]interface{}
-	path := fmt.Sprintf("%s/%d/reviews", pullRequestsBasePath(owner, project), number)
-	if err := c.DoJSON(ctx, http.MethodPost, path, req, &out); err != nil {
+// ReviewNode는 리뷰 판정 하나(`ReviewNode`)다.
+type ReviewNode struct {
+	ID        int64       `json:"id"`
+	Verdict   string      `json:"verdict"`
+	Body      string      `json:"body"`
+	CreatedAt string      `json:"createdAt"`
+	Author    UserSummary `json:"author"`
+	Dismissed bool        `json:"dismissed"`
+}
+
+// SubmitPullRequestReviewResponse는 리뷰 제출 응답(`ReviewSubmitResponse`)이다. 임시 줄 댓글만
+// 공개되고 판정이 없으면 Review가 비어 있을 수 있다.
+type SubmitPullRequestReviewResponse struct {
+	Review            *ReviewNode `json:"review"`
+	PublishedComments int         `json:"publishedComments"`
+}
+
+// SubmitPullRequestReview는 `POST $P/pullrequests/{number}/reviews`를 호출한다. 닫힌 요청의 승인과
+// 변경 요청은 400, 권한이 없거나 작성자 본인이면 403이다.
+func (c *Client) SubmitPullRequestReview(ctx context.Context, owner, project string, number int64, req SubmitPullRequestReviewRequest) (*SubmitPullRequestReviewResponse, error) {
+	var out SubmitPullRequestReviewResponse
+	if err := c.DoJSON(ctx, http.MethodPost, pullRequestPath(owner, project, number)+"/reviews", req, &out); err != nil {
 		return nil, err
 	}
-	return out, nil
+	return &out, nil
 }
 
-// GetPullRequestReviews는 GET .../pull-requests/{number}/reviews를 호출한다.
-func (c *Client) GetPullRequestReviews(ctx context.Context, owner, project string, number int64) ([]map[string]interface{}, error) {
-	var out []map[string]interface{}
-	path := fmt.Sprintf("%s/%d/reviews", pullRequestsBasePath(owner, project), number)
-	if err := c.DoJSON(ctx, http.MethodGet, path, nil, &out); err != nil {
+// GetPullRequestReviews는 `GET $P/pullrequests/{number}/reviews`를 호출한다(응답은
+// `{"reviews": [...]}`이고 제출한 순서다).
+func (c *Client) GetPullRequestReviews(ctx context.Context, owner, project string, number int64) ([]ReviewNode, error) {
+	var out struct {
+		Reviews []ReviewNode `json:"reviews"`
+	}
+	if err := c.DoJSON(ctx, http.MethodGet, pullRequestPath(owner, project, number)+"/reviews", nil, &out); err != nil {
 		return nil, err
 	}
-	return out, nil
+	return out.Reviews, nil
 }
 
-// setPullRequestAssigneeRequest는 web/PullRequestController.kt의 SetAssigneeRequest와 필드가
-// 동일해야 한다.
-type setPullRequestAssigneeRequest struct {
-	UserID int64 `json:"userId"`
-}
-
-// SetPullRequestAssignee는 PUT .../pull-requests/{number}/assignee를 호출한다(yona-wiki P3-02
-// 7라운드가 서버에 신설했지만 CLI 배선이 없던 갭 — 13라운드/TASK-0430이 해소).
-func (c *Client) SetPullRequestAssignee(ctx context.Context, owner, project string, number, userID int64) (map[string]interface{}, error) {
-	var out map[string]interface{}
-	path := fmt.Sprintf("%s/%d/assignee", pullRequestsBasePath(owner, project), number)
-	if err := c.DoJSON(ctx, http.MethodPut, path, setPullRequestAssigneeRequest{UserID: userID}, &out); err != nil {
+// SetPullRequestAssignees는 `POST $P/pullrequests/{number}/assignees`를 호출한다. 본문은 담당자의
+// 로그인 ID 배열이고(지금은 한 명까지) 빈 배열이면 담당자를 해제한다. 없는 사용자와 후보가 아닌
+// 사람은 400이다.
+func (c *Client) SetPullRequestAssignees(ctx context.Context, owner, project string, number int64, loginIDs []string) (*PullRequest, error) {
+	if loginIDs == nil {
+		loginIDs = []string{}
+	}
+	var out PullRequest
+	body := struct {
+		Assignees []string `json:"assignees"`
+	}{loginIDs}
+	if err := c.DoJSON(ctx, http.MethodPost, pullRequestPath(owner, project, number)+"/assignees", body, &out); err != nil {
 		return nil, err
 	}
-	return out, nil
+	return &out, nil
 }
 
-// RemovePullRequestAssignee는 DELETE .../pull-requests/{number}/assignee를 호출한다.
-func (c *Client) RemovePullRequestAssignee(ctx context.Context, owner, project string, number int64) (map[string]interface{}, error) {
-	var out map[string]interface{}
-	path := fmt.Sprintf("%s/%d/assignee", pullRequestsBasePath(owner, project), number)
-	if err := c.DoJSON(ctx, http.MethodDelete, path, nil, &out); err != nil {
+// ChangePullRequestLabels는 `POST $P/pullrequests/{number}/labels`를 호출한다. 붙일 라벨과 뗄
+// 라벨의 번호를 한 번에 보내며(둘 다 생략 가능), 하나라도 이 프로젝트의 라벨이 아니면 서버가
+// 아무것도 바꾸지 않고 400으로 답한다.
+func (c *Client) ChangePullRequestLabels(ctx context.Context, owner, project string, number int64, attach, detach []int64) (*PullRequest, error) {
+	body := struct {
+		Attaching []int64 `json:"attachingLabelIds,omitempty"`
+		Detaching []int64 `json:"detachingLabelIds,omitempty"`
+	}{attach, detach}
+	var out PullRequest
+	if err := c.DoJSON(ctx, http.MethodPost, pullRequestPath(owner, project, number)+"/labels", body, &out); err != nil {
 		return nil, err
 	}
-	return out, nil
-}
-
-// addPullRequestLabelRequest는 web/PullRequestController.kt의 AddPullRequestLabelRequest와
-// 필드가 동일해야 한다.
-type addPullRequestLabelRequest struct {
-	LabelID int64 `json:"labelId"`
-}
-
-// AddPullRequestLabel은 POST .../pull-requests/{number}/labels를 호출한다(yona-wiki P3-02
-// 7라운드가 서버에 신설했지만 CLI 배선이 없던 갭 — 13라운드/TASK-0430이 해소).
-func (c *Client) AddPullRequestLabel(ctx context.Context, owner, project string, number, labelID int64) (map[string]interface{}, error) {
-	var out map[string]interface{}
-	path := fmt.Sprintf("%s/%d/labels", pullRequestsBasePath(owner, project), number)
-	if err := c.DoJSON(ctx, http.MethodPost, path, addPullRequestLabelRequest{LabelID: labelID}, &out); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-// RemovePullRequestLabel은 DELETE .../pull-requests/{number}/labels/{labelId}를 호출한다.
-func (c *Client) RemovePullRequestLabel(ctx context.Context, owner, project string, number, labelID int64) (map[string]interface{}, error) {
-	var out map[string]interface{}
-	path := fmt.Sprintf("%s/%d/labels/%d", pullRequestsBasePath(owner, project), number, labelID)
-	if err := c.DoJSON(ctx, http.MethodDelete, path, nil, &out); err != nil {
-		return nil, err
-	}
-	return out, nil
+	return &out, nil
 }

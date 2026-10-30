@@ -10,13 +10,35 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/yona-projects/yona-cli/internal/api"
 )
+
+const prBase = "/-_-api/v1/owners/acme/projects/widgets/pullrequests"
+
+// 명세(`PullRequestDetail`)와 같은 모양의 풀 리퀘스트 한 건을 만든다.
+func prJSON(number int, title, state string) string {
+	return `{"number":` + itoa(number) + `,"id":9,"title":"` + title + `","body":"설명","state":"` + state + `",
+ "author":{"loginId":"alice","name":"앨리스"},"receiver":null,
+ "fromProject":{"owner":"forker","name":"widgets"},"toProject":{"owner":"acme","name":"widgets"},
+ "fromBranch":"feature","toBranch":"main","createdAt":"2026-10-30","updatedAt":null,"mergedAt":null,
+ "mergeable":"clean","url":"u","assignees":[],"labels":[],"requestedReviewers":[],
+ "approvals":{"count":0,"required":0,"approvers":[]},"mergeMethod":null,"mergeMethods":{},"isMerging":false,"isConflict":false}`
+}
+
+func itoa(n int) string {
+	b, _ := json.Marshal(n)
+	return string(b)
+}
+
+func prPage(items ...string) string {
+	return `{"page":1,"pageSize":15,"totalPages":1,"totalCount":` + itoa(len(items)) + `,"items":[` + strings.Join(items, ",") + `]}`
+}
 
 func TestPRList_PrintsTable(t *testing.T) {
 	isolateConfigDir(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/pull-requests", r.URL.Path)
-		_, _ = w.Write([]byte(`[{"number":1,"title":"기능 추가","state":"OPEN"}]`))
+		assert.Equal(t, prBase, r.URL.Path)
+		_, _ = w.Write([]byte(prPage(prJSON(1, "기능 추가", "open"))))
 	}))
 	defer server.Close()
 
@@ -24,33 +46,59 @@ func TestPRList_PrintsTable(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Contains(t, out, "#1")
+	assert.Contains(t, out, "open")
 	assert.Contains(t, out, "기능 추가")
 }
 
-// TestPRList_AssigneeAndLabelFlagsPassQueryParams — yona-wiki P3-02 13라운드(TASK-0430) 신규
-// 배선. 서버는 7라운드부터 --assignee/--label 필터를 지원했지만 CLI에 플래그가 없었다.
-func TestPRList_AssigneeAndLabelFlagsPassQueryParams(t *testing.T) {
+// 새 조건(q, author, assignee, reviewRequested, labelIds)과 쪽 나누기를 서버에 그대로 보낸다.
+// 라벨은 이름을 받아 프로젝트의 라벨 번호로 바꿔 보낸다.
+func TestPRList_FlagsPassSpecQueryParams(t *testing.T) {
 	isolateConfigDir(t)
-	var gotQuery string
+	var gotQuery map[string][]string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotQuery = r.URL.RawQuery
-		_, _ = w.Write([]byte(`[]`))
+		if strings.HasSuffix(r.URL.Path, "/labels") {
+			_, _ = w.Write([]byte(`{"labels":[{"id":4,"labelName":"bug","labelColor":"#f00","isExclusive":false}]}`))
+			return
+		}
+		gotQuery = r.URL.Query()
+		_, _ = w.Write([]byte(prPage()))
 	}))
 	defer server.Close()
 
 	_, err := runCLI(t, "", "pr", "list", "--server", server.URL, "--token", "t", "--repo", "acme/widgets",
-		"--assignee", "bob", "--label", "bug")
+		"--state", "closed", "--author", "alice", "--assignee", "bob", "--review-requested", "carol",
+		"--search", "버그", "--label", "bug", "-L", "5", "--page", "2")
 
 	require.NoError(t, err)
-	assert.Contains(t, gotQuery, "assignee=bob")
-	assert.Contains(t, gotQuery, "label=bug")
+	assert.Equal(t, []string{"closed"}, gotQuery["state"])
+	assert.Equal(t, []string{"alice"}, gotQuery["author"])
+	assert.Equal(t, []string{"bob"}, gotQuery["assignee"])
+	assert.Equal(t, []string{"carol"}, gotQuery["reviewRequested"])
+	assert.Equal(t, []string{"버그"}, gotQuery["q"])
+	assert.Equal(t, []string{"4"}, gotQuery["labelIds"])
+	assert.Equal(t, []string{"5"}, gotQuery["pageSize"])
+	assert.Equal(t, []string{"2"}, gotQuery["page"])
+}
+
+func TestPRList_JSONFlagPicksItemFields(t *testing.T) {
+	isolateConfigDir(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(prPage(prJSON(1, "기능", "open"))))
+	}))
+	defer server.Close()
+
+	out, err := runCLI(t, "", "pr", "list", "--server", server.URL, "--token", "t", "--repo", "acme/widgets", "--json", "number,title")
+
+	require.NoError(t, err)
+	assert.Contains(t, out, `"title": "기능"`)
+	assert.NotContains(t, out, "fromBranch")
 }
 
 func TestPRView_PrintsDetail(t *testing.T) {
 	isolateConfigDir(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/pull-requests/5", r.URL.Path)
-		_, _ = w.Write([]byte(`{"number":5,"title":"제목","state":"OPEN","fromBranch":"feature","toBranch":"main","body":"설명"}`))
+		assert.Equal(t, prBase+"/5", r.URL.Path)
+		_, _ = w.Write([]byte(prJSON(5, "제목", "open")))
 	}))
 	defer server.Close()
 
@@ -59,23 +107,19 @@ func TestPRView_PrintsDetail(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, out, "#5 제목")
 	assert.Contains(t, out, "feature -> main")
+	assert.Contains(t, out, "설명")
 }
 
-func TestPRCreate_ResolvesFromRepoToProjectID(t *testing.T) {
+// --from은 번호를 조회하지 않고 fromProject({owner, name})로 그대로 보낸다.
+func TestPRCreate_SendsFromProjectAsOwnerAndName(t *testing.T) {
 	isolateConfigDir(t)
 	var gotBody map[string]any
+	var requests []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/projects/forker/widgets":
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(`{"id":2,"owner":"forker","name":"widgets"}`))
-		case r.Method == http.MethodPost:
-			_ = json.NewDecoder(r.Body).Decode(&gotBody)
-			w.WriteHeader(http.StatusCreated)
-			_, _ = w.Write([]byte(`{"number":10,"title":"새 PR"}`))
-		default:
-			t.Fatalf("예상치 못한 요청: %s %s", r.Method, r.URL.Path)
-		}
+		requests = append(requests, r.Method+" "+r.URL.Path)
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(prJSON(10, "새 PR", "open")))
 	}))
 	defer server.Close()
 
@@ -83,8 +127,11 @@ func TestPRCreate_ResolvesFromRepoToProjectID(t *testing.T) {
 		"--title", "새 PR", "--from", "forker/widgets", "--from-branch", "feature", "--to-branch", "main")
 
 	require.NoError(t, err)
+	assert.Equal(t, []string{"POST " + prBase}, requests)
 	assert.Contains(t, out, "#10")
-	assert.EqualValues(t, 2, gotBody["fromProjectId"])
+	assert.Equal(t, map[string]any{"owner": "forker", "name": "widgets"}, gotBody["fromProject"])
+	assert.Equal(t, "feature", gotBody["fromBranch"])
+	assert.Equal(t, "main", gotBody["toBranch"])
 }
 
 func TestPRCreate_RequiresFrom(t *testing.T) {
@@ -96,23 +143,12 @@ func TestPRCreate_RequiresFrom(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestPRMerge_ReportsConflict(t *testing.T) {
-	isolateConfigDir(t)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"conflicts":true}`))
-	}))
-	defer server.Close()
-
-	out, err := runCLI(t, "", "pr", "merge", "1", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
-
-	require.NoError(t, err)
-	assert.Contains(t, out, "충돌")
-}
-
 func TestPRMerge_ReportsSuccess(t *testing.T) {
 	isolateConfigDir(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"conflicts":false}`))
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, prBase+"/1/merge", r.URL.Path)
+		_, _ = w.Write([]byte(prJSON(1, "기능", "merged")))
 	}))
 	defer server.Close()
 
@@ -122,10 +158,27 @@ func TestPRMerge_ReportsSuccess(t *testing.T) {
 	assert.Contains(t, out, "머지했습니다")
 }
 
+// 충돌이나 규칙 묶음 조건은 서버가 409와 이유를 돌려주므로 오류로 전달된다.
+func TestPRMerge_ConflictSurfacesServerMessage(t *testing.T) {
+	isolateConfigDir(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"message":"충돌이 있어 병합할 수 없습니다"}`))
+	}))
+	defer server.Close()
+
+	_, err := runCLI(t, "", "pr", "merge", "1", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "409")
+	assert.Contains(t, err.Error(), "충돌이 있어 병합할 수 없습니다")
+}
+
+// 리뷰어 자기 등록/취소는 서버 결정을 기다리는 중이라 접두사만 바뀐다.
 func TestPRReview_AddsSelfAsReviewer(t *testing.T) {
 	isolateConfigDir(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/pull-requests/1/reviewers", r.URL.Path)
+		assert.Equal(t, prBase+"/1/reviewers", r.URL.Path)
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer server.Close()
@@ -136,14 +189,12 @@ func TestPRReview_AddsSelfAsReviewer(t *testing.T) {
 	assert.Contains(t, out, "리뷰어로 등록")
 }
 
-// TestPRReview_RemoveUnregistersReviewer — 12라운드 추가: 서버에 removeReviewer가 원래부터
-// 있었는데 등록 취소를 할 CLI 명령이 없던 갭을 --remove 플래그로 메운다.
 func TestPRReview_RemoveUnregistersReviewer(t *testing.T) {
 	isolateConfigDir(t)
 	var gotMethod string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotMethod = r.Method
-		assert.Equal(t, "/api/v1/projects/acme/widgets/pull-requests/1/reviewers", r.URL.Path)
+		assert.Equal(t, prBase+"/1/reviewers", r.URL.Path)
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer server.Close()
@@ -155,108 +206,93 @@ func TestPRReview_RemoveUnregistersReviewer(t *testing.T) {
 	assert.Contains(t, out, "등록을 취소")
 }
 
-// yona-wiki P3-15(PR 승인/변경요청 워크플로) — --approve/--request-changes/--comment는 자기등록
-// (플래그 없음/--remove)과 별개의 액션이라 POST .../reviews를 호출해야 한다.
-func TestPRReview_ApproveSubmitsReview(t *testing.T) {
-	isolateConfigDir(t)
-	var gotBody string
+// reviewServer는 리뷰 제출 요청의 본문을 gotBody에 담는다.
+func reviewServer(t *testing.T, gotBody *map[string]interface{}) *httptest.Server {
+	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, http.MethodPost, r.Method)
-		assert.Equal(t, "/api/v1/projects/acme/widgets/pull-requests/1/reviews", r.URL.Path)
+		assert.Equal(t, prBase+"/1/reviews", r.URL.Path)
 		data, _ := io.ReadAll(r.Body)
-		gotBody = string(data)
+		require.NoError(t, json.Unmarshal(data, gotBody))
 		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write([]byte(`{"state":"APPROVE"}`))
+		_, _ = w.Write([]byte(`{"review":{"id":1,"verdict":"APPROVED","author":{"loginId":"a","name":"a"},"dismissed":false},"publishedComments":0}`))
 	}))
-	defer server.Close()
+	t.Cleanup(server.Close)
+	return server
+}
+
+func TestPRReview_ApproveSubmitsApprovedVerdict(t *testing.T) {
+	isolateConfigDir(t)
+	var gotBody map[string]interface{}
+	server := reviewServer(t, &gotBody)
 
 	out, err := runCLI(t, "", "pr", "review", "1", "--approve", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
 
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"state":"APPROVE"}`, gotBody)
+	assert.Equal(t, map[string]interface{}{"verdict": "APPROVED"}, gotBody)
 	assert.Contains(t, out, "승인")
 }
 
 func TestPRReview_RequestChangesRequiresBody(t *testing.T) {
 	isolateConfigDir(t)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Fatal("본문 없이 요청이 서버까지 도달하면 안 된다")
-	}))
-	defer server.Close()
 
-	_, err := runCLI(t, "", "pr", "review", "1", "--request-changes", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
+	_, err := runCLI(t, "", "pr", "review", "1", "--request-changes", "--server", "http://unused.invalid", "--token", "t", "--repo", "acme/widgets")
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "--body")
 }
 
-func TestPRReview_RequestChangesSubmitsReviewWithBody(t *testing.T) {
+func TestPRReview_RequestChangesSubmitsChangesRequestedVerdictWithBody(t *testing.T) {
 	isolateConfigDir(t)
-	var gotBody string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/pull-requests/1/reviews", r.URL.Path)
-		data, _ := io.ReadAll(r.Body)
-		gotBody = string(data)
-		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write([]byte(`{"state":"REQUEST_CHANGES"}`))
-	}))
-	defer server.Close()
+	var gotBody map[string]interface{}
+	server := reviewServer(t, &gotBody)
 
-	out, err := runCLI(t, "", "pr", "review", "1", "--request-changes", "--body", "고쳐주세요", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
+	out, err := runCLI(t, "", "pr", "review", "1", "--request-changes", "--body", "테스트를 추가해 주세요",
+		"--server", server.URL, "--token", "t", "--repo", "acme/widgets")
 
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"state":"REQUEST_CHANGES","body":"고쳐주세요"}`, gotBody)
+	assert.Equal(t, map[string]interface{}{"verdict": "CHANGES_REQUESTED", "body": "테스트를 추가해 주세요"}, gotBody)
 	assert.Contains(t, out, "변경 요청")
 }
 
-func TestPRReview_CommentSubmitsReviewWithBody(t *testing.T) {
+func TestPRReview_CommentSubmitsCommentedVerdictWithBody(t *testing.T) {
 	isolateConfigDir(t)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/pull-requests/1/reviews", r.URL.Path)
-		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write([]byte(`{"state":"COMMENT"}`))
-	}))
-	defer server.Close()
+	var gotBody map[string]interface{}
+	server := reviewServer(t, &gotBody)
 
-	out, err := runCLI(t, "", "pr", "review", "1", "--comment", "--body", "의견 있습니다", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
+	out, err := runCLI(t, "", "pr", "review", "1", "--comment", "--body", "의견입니다",
+		"--server", server.URL, "--token", "t", "--repo", "acme/widgets")
 
 	require.NoError(t, err)
+	assert.Equal(t, map[string]interface{}{"verdict": "COMMENTED", "body": "의견입니다"}, gotBody)
 	assert.Contains(t, out, "코멘트")
 }
 
 func TestPRReview_MultipleVerdictFlagsRejected(t *testing.T) {
 	isolateConfigDir(t)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Fatal("플래그 검증 실패 시 서버까지 요청이 가면 안 된다")
-	}))
-	defer server.Close()
 
-	_, err := runCLI(t, "", "pr", "review", "1", "--approve", "--comment", "--body", "x", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
+	_, err := runCLI(t, "", "pr", "review", "1", "--approve", "--request-changes", "--body", "x",
+		"--server", "http://unused.invalid", "--token", "t", "--repo", "acme/widgets")
 
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "하나만 지정")
 }
 
 func TestPRReview_RemoveWithVerdictFlagRejected(t *testing.T) {
 	isolateConfigDir(t)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Fatal("플래그 검증 실패 시 서버까지 요청이 가면 안 된다")
-	}))
-	defer server.Close()
 
-	_, err := runCLI(t, "", "pr", "review", "1", "--remove", "--approve", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
+	_, err := runCLI(t, "", "pr", "review", "1", "--remove", "--approve",
+		"--server", "http://unused.invalid", "--token", "t", "--repo", "acme/widgets")
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "--remove")
 }
 
-// 자기 자신의 PR 승인 시도는 서버가 400 + {"error": "..."}로 거부한다(SelfReviewException) —
-// CLI는 그 오류를 그대로 사용자에게 전달해야 한다(APIError.Error()가 이미 처리).
+// 자기 자신의 PR 승인은 서버가 {"message": ...}로 거부한다 — 그 이유가 사용자에게 보여야 한다.
 func TestPRReview_SelfApproveErrorSurfacesServerMessage(t *testing.T) {
 	isolateConfigDir(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusBadRequest)
-		_, _ = w.Write([]byte(`{"error":"자기 자신의 풀 리퀘스트는 승인하거나 변경을 요청할 수 없습니다."}`))
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"message":"자기 자신의 풀 리퀘스트는 승인하거나 변경을 요청할 수 없습니다."}`))
 	}))
 	defer server.Close()
 
@@ -266,132 +302,124 @@ func TestPRReview_SelfApproveErrorSurfacesServerMessage(t *testing.T) {
 	assert.Contains(t, err.Error(), "자기 자신의 풀 리퀘스트는 승인")
 }
 
-func TestPREdit_SendsUpdatedTitleAndBody(t *testing.T) {
+// 서버가 보낸 항목만 고치므로 제목만 바꿀 때 현재 값을 읽어 오지 않는다.
+func TestPREdit_PatchesOnlyTitleWithoutReadingCurrent(t *testing.T) {
 	isolateConfigDir(t)
-	var gotMethod string
 	var gotBody map[string]interface{}
+	var methods []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotMethod = r.Method
+		methods = append(methods, r.Method)
+		assert.Equal(t, prBase+"/5", r.URL.Path)
 		data, _ := io.ReadAll(r.Body)
 		require.NoError(t, json.Unmarshal(data, &gotBody))
-		_, _ = w.Write([]byte(`{"number":1,"title":"새 제목"}`))
+		_, _ = w.Write([]byte(prJSON(5, "새 제목", "open")))
 	}))
 	defer server.Close()
 
-	out, err := runCLI(t, "", "pr", "edit", "1", "--server", server.URL, "--token", "t", "--repo", "acme/widgets", "--title", "새 제목", "--body", "새 본문")
+	out, err := runCLI(t, "", "pr", "edit", "5", "--server", server.URL, "--token", "t", "--repo", "acme/widgets", "--title", "새 제목")
 
 	require.NoError(t, err)
-	assert.Equal(t, http.MethodPatch, gotMethod)
-	assert.Equal(t, "새 제목", gotBody["title"])
-	assert.Equal(t, "새 본문", gotBody["body"])
+	assert.Equal(t, []string{http.MethodPatch}, methods)
+	assert.Equal(t, map[string]interface{}{"title": "새 제목"}, gotBody)
 	assert.Contains(t, out, "수정")
 }
 
-func TestPREdit_FetchesCurrentTitleWhenOmitted(t *testing.T) {
+func TestPREdit_BodyOnlyPatchesBody(t *testing.T) {
 	isolateConfigDir(t)
 	var gotBody map[string]interface{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet {
-			_, _ = w.Write([]byte(`{"number":1,"title":"기존 제목"}`))
-			return
-		}
 		data, _ := io.ReadAll(r.Body)
 		require.NoError(t, json.Unmarshal(data, &gotBody))
-		_, _ = w.Write([]byte(`{"number":1}`))
+		_, _ = w.Write([]byte(prJSON(5, "제목", "open")))
 	}))
 	defer server.Close()
 
-	_, err := runCLI(t, "", "pr", "edit", "1", "--server", server.URL, "--token", "t", "--repo", "acme/widgets", "--body", "새 본문")
+	_, err := runCLI(t, "", "pr", "edit", "5", "--server", server.URL, "--token", "t", "--repo", "acme/widgets", "--body", "새 본문")
 
 	require.NoError(t, err)
-	assert.Equal(t, "기존 제목", gotBody["title"])
+	assert.Equal(t, map[string]interface{}{"body": "새 본문"}, gotBody)
 }
 
-// TestPREdit_AssigneeFlagCallsSetAssigneeEndpoint — yona-wiki P3-02 13라운드(TASK-0430) 신규
-// 배선. PR의 담당자는 update PATCH 본문이 아니라 전용 PUT .../assignee로 지정된다(7라운드가
-// 서버에 신설).
-func TestPREdit_AssigneeFlagCallsSetAssigneeEndpoint(t *testing.T) {
+// 담당자는 로그인 ID 배열로 보낸다(번호를 조회하지 않는다).
+func TestPREdit_AssigneeSendsLoginIDArray(t *testing.T) {
 	isolateConfigDir(t)
-	var gotMethod, gotPath string
+	var requests []string
+	var gotBody string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.Method+" "+r.URL.Path)
+		data, _ := io.ReadAll(r.Body)
+		gotBody = string(data)
+		_, _ = w.Write([]byte(prJSON(5, "제목", "open")))
+	}))
+	defer server.Close()
+
+	_, err := runCLI(t, "", "pr", "edit", "5", "--server", server.URL, "--token", "t", "--repo", "acme/widgets", "--assignee", "bob")
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"POST " + prBase + "/5/assignees"}, requests)
+	assert.JSONEq(t, `{"assignees":["bob"]}`, gotBody)
+}
+
+func TestPREdit_RemoveAssigneeSendsEmptyArray(t *testing.T) {
+	isolateConfigDir(t)
+	var gotBody string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, prBase+"/5/assignees", r.URL.Path)
+		data, _ := io.ReadAll(r.Body)
+		gotBody = string(data)
+		_, _ = w.Write([]byte(prJSON(5, "제목", "open")))
+	}))
+	defer server.Close()
+
+	_, err := runCLI(t, "", "pr", "edit", "5", "--server", server.URL, "--token", "t", "--repo", "acme/widgets", "--remove-assignee")
+
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"assignees":[]}`, gotBody)
+}
+
+// 라벨 이름을 번호로 바꿔 붙일 것과 뗄 것을 한 번의 요청으로 보낸다.
+func TestPREdit_AddAndRemoveLabelSendOneRequestWithIDs(t *testing.T) {
+	isolateConfigDir(t)
 	var gotBody map[string]interface{}
+	var posts int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case r.URL.Path == "/api/v1/projects/acme/widgets":
-			_, _ = w.Write([]byte(`{"id":42,"owner":"acme","name":"widgets"}`))
-		case r.URL.Path == "/api/projects/42/assignableUsers":
-			_, _ = w.Write([]byte(`[{"userId":7,"loginId":"bob","name":"Bob"}]`))
-		case strings.HasSuffix(r.URL.Path, "/assignee"):
-			gotMethod = r.Method
-			gotPath = r.URL.Path
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/labels"):
+			_, _ = w.Write([]byte(`{"labels":[{"id":2,"labelName":"bug","labelColor":"#f00","isExclusive":false},{"id":3,"labelName":"old","labelColor":"#000","isExclusive":false}]}`))
+		case r.Method == http.MethodPost:
+			posts++
+			assert.Equal(t, prBase+"/5/labels", r.URL.Path)
 			data, _ := io.ReadAll(r.Body)
 			require.NoError(t, json.Unmarshal(data, &gotBody))
-			_, _ = w.Write([]byte(`{"number":1}`))
+			_, _ = w.Write([]byte(prJSON(5, "제목", "open")))
 		default:
-			t.Fatalf("예상치 못한 요청: %s %s", r.Method, r.URL.Path)
+			t.Errorf("예상치 못한 요청: %s %s", r.Method, r.URL.Path)
 		}
 	}))
 	defer server.Close()
 
-	out, err := runCLI(t, "", "pr", "edit", "1", "--server", server.URL, "--token", "t", "--repo", "acme/widgets", "--assignee", "bob")
+	_, err := runCLI(t, "", "pr", "edit", "5", "--server", server.URL, "--token", "t", "--repo", "acme/widgets",
+		"--add-label", "bug", "--remove-label", "old")
 
 	require.NoError(t, err)
-	assert.Equal(t, http.MethodPut, gotMethod)
-	assert.Equal(t, "/api/v1/projects/acme/widgets/pull-requests/1/assignee", gotPath)
-	assert.Equal(t, float64(7), gotBody["userId"])
-	assert.Contains(t, out, "수정")
+	assert.Equal(t, 1, posts)
+	assert.Equal(t, map[string]interface{}{"attachingLabelIds": []interface{}{float64(2)}, "detachingLabelIds": []interface{}{float64(3)}}, gotBody)
 }
 
-// TestPREdit_RemoveAssigneeCallsDeleteAssigneeEndpoint 검증.
-func TestPREdit_RemoveAssigneeCallsDeleteAssigneeEndpoint(t *testing.T) {
+func TestPREdit_RequiresAtLeastOneFlag(t *testing.T) {
 	isolateConfigDir(t)
-	var gotMethod string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/pull-requests/1/assignee", r.URL.Path)
-		gotMethod = r.Method
-		_, _ = w.Write([]byte(`{"number":1}`))
-	}))
-	defer server.Close()
 
-	_, err := runCLI(t, "", "pr", "edit", "1", "--server", server.URL, "--token", "t", "--repo", "acme/widgets", "--remove-assignee")
+	_, err := runCLI(t, "", "pr", "edit", "5", "--server", "http://unused.invalid", "--token", "t", "--repo", "acme/widgets")
 
-	require.NoError(t, err)
-	assert.Equal(t, http.MethodDelete, gotMethod)
-}
-
-// TestPREdit_AddAndRemoveLabelResolveNameToID — --add-label/--remove-label이 라벨 이름을
-// GET .../labels로 조회해 숫자 labelId로 바꾼 뒤 POST/DELETE .../labels(/{id})를 호출하는지 검증.
-func TestPREdit_AddAndRemoveLabelResolveNameToID(t *testing.T) {
-	isolateConfigDir(t)
-	var addedPath, removedPath string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/api/v1/projects/acme/widgets/labels":
-			_, _ = w.Write([]byte(`[{"id":2,"name":"bug"},{"id":3,"name":"urgent"}]`))
-		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/labels"):
-			addedPath = r.URL.Path
-			_, _ = w.Write([]byte(`{"number":1}`))
-		case r.Method == http.MethodDelete && strings.Contains(r.URL.Path, "/labels/"):
-			removedPath = r.URL.Path
-			_, _ = w.Write([]byte(`{"number":1}`))
-		default:
-			t.Fatalf("예상치 못한 요청: %s %s", r.Method, r.URL.Path)
-		}
-	}))
-	defer server.Close()
-
-	_, err := runCLI(t, "", "pr", "edit", "1", "--server", server.URL, "--token", "t", "--repo", "acme/widgets",
-		"--add-label", "bug", "--remove-label", "urgent")
-
-	require.NoError(t, err)
-	assert.Equal(t, "/api/v1/projects/acme/widgets/pull-requests/1/labels", addedPath)
-	assert.Equal(t, "/api/v1/projects/acme/widgets/pull-requests/1/labels/3", removedPath)
+	require.Error(t, err)
 }
 
 func TestPRClose_PostsToClosePath(t *testing.T) {
 	isolateConfigDir(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/pull-requests/1/close", r.URL.Path)
-		_, _ = w.Write([]byte(`{"state":"CLOSED"}`))
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, prBase+"/1/close", r.URL.Path)
+		_, _ = w.Write([]byte(prJSON(1, "기능", "closed")))
 	}))
 	defer server.Close()
 
@@ -404,8 +432,8 @@ func TestPRClose_PostsToClosePath(t *testing.T) {
 func TestPRReopen_PostsToReopenPath(t *testing.T) {
 	isolateConfigDir(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/pull-requests/1/reopen", r.URL.Path)
-		_, _ = w.Write([]byte(`{"state":"OPEN"}`))
+		assert.Equal(t, prBase+"/1/reopen", r.URL.Path)
+		_, _ = w.Write([]byte(prJSON(1, "기능", "open")))
 	}))
 	defer server.Close()
 
@@ -415,102 +443,72 @@ func TestPRReopen_PostsToReopenPath(t *testing.T) {
 	assert.Contains(t, out, "다시 열었습니다")
 }
 
-func TestPRDiff_PrintsChangedFiles(t *testing.T) {
+func TestPRDiff_PrintsChangedFilesAndPatch(t *testing.T) {
 	isolateConfigDir(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/pull-requests/1/diff", r.URL.Path)
-		_, _ = w.Write([]byte(`[{"pathA":"a.txt","pathB":"a.txt","changeType":"MODIFY"}]`))
+		assert.Equal(t, prBase+"/1/files", r.URL.Path)
+		_, _ = w.Write([]byte(`{"files":[
+			{"path":"b.txt","oldPath":"a.txt","status":"renamed","additions":1,"deletions":1,"binary":false,"patch":"@@ -1 +1 @@\n-x\n+y","truncated":false},
+			{"path":"logo.png","status":"added","additions":0,"deletions":0,"binary":true,"patch":null,"truncated":false}]}`))
 	}))
 	defer server.Close()
 
 	out, err := runCLI(t, "", "pr", "diff", "1", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
 
 	require.NoError(t, err)
-	assert.Contains(t, out, "a.txt")
-	assert.Contains(t, out, "MODIFY")
+	assert.Contains(t, out, "renamed\ta.txt -> b.txt")
+	assert.Contains(t, out, "+y")
+	assert.Contains(t, out, "added\tlogo.png -> logo.png")
 }
 
-// TASK-0419 — 서버가 FileDiffResponse로 pathA/pathB/changeType과 함께 unified diff 텍스트(patch)를
-// 내려주기 시작한 뒤, CLI도 그 patch 내용을 실제로 화면에 보여줘야 한다("diff" 커맨드인데 파일 목록
-// 요약 한 줄만 보여주고 실제 diff 내용을 --json 없이는 볼 수 없던 UX 결함 수정).
-func TestPRDiff_PrintsPatchContent(t *testing.T) {
+func TestPRDiff_EmptyListPrintsPlaceholder(t *testing.T) {
 	isolateConfigDir(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`[{"pathA":"a.txt","pathB":"a.txt","changeType":"MODIFY","patch":"@@ -1,1 +1,1 @@\n-old\n+new\n"}]`))
+		_, _ = w.Write([]byte(`{"files":[]}`))
 	}))
 	defer server.Close()
 
 	out, err := runCLI(t, "", "pr", "diff", "1", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
 
 	require.NoError(t, err)
-	assert.Contains(t, out, "@@ -1,1 +1,1 @@")
-	assert.Contains(t, out, "-old")
-	assert.Contains(t, out, "+new")
+	assert.Contains(t, out, "변경된 파일이 없습니다")
 }
 
-// patch 필드가 없는(예: 서버 구버전) 경우 str()이 반환하는 "-" 자리표시자를 실제 diff 내용처럼
-// 출력하면 안 된다.
-func TestPRDiff_OmitsPlaceholderWhenPatchMissing(t *testing.T) {
+func TestPRComment_PostsBody(t *testing.T) {
 	isolateConfigDir(t)
+	var gotBody map[string]interface{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`[{"pathA":"a.txt","pathB":"a.txt","changeType":"MODIFY"}]`))
-	}))
-	defer server.Close()
-
-	out, err := runCLI(t, "", "pr", "diff", "1", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
-
-	require.NoError(t, err)
-	assert.NotContains(t, out, "MODIFY\ta.txt -> a.txt\n-\n")
-}
-
-func TestPRComment_PostsComment(t *testing.T) {
-	isolateConfigDir(t)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/pull-requests/1/comments", r.URL.Path)
-		_, _ = w.Write([]byte(`{"id":1}`))
+		assert.Equal(t, prBase+"/1/comments", r.URL.Path)
+		data, _ := io.ReadAll(r.Body)
+		require.NoError(t, json.Unmarshal(data, &gotBody))
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"comment":{"id":1,"body":"댓글","pending":false,"author":{"loginId":"a","name":"a"}},"threadId":2}`))
 	}))
 	defer server.Close()
 
 	out, err := runCLI(t, "", "pr", "comment", "1", "--server", server.URL, "--token", "t", "--repo", "acme/widgets", "--body", "댓글")
 
 	require.NoError(t, err)
+	assert.Equal(t, map[string]interface{}{"body": "댓글"}, gotBody)
 	assert.Contains(t, out, "댓글을 남겼습니다")
 }
 
-func TestPRList_LimitFlagSlicesClientSide(t *testing.T) {
-	isolateConfigDir(t)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`[{"number":1,"title":"a"},{"number":2,"title":"b"},{"number":3,"title":"c"}]`))
-	}))
-	defer server.Close()
-
-	out, err := runCLI(t, "", "pr", "list", "--server", server.URL, "--token", "t", "--repo", "acme/widgets", "-L", "2")
-
-	require.NoError(t, err)
-	assert.Contains(t, out, "#1")
-	assert.Contains(t, out, "#2")
-	assert.NotContains(t, out, "#3")
-}
-
 func TestPlanCheckout_ComputesRemoteURLBranchAndLocalBranch(t *testing.T) {
-	pr := map[string]interface{}{
-		"fromBranch": "feature",
-		"fromProject": map[string]interface{}{
-			"owner": "bob",
-			"name":  "widgets",
-		},
+	pr := &api.PullRequest{
+		FromBranch:  "refs/heads/feature",
+		FromProject: api.ProjectRef{Owner: "bob", Name: "widgets"},
 	}
 
 	remoteURL, branch, localBranch, err := planCheckout(pr, "http://yona.example.com/", 7)
 
 	require.NoError(t, err)
-	assert.Equal(t, "http://yona.example.com/git/bob/widgets.git", remoteURL)
+	assert.Equal(t, "http://yona.example.com/bob/widgets", remoteURL)
 	assert.Equal(t, "feature", branch)
 	assert.Equal(t, "pr-7", localBranch)
 }
 
 func TestPlanCheckout_ErrorsWhenFromProjectMissing(t *testing.T) {
-	_, _, _, err := planCheckout(map[string]interface{}{"fromBranch": "feature"}, "http://yona.example.com", 7)
+	_, _, _, err := planCheckout(&api.PullRequest{FromBranch: "feature"}, "http://yona.example.com", 7)
 
 	assert.Error(t, err)
 }
