@@ -121,15 +121,3 @@ func str(m map[string]interface{}, key string) string {
 	}
 	return "-"
 }
-
-func num(m map[string]interface{}, key string) string {
-	if v, ok := m[key]; ok && v != nil {
-		switch n := v.(type) {
-		case float64:
-			return fmt.Sprintf("%d", int64(n))
-		default:
-			return fmt.Sprintf("%v", n)
-		}
-	}
-	return "-"
-}

@@ -334,18 +334,6 @@ func (c *Client) SubmitPullRequestReview(ctx context.Context, owner, project str
 	return &out, nil
 }
 
-// GetPullRequestReviews는 `GET $P/pullrequests/{number}/reviews`를 호출한다(응답은
-// `{"reviews": [...]}`이고 제출한 순서다).
-func (c *Client) GetPullRequestReviews(ctx context.Context, owner, project string, number int64) ([]ReviewNode, error) {
-	var out struct {
-		Reviews []ReviewNode `json:"reviews"`
-	}
-	if err := c.DoJSON(ctx, http.MethodGet, pullRequestPath(owner, project, number)+"/reviews", nil, &out); err != nil {
-		return nil, err
-	}
-	return out.Reviews, nil
-}
-
 // SetPullRequestAssignees는 `POST $P/pullrequests/{number}/assignees`를 호출한다. 본문은 담당자의
 // 로그인 ID 배열이고(지금은 한 명까지) 빈 배열이면 담당자를 해제한다. 없는 사용자와 후보가 아닌
 // 사람은 400이다.

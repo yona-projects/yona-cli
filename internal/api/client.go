@@ -138,21 +138,6 @@ func (c *Client) DoJSON(ctx context.Context, method, path string, reqBody interf
 	return nil
 }
 
-// PostForm은 application/x-www-form-urlencoded 본문으로 POST/PUT/DELETE한다(레거시 세션 기반
-// 컨트롤러, 예: 웹훅/프로젝트 멤버 관리 API가 이 형식을 쓴다). 응답 본문은 JSON이 아닐 수 있어
-// (HTML 리다이렉트/에러 페이지 등) 디코딩하지 않고 상태 코드만 확인한다.
-func (c *Client) PostForm(ctx context.Context, method, path string, values url.Values) ([]byte, error) {
-	headers := map[string]string{"Content-Type": "application/x-www-form-urlencoded"}
-	resp, data, err := c.RawRequest(ctx, method, path, strings.NewReader(values.Encode()), headers)
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode >= 400 {
-		return data, &APIError{Method: method, Path: path, StatusCode: resp.StatusCode, Body: string(data)}
-	}
-	return data, nil
-}
-
 // DownloadRaw는 GET 요청의 원문 바이트를 그대로 반환한다(예: 사이트 백업 export).
 func (c *Client) DownloadRaw(ctx context.Context, path string) ([]byte, error) {
 	resp, data, err := c.RawRequest(ctx, http.MethodGet, path, nil, nil)

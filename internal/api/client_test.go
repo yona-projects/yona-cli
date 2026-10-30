@@ -5,7 +5,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
 
@@ -65,28 +64,6 @@ func TestDoJSON_ReturnsAPIErrorOnHTTPError(t *testing.T) {
 	require.ErrorAs(t, err, &apiErr)
 	assert.Equal(t, http.StatusForbidden, apiErr.StatusCode)
 	assert.Contains(t, apiErr.Body, "forbidden")
-}
-
-func TestPostForm_EncodesValuesAndIgnoresNonJSONResponse(t *testing.T) {
-	var gotContentType string
-	var gotForm url.Values
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotContentType = r.Header.Get("Content-Type")
-		_ = r.ParseForm()
-		gotForm = r.Form
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`<html>not json</html>`))
-	}))
-	defer server.Close()
-
-	client := NewClient(server.URL, "t")
-	values := url.Values{"payloadUrl": {"https://example.com/hook"}}
-	body, err := client.PostForm(context.Background(), http.MethodPost, "/x", values)
-
-	require.NoError(t, err)
-	assert.Contains(t, gotContentType, "application/x-www-form-urlencoded")
-	assert.Equal(t, "https://example.com/hook", gotForm.Get("payloadUrl"))
-	assert.Contains(t, string(body), "not json")
 }
 
 func TestDownloadRaw_ReturnsBytesOnSuccess(t *testing.T) {

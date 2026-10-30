@@ -206,20 +206,6 @@ func TestSubmitPullRequestReview_PostsVerdictAndDecodesResponse(t *testing.T) {
 	assert.Equal(t, "APPROVED", out.Review.Verdict)
 }
 
-func TestGetPullRequestReviews_DecodesReviewsWrapper(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/-_-api/v1/owners/acme/projects/widgets/pullrequests/5/reviews", r.URL.Path)
-		_, _ = w.Write([]byte(`{"reviews":[{"id":4,"verdict":"COMMENTED","author":{"loginId":"a","name":"a"},"dismissed":true}]}`))
-	}))
-	defer server.Close()
-
-	reviews, err := NewClient(server.URL, "t").GetPullRequestReviews(context.Background(), "acme", "widgets", 5)
-
-	require.NoError(t, err)
-	require.Len(t, reviews, 1)
-	assert.True(t, reviews[0].Dismissed)
-}
-
 func TestSetPullRequestAssignees_SendsLoginIDArrayAndEmptyArrayToClear(t *testing.T) {
 	var bodies []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
