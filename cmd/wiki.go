@@ -9,19 +9,17 @@ import (
 	"github.com/yona-projects/yona-cli/internal/api"
 )
 
-// newWikiCmd는 yona 서버의 프로젝트 위키(P3-42, WikiRestApiController.kt)를 감싼다. 위키
+// newWikiCmd는 yona 서버의 프로젝트 위키 REST(X-17, D-60, ExternalWikiApiController)를 감싼다. 위키
 // 페이지는 DB가 아니라 그 프로젝트의 별도 bare git 저장소("<owner>/<project>.wiki.git") 안의
-// 마크다운 파일이라, 이 명령들도 "제목(=파일 경로, 슬래시로 하위 경로 표현 가능)"을 그대로
-// 리소스 식별자로 쓴다 — gh CLI에는 위키 명령이 없어(GitHub 위키는 CLI 미지원) 이 세션 표준
-// 관례대로 tag/label 명령과 동일한 형태로 새로 설계했다.
+// 마크다운 파일이다. 페이지는 제목으로 가리키며(공백과 하이픈은 같은 페이지) 하위 경로(슬래시)는
+// 아직 지원하지 않는다. gh CLI에는 위키 명령이 없어 tag/label 명령과 같은 형태로 설계했다.
 func newWikiCmd(ctx *cmdContext) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "wiki",
 		Short: "프로젝트 위키 페이지 조회/생성/수정/삭제/히스토리",
 		Long: "프로젝트 위키 페이지를 다룬다.\n\n" +
-			"주의: 새 서버(/-_-api/v1)는 아직 위키를 지원하지 않는다(서버 X-17 대기). 서버가 위키 REST를 갖출\n" +
-			"때까지 이 명령은 이전 경로(/api/v1/projects/{owner}/{project}/wiki)를 그대로 부르며, 새 서버에서는\n" +
-			"404로 실패한다.",
+			"페이지는 제목으로 가리킨다. 제목의 공백은 페이지 이름에서 하이픈이 되며 두 표기는 같은 페이지다.\n" +
+			"읽기는 프로젝트를 읽을 수 있으면 되고, 만들기와 수정과 삭제는 프로젝트 구성원이어야 한다.",
 	}
 	cmd.AddCommand(newWikiListCmd(ctx))
 	cmd.AddCommand(newWikiViewCmd(ctx))
@@ -63,7 +61,7 @@ func newWikiListCmd(ctx *cmdContext) *cobra.Command {
 	var repo, query, jsonFields string
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "위키 페이지 목록을 조회한다(--query로 제목 검색, P3-42 8번)",
+		Short: "위키 페이지 목록을 조회한다(--query로 제목 검색)",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			owner, project, err := resolveRepo(cmd, repo)
 			if err != nil {
@@ -85,22 +83,22 @@ func newWikiListCmd(ctx *cmdContext) *cobra.Command {
 				return nil
 			}
 			for _, p := range pages {
-				fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\n", str(p, "title"), str(p, "lastCommitMessage"))
+				fmt.Fprintln(cmd.OutOrStdout(), p.Title)
 			}
 			return nil
 		},
 	}
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (생략 시 현재 디렉터리의 git origin remote로 자동감지)`)
 	cmd.Flags().StringVar(&query, "query", "", "제목 부분일치 검색어(생략하면 전체 목록)")
-	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json title,updatedAt)")
+	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json name,title)")
 	return cmd
 }
 
 func newWikiViewCmd(ctx *cmdContext) *cobra.Command {
-	var repo, jsonFields string
+	var repo, revision, jsonFields string
 	cmd := &cobra.Command{
 		Use:   "view <title>",
-		Short: `위키 페이지 원문을 조회한다("Guides/Setup"처럼 슬래시로 하위 경로 표현 가능, P3-42 7번)`,
+		Short: "위키 페이지 원문을 조회한다(--revision으로 옛 시점의 내용)",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			owner, project, err := resolveRepo(cmd, repo)
@@ -111,19 +109,20 @@ func newWikiViewCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			page, err := client.GetWikiPage(cmd.Context(), owner, project, args[0])
+			page, err := client.GetWikiPage(cmd.Context(), owner, project, args[0], revision)
 			if err != nil {
 				return err
 			}
 			if cmd.Flags().Changed("json") {
 				return printJSON(cmd, page, jsonFields)
 			}
-			fmt.Fprintln(cmd.OutOrStdout(), str(page, "content"))
+			fmt.Fprintln(cmd.OutOrStdout(), page.Content)
 			return nil
 		},
 	}
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (생략 시 현재 디렉터리의 git origin remote로 자동감지)`)
-	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json title,content,revision)")
+	cmd.Flags().StringVar(&revision, "revision", "", "읽을 시점의 커밋 번호(앞부분만 가능, 생략하면 최신)")
+	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json name,title,content,lastCommit)")
 	return cmd
 }
 
@@ -131,7 +130,7 @@ func newWikiCreateCmd(ctx *cmdContext) *cobra.Command {
 	var repo, content, contentFile, message string
 	cmd := &cobra.Command{
 		Use:   "create <title>",
-		Short: "새 위키 페이지를 만든다(P3-42 1번)",
+		Short: "새 위키 페이지를 만든다",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			owner, project, err := resolveRepo(cmd, repo)
@@ -152,14 +151,14 @@ func newWikiCreateCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "위키 페이지 %q 생성됨 (리비전: %s)\n", str(page, "title"), str(page, "revision"))
+			fmt.Fprintf(cmd.OutOrStdout(), "위키 페이지 %q 생성됨 (이름: %s)\n", page.Title, page.Name)
 			return nil
 		},
 	}
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (생략 시 현재 디렉터리의 git origin remote로 자동감지)`)
-	cmd.Flags().StringVar(&content, "content", "", "페이지 본문(마크다운) 리터럴 문자열")
+	cmd.Flags().StringVar(&content, "content", "", "페이지 본문(마크다운) 리터럴 문자열(생략하면 빈 페이지)")
 	cmd.Flags().StringVar(&contentFile, "content-file", "", `페이지 본문을 파일에서 읽는다("-"는 표준입력). --content와 함께 쓸 수 없다`)
-	cmd.Flags().StringVar(&message, "message", "", `커밋 메시지(생략하면 "Create <title>", P3-42 4번)`)
+	cmd.Flags().StringVar(&message, "message", "", `커밋 메시지(생략하면 "Create <이름>")`)
 	return cmd
 }
 
@@ -167,39 +166,45 @@ func newWikiEditCmd(ctx *cmdContext) *cobra.Command {
 	var repo, newTitle, content, contentFile, message string
 	cmd := &cobra.Command{
 		Use:   "edit <title>",
-		Short: "위키 페이지를 수정한다(--new-title을 주면 이름변경까지 한 커밋으로 반영, P3-42 1번)",
+		Short: "위키 페이지를 수정한다(--new-title을 주면 이름 바꾸기까지 한 커밋으로 반영)",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			owner, project, err := resolveRepo(cmd, repo)
 			if err != nil {
 				return err
 			}
-			body, err := readContentInput(cmd, content, contentFile)
-			if err != nil {
-				return err
+			hasContent := cmd.Flags().Changed("content") || contentFile != ""
+			if !hasContent && newTitle == "" {
+				return fmt.Errorf("--new-title 또는 --content/--content-file 중 하나는 지정해야 합니다")
 			}
-			if !cmd.Flags().Changed("content") && contentFile == "" {
-				return fmt.Errorf("--content 또는 --content-file 중 하나는 지정해야 합니다")
+			req := api.UpdateWikiPageRequest{Message: message}
+			if hasContent {
+				body, err := readContentInput(cmd, content, contentFile)
+				if err != nil {
+					return err
+				}
+				req.Content = &body
+			}
+			if newTitle != "" {
+				req.Title = &newTitle
 			}
 			client, err := ctx.newClient()
 			if err != nil {
 				return err
 			}
-			page, err := client.UpdateWikiPage(cmd.Context(), owner, project, args[0], api.UpdateWikiPageRequest{
-				NewTitle: newTitle, Content: body, Message: message,
-			})
+			page, err := client.UpdateWikiPage(cmd.Context(), owner, project, args[0], req)
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "위키 페이지 %q 수정됨 (리비전: %s)\n", str(page, "title"), str(page, "revision"))
+			fmt.Fprintf(cmd.OutOrStdout(), "위키 페이지 %q 수정됨 (이름: %s)\n", page.Title, page.Name)
 			return nil
 		},
 	}
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (생략 시 현재 디렉터리의 git origin remote로 자동감지)`)
-	cmd.Flags().StringVar(&newTitle, "new-title", "", "새 제목(이름변경, 생략하면 제목 유지)")
+	cmd.Flags().StringVar(&newTitle, "new-title", "", "새 제목(이름 바꾸기). 본문을 주지 않으면 이름만 바뀐다")
 	cmd.Flags().StringVar(&content, "content", "", "새 본문(마크다운) 리터럴 문자열")
 	cmd.Flags().StringVar(&contentFile, "content-file", "", `새 본문을 파일에서 읽는다("-"는 표준입력). --content와 함께 쓸 수 없다`)
-	cmd.Flags().StringVar(&message, "message", "", `커밋 메시지(생략하면 자동 생성, P3-42 4번)`)
+	cmd.Flags().StringVar(&message, "message", "", `커밋 메시지(생략하면 "Update <이름>" 또는 "Rename <옛 이름> to <새 이름>")`)
 	return cmd
 }
 
@@ -207,7 +212,7 @@ func newWikiDeleteCmd(ctx *cmdContext) *cobra.Command {
 	var repo, message string
 	cmd := &cobra.Command{
 		Use:   "delete <title>",
-		Short: "위키 페이지를 삭제한다",
+		Short: "위키 페이지를 삭제한다(삭제한 기록은 이력에 남는다)",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			owner, project, err := resolveRepo(cmd, repo)
@@ -226,7 +231,7 @@ func newWikiDeleteCmd(ctx *cmdContext) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (생략 시 현재 디렉터리의 git origin remote로 자동감지)`)
-	cmd.Flags().StringVar(&message, "message", "", `커밋 메시지(생략하면 "Delete <title>")`)
+	cmd.Flags().StringVar(&message, "message", "", `커밋 메시지(생략하면 "Delete <이름>")`)
 	return cmd
 }
 
@@ -235,7 +240,7 @@ func newWikiHistoryCmd(ctx *cmdContext) *cobra.Command {
 	var pageNum, pageSize int
 	cmd := &cobra.Command{
 		Use:   "history <title>",
-		Short: "위키 페이지의 리비전(커밋) 목록을 최신순으로 조회한다(P3-42 3번)",
+		Short: "위키 페이지의 리비전(커밋) 목록을 최신순으로 조회한다",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			owner, project, err := resolveRepo(cmd, repo)
@@ -258,15 +263,19 @@ func newWikiHistoryCmd(ctx *cmdContext) *cobra.Command {
 				return nil
 			}
 			for _, r := range revisions {
-				fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\n", str(r, "shortId"), str(r, "authorName"), str(r, "shortMessage"))
+				shortID := r.ID
+				if len(shortID) > 7 {
+					shortID = shortID[:7]
+				}
+				fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\n", shortID, r.Author.Name, r.Message)
 			}
 			return nil
 		},
 	}
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (생략 시 현재 디렉터리의 git origin remote로 자동감지)`)
 	cmd.Flags().IntVar(&pageNum, "page", 0, "0부터 시작하는 페이지 번호")
-	cmd.Flags().IntVar(&pageSize, "page-size", 20, "페이지당 리비전 개수")
-	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json id,shortMessage,authorName)")
+	cmd.Flags().IntVar(&pageSize, "page-size", 30, "페이지당 리비전 개수(최대 100)")
+	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json id,message,author)")
 	return cmd
 }
 
@@ -285,11 +294,11 @@ func newWikiDiffCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			result, err := client.GetWikiDiff(cmd.Context(), owner, project, args[0], args[1])
+			diff, err := client.GetWikiDiff(cmd.Context(), owner, project, args[1], args[0])
 			if err != nil {
 				return err
 			}
-			fmt.Fprintln(cmd.OutOrStdout(), str(result, "patch"))
+			fmt.Fprint(cmd.OutOrStdout(), diff)
 			return nil
 		},
 	}
@@ -312,11 +321,11 @@ func newWikiCompareCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			result, err := client.CompareWikiRevisions(cmd.Context(), owner, project, args[0], args[1], args[2])
+			diff, err := client.CompareWikiRevisions(cmd.Context(), owner, project, args[2], args[0], args[1])
 			if err != nil {
 				return err
 			}
-			fmt.Fprintln(cmd.OutOrStdout(), str(result, "patch"))
+			fmt.Fprint(cmd.OutOrStdout(), diff)
 			return nil
 		},
 	}

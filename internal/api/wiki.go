@@ -6,134 +6,168 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 )
 
-// yona 서버의 WikiRestApiController.kt(P3-42, /api/v1/projects/{owner}/{project}/wiki)를 그대로
-// 감싼다. 위키 페이지는 DB 엔티티가 아니라 프로젝트별 bare git 저장소("<owner>/<project>.wiki.git")
-// 안의 마크다운 파일이라, 이 API도 파일 경로(제목)를 그대로 리소스 식별자로 쓴다.
+// yona 서버의 프로젝트 위키 REST(X-17, D-60, ExternalWikiApiController)를 감싼다. 위키 페이지는 DB 엔티티가
+// 아니라 프로젝트별 bare git 저장소("<owner>/<project>.wiki.git") 안의 마크다운 파일이다. 페이지는 "이름"으로
+// 가리키며, 이름은 제목의 공백을 하이픈으로 바꾼 값이다. 서버는 공백 표기와 하이픈 표기를 같은 페이지로 보므로
+// 이 클라이언트는 사용자가 준 제목을 그대로 한 경로 구간으로 이스케이프해 보낸다. 하위 경로(슬래시)는 1차에서
+// 지원하지 않는다.
 
-// CreateWikiPageRequest는 WikiRestApiController.CreateWikiPageRequest와 필드가 동일해야 한다.
+// WikiPageRef는 서버의 `WikiPageRef`다. 목록의 한 줄이고 만들기와 고치기의 응답이기도 하다.
+type WikiPageRef struct {
+	Name  string `json:"name"`
+	Title string `json:"title"`
+}
+
+// WikiCommitAuthor는 위키 커밋을 올린 사람이다.
+type WikiCommitAuthor struct {
+	Name string `json:"name"`
+}
+
+// WikiCommit은 서버의 `WikiCommitNode`(위키 커밋 한 건)다.
+type WikiCommit struct {
+	ID      string           `json:"id"`
+	Message string           `json:"message"`
+	Author  WikiCommitAuthor `json:"author"`
+	Date    string           `json:"date"`
+}
+
+// WikiPage는 서버의 `WikiPageNode`(위키 페이지 한 건)다. LastCommit은 이 내용을 마지막으로 바꾼 커밋이다.
+type WikiPage struct {
+	Name       string      `json:"name"`
+	Title      string      `json:"title"`
+	Content    string      `json:"content"`
+	LastCommit *WikiCommit `json:"lastCommit,omitempty"`
+}
+
+// CreateWikiPageRequest는 `POST .../wiki/pages`의 본문 `WikiCreateRequest`다.
 type CreateWikiPageRequest struct {
 	Title   string `json:"title"`
 	Content string `json:"content,omitempty"`
 	Message string `json:"message,omitempty"`
 }
 
-// UpdateWikiPageRequest는 WikiRestApiController.UpdateWikiPageRequest와 필드가 동일해야 한다.
-// NewTitle을 채우면 이름변경(rename)까지 한 커밋으로 반영된다.
+// UpdateWikiPageRequest는 `PATCH .../wiki/pages/{name}`의 본문 `WikiUpdateRequest`다. Title과 Content는
+// 포인터이고 nil이면 보내지 않는다(Title만 보내면 이름만 바뀌고, Content만 보내면 본문만 바뀐다).
 type UpdateWikiPageRequest struct {
-	NewTitle string `json:"newTitle,omitempty"`
-	Content  string `json:"content,omitempty"`
-	Message  string `json:"message,omitempty"`
+	Title   *string `json:"title,omitempty"`
+	Content *string `json:"content,omitempty"`
+	Message string  `json:"message,omitempty"`
 }
 
 func wikiBasePath(owner, project string) string {
-	return fmt.Sprintf("/api/v1/projects/%s/%s/wiki", owner, project)
+	return projectPath(owner, project) + "/wiki"
 }
 
-// wikiTitlePath는 슬래시로 하위 경로를 표현하는 위키 페이지 제목(예: "Guides/Setup")을 URL
-// 경로로 안전하게 인코딩한다 — 세그먼트별로 url.PathEscape를 적용해 슬래시 자체는 경로
-// 구분자로 보존하고, 그 외 문자(공백/한글 등)만 퍼센트 인코딩한다.
-func wikiTitlePath(title string) string {
-	segments := strings.Split(title, "/")
-	for i, s := range segments {
-		segments[i] = url.PathEscape(s)
-	}
-	return strings.Join(segments, "/")
+func wikiPagePath(owner, project, title string) string {
+	return wikiBasePath(owner, project) + "/pages/" + url.PathEscape(title)
 }
 
-// ListWikiPages는 GET .../wiki/pages(옵션 q=검색어)를 호출한다.
-func (c *Client) ListWikiPages(ctx context.Context, owner, project, query string) ([]map[string]interface{}, error) {
+// ListWikiPages는 `GET .../wiki/pages`(옵션 q=제목 검색어)를 호출한다. 응답은 `{"pages": [...]}`다.
+func (c *Client) ListWikiPages(ctx context.Context, owner, project, query string) ([]WikiPageRef, error) {
 	path := wikiBasePath(owner, project) + "/pages"
 	if query != "" {
 		path += "?q=" + url.QueryEscape(query)
 	}
-	var out []map[string]interface{}
+	var out struct {
+		Pages []WikiPageRef `json:"pages"`
+	}
 	if err := c.DoJSON(ctx, http.MethodGet, path, nil, &out); err != nil {
 		return nil, err
 	}
-	return out, nil
+	return out.Pages, nil
 }
 
-// GetWikiPage는 GET .../wiki/pages/{title}을 호출한다.
-func (c *Client) GetWikiPage(ctx context.Context, owner, project, title string) (map[string]interface{}, error) {
-	path := fmt.Sprintf("%s/pages/%s", wikiBasePath(owner, project), wikiTitlePath(title))
-	var out map[string]interface{}
+// GetWikiPage는 `GET .../wiki/pages/{name}`(옵션 revision=커밋 번호)을 호출한다. 응답은 `{"page": {...}}`다.
+func (c *Client) GetWikiPage(ctx context.Context, owner, project, title, revision string) (*WikiPage, error) {
+	path := wikiPagePath(owner, project, title)
+	if revision != "" {
+		path += "?revision=" + url.QueryEscape(revision)
+	}
+	var out struct {
+		Page WikiPage `json:"page"`
+	}
 	if err := c.DoJSON(ctx, http.MethodGet, path, nil, &out); err != nil {
 		return nil, err
 	}
-	return out, nil
+	return &out.Page, nil
 }
 
-// CreateWikiPage는 POST .../wiki/pages를 호출한다.
-func (c *Client) CreateWikiPage(ctx context.Context, owner, project string, req CreateWikiPageRequest) (map[string]interface{}, error) {
-	path := wikiBasePath(owner, project) + "/pages"
-	var out map[string]interface{}
-	if err := c.DoJSON(ctx, http.MethodPost, path, req, &out); err != nil {
+// CreateWikiPage는 `POST .../wiki/pages`를 호출하고 만든 페이지(`page`)를 돌려준다. 같은 이름이 있으면 409,
+// 제목 규칙을 어기면 400이다.
+func (c *Client) CreateWikiPage(ctx context.Context, owner, project string, req CreateWikiPageRequest) (*WikiPageRef, error) {
+	var out struct {
+		Page WikiPageRef `json:"page"`
+	}
+	if err := c.DoJSON(ctx, http.MethodPost, wikiBasePath(owner, project)+"/pages", req, &out); err != nil {
 		return nil, err
 	}
-	return out, nil
+	return &out.Page, nil
 }
 
-// UpdateWikiPage는 PUT .../wiki/pages/{title}을 호출한다(NewTitle을 채우면 이름변경까지 함께).
-func (c *Client) UpdateWikiPage(ctx context.Context, owner, project, title string, req UpdateWikiPageRequest) (map[string]interface{}, error) {
-	path := fmt.Sprintf("%s/pages/%s", wikiBasePath(owner, project), wikiTitlePath(title))
-	var out map[string]interface{}
-	if err := c.DoJSON(ctx, http.MethodPut, path, req, &out); err != nil {
+// UpdateWikiPage는 `PATCH .../wiki/pages/{name}`을 호출하고 고친 페이지(`page`)를 돌려준다. Title을 채우면
+// 이름 바꾸기까지 한 커밋으로 반영된다.
+func (c *Client) UpdateWikiPage(ctx context.Context, owner, project, title string, req UpdateWikiPageRequest) (*WikiPageRef, error) {
+	var out struct {
+		Page WikiPageRef `json:"page"`
+	}
+	if err := c.DoJSON(ctx, http.MethodPatch, wikiPagePath(owner, project, title), req, &out); err != nil {
 		return nil, err
 	}
-	return out, nil
+	return &out.Page, nil
 }
 
-// DeleteWikiPage는 DELETE .../wiki/pages/{title}(옵션 message=커밋 메시지)를 호출한다.
+// DeleteWikiPage는 `DELETE .../wiki/pages/{name}`(옵션 message=커밋 메시지)을 호출한다(성공하면 204).
 func (c *Client) DeleteWikiPage(ctx context.Context, owner, project, title, message string) error {
-	path := fmt.Sprintf("%s/pages/%s", wikiBasePath(owner, project), wikiTitlePath(title))
+	path := wikiPagePath(owner, project, title)
 	if message != "" {
 		path += "?message=" + url.QueryEscape(message)
 	}
 	return c.DoJSON(ctx, http.MethodDelete, path, nil, nil)
 }
 
-// ListWikiHistory는 GET .../wiki/history/{title}을 호출한다 — 그 페이지 파일의 리비전(커밋)
-// 목록을 최신순으로 돌려준다.
-func (c *Client) ListWikiHistory(ctx context.Context, owner, project, title string, pageNum, pageSize int) ([]map[string]interface{}, error) {
-	path := fmt.Sprintf("%s/history/%s", wikiBasePath(owner, project), wikiTitlePath(title))
+// ListWikiHistory는 `GET .../wiki/pages/{name}/history`를 호출한다. 그 페이지 파일을 바꾼 커밋을 최신순으로
+// 돌려준다. pageNum은 0부터이고 0 이하의 pageSize는 보내지 않는다(서버 기본 30).
+func (c *Client) ListWikiHistory(ctx context.Context, owner, project, title string, pageNum, pageSize int) ([]WikiCommit, error) {
+	path := wikiPagePath(owner, project, title) + "/history"
 	query := url.Values{}
 	if pageNum > 0 {
-		query.Set("pageNum", strconv.Itoa(pageNum))
+		query.Set("page", strconv.Itoa(pageNum))
 	}
 	if pageSize > 0 {
-		query.Set("pageSize", strconv.Itoa(pageSize))
+		query.Set("size", strconv.Itoa(pageSize))
 	}
 	if encoded := query.Encode(); encoded != "" {
 		path += "?" + encoded
 	}
-	var out []map[string]interface{}
+	var out struct {
+		History []WikiCommit `json:"history"`
+	}
 	if err := c.DoJSON(ctx, http.MethodGet, path, nil, &out); err != nil {
 		return nil, err
 	}
-	return out, nil
+	return out.History, nil
 }
 
-// GetWikiDiff는 GET .../wiki/diff/{commitId}/{title}을 호출한다 — 그 리비전(커밋 vs 부모)이
-// 그 페이지 파일에 반영한 unified diff 텍스트를 돌려준다.
-func (c *Client) GetWikiDiff(ctx context.Context, owner, project, commitID, title string) (map[string]interface{}, error) {
-	path := fmt.Sprintf("%s/diff/%s/%s", wikiBasePath(owner, project), url.PathEscape(commitID), wikiTitlePath(title))
-	var out map[string]interface{}
-	if err := c.DoJSON(ctx, http.MethodGet, path, nil, &out); err != nil {
-		return nil, err
-	}
-	return out, nil
+// GetWikiDiff는 `GET .../wiki/pages/{name}/diff?commit=`을 호출한다. 그 커밋이 이 페이지에 가한 변경을 통합 diff
+// 글로 돌려준다(첫 커밋이면 전부 추가).
+func (c *Client) GetWikiDiff(ctx context.Context, owner, project, title, commitID string) (string, error) {
+	return c.wikiDiff(ctx, wikiPagePath(owner, project, title)+"/diff?commit="+url.QueryEscape(commitID))
 }
 
-// CompareWikiRevisions는 GET .../wiki/compare/{revA}/{revB}/{title}을 호출한다 — 임의의 두
-// 리비전 사이에서 그 페이지 파일이 어떻게 달라졌는지의 unified diff 텍스트를 돌려준다.
-func (c *Client) CompareWikiRevisions(ctx context.Context, owner, project, revA, revB, title string) (map[string]interface{}, error) {
-	path := fmt.Sprintf("%s/compare/%s/%s/%s", wikiBasePath(owner, project), url.PathEscape(revA), url.PathEscape(revB), wikiTitlePath(title))
-	var out map[string]interface{}
-	if err := c.DoJSON(ctx, http.MethodGet, path, nil, &out); err != nil {
-		return nil, err
+// CompareWikiRevisions는 `GET .../wiki/pages/{name}/diff?from=&to=`를 호출한다. 두 리비전 사이에서 이 페이지가
+// 어떻게 달라졌는지 통합 diff 글로 돌려준다.
+func (c *Client) CompareWikiRevisions(ctx context.Context, owner, project, title, revA, revB string) (string, error) {
+	return c.wikiDiff(ctx, fmt.Sprintf("%s/diff?from=%s&to=%s", wikiPagePath(owner, project, title), url.QueryEscape(revA), url.QueryEscape(revB)))
+}
+
+func (c *Client) wikiDiff(ctx context.Context, path string) (string, error) {
+	var out struct {
+		Diff string `json:"diff"`
 	}
-	return out, nil
+	if err := c.DoJSON(ctx, http.MethodGet, path, nil, &out); err != nil {
+		return "", err
+	}
+	return out.Diff, nil
 }

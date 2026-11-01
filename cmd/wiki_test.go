@@ -13,15 +13,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestWikiList_PrintsTable(t *testing.T) {
+const wikiBase = "/-_-api/v1/owners/acme/projects/widgets/wiki"
+
+// 서버의 위키 REST(X-17, D-60)를 그대로 흉내 내는 시험이다. 응답 모양은 서버의 ExternalWikiApiController와 같다.
+
+func TestWikiList_PrintsTitles(t *testing.T) {
 	isolateConfigDir(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/wiki/pages", r.URL.Path)
+		assert.Equal(t, wikiBase+"/pages", r.URL.Path)
 		assert.Equal(t, http.MethodGet, r.Method)
-		_, _ = w.Write([]byte(`[
-			{"title":"Home","path":"Home.md","lastCommitMessage":"Create Home"},
-			{"title":"Guides/Setup","path":"Guides/Setup.md","lastCommitMessage":"Create Guides/Setup"}
-		]`))
+		_, _ = w.Write([]byte(`{"pages":[{"name":"Home","title":"Home"},{"name":"Install-Guide","title":"Install Guide"}]}`))
 	}))
 	defer server.Close()
 
@@ -29,13 +30,13 @@ func TestWikiList_PrintsTable(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Contains(t, out, "Home")
-	assert.Contains(t, out, "Guides/Setup")
+	assert.Contains(t, out, "Install Guide")
 }
 
 func TestWikiList_NoPages_PrintsPlaceholder(t *testing.T) {
 	isolateConfigDir(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`[]`))
+		_, _ = w.Write([]byte(`{"pages":[]}`))
 	}))
 	defer server.Close()
 
@@ -49,188 +50,288 @@ func TestWikiList_QueryFlag_SendsQParam(t *testing.T) {
 	isolateConfigDir(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "guid", r.URL.Query().Get("q"))
-		_, _ = w.Write([]byte(`[{"title":"Guides/Setup"}]`))
+		_, _ = w.Write([]byte(`{"pages":[{"name":"Install-Guide","title":"Install Guide"}]}`))
 	}))
 	defer server.Close()
 
 	out, err := runCLI(t, "", "wiki", "list", "--server", server.URL, "--token", "t", "--repo", "acme/widgets", "--query", "guid")
 
 	require.NoError(t, err)
-	assert.Contains(t, out, "Guides/Setup")
+	assert.Contains(t, out, "Install Guide")
 }
 
-func TestWikiView_NestedTitle_EncodesSegmentsButKeepsSlash(t *testing.T) {
+func TestWikiList_JSONFlag_FiltersFields(t *testing.T) {
 	isolateConfigDir(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/wiki/pages/Guides/Setup", r.URL.Path)
-		_, _ = w.Write([]byte(`{"title":"Guides/Setup","content":"설치 안내","revision":"abc123"}`))
+		_, _ = w.Write([]byte(`{"pages":[{"name":"Home","title":"Home"}]}`))
 	}))
 	defer server.Close()
 
-	out, err := runCLI(t, "", "wiki", "view", "Guides/Setup", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
+	out, err := runCLI(t, "", "wiki", "list", "--server", server.URL, "--token", "t", "--repo", "acme/widgets", "--json", "name")
+
+	require.NoError(t, err)
+	assert.Contains(t, out, `"name"`)
+	assert.NotContains(t, out, `"title"`)
+}
+
+func TestWikiView_SpaceTitle_IsPathEscapedAndPrintsContent(t *testing.T) {
+	isolateConfigDir(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, wikiBase+"/pages/Install%20Guide", r.URL.EscapedPath())
+		_, _ = w.Write([]byte(`{"page":{"name":"Install-Guide","title":"Install Guide","content":"설치 안내"}}`))
+	}))
+	defer server.Close()
+
+	out, err := runCLI(t, "", "wiki", "view", "Install Guide", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
 
 	require.NoError(t, err)
 	assert.Contains(t, out, "설치 안내")
 }
 
+func TestWikiView_RevisionFlag_SendsRevision(t *testing.T) {
+	isolateConfigDir(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "abc1234", r.URL.Query().Get("revision"))
+		_, _ = w.Write([]byte(`{"page":{"name":"Home","title":"Home","content":"옛 내용"}}`))
+	}))
+	defer server.Close()
+
+	out, err := runCLI(t, "", "wiki", "view", "Home", "--revision", "abc1234", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
+
+	require.NoError(t, err)
+	assert.Contains(t, out, "옛 내용")
+}
+
 func TestWikiView_JSONFlag_FiltersFields(t *testing.T) {
 	isolateConfigDir(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"title":"Home","content":"내용","revision":"abc"}`))
+		_, _ = w.Write([]byte(`{"page":{"name":"Home","title":"Home","content":"내용"}}`))
 	}))
 	defer server.Close()
 
-	out, err := runCLI(t, "", "wiki", "view", "Home", "--server", server.URL, "--token", "t", "--repo", "acme/widgets", "--json", "title")
+	out, err := runCLI(t, "", "wiki", "view", "Home", "--server", server.URL, "--token", "t", "--repo", "acme/widgets", "--json", "content")
 
 	require.NoError(t, err)
-	var got map[string]interface{}
-	require.NoError(t, json.Unmarshal([]byte(out), &got))
-	assert.Equal(t, "Home", got["title"])
-	_, hasContent := got["content"]
-	assert.False(t, hasContent)
+	assert.Contains(t, out, `"content"`)
+	assert.NotContains(t, out, `"title"`)
 }
 
-func TestWikiCreate_SendsTitleAndContent(t *testing.T) {
+func TestWikiView_NotFound_ReturnsError(t *testing.T) {
+	isolateConfigDir(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"message":"no wiki page by request"}`))
+	}))
+	defer server.Close()
+
+	_, err := runCLI(t, "", "wiki", "view", "Nope", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "no wiki page by request")
+}
+
+func TestWikiCreate_SendsTitleContentAndMessage(t *testing.T) {
 	isolateConfigDir(t)
 	var gotBody map[string]interface{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/wiki/pages", r.URL.Path)
 		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, wikiBase+"/pages", r.URL.Path)
 		data, _ := io.ReadAll(r.Body)
 		require.NoError(t, json.Unmarshal(data, &gotBody))
 		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write([]byte(`{"title":"Home","revision":"abc123"}`))
+		_, _ = w.Write([]byte(`{"page":{"name":"My-Page","title":"My Page"}}`))
 	}))
 	defer server.Close()
 
-	out, err := runCLI(t, "", "wiki", "create", "Home", "--server", server.URL, "--token", "t", "--repo", "acme/widgets",
-		"--content", "# Hello", "--message", "Create Home")
+	out, err := runCLI(t, "", "wiki", "create", "My Page", "--content", "# 안녕", "--message", "첫 글",
+		"--server", server.URL, "--token", "t", "--repo", "acme/widgets")
 
 	require.NoError(t, err)
-	assert.Equal(t, "Home", gotBody["title"])
-	assert.Equal(t, "# Hello", gotBody["content"])
-	assert.Equal(t, "Create Home", gotBody["message"])
+	assert.Equal(t, "My Page", gotBody["title"])
+	assert.Equal(t, "# 안녕", gotBody["content"])
+	assert.Equal(t, "첫 글", gotBody["message"])
 	assert.Contains(t, out, "생성됨")
-	assert.Contains(t, out, "abc123")
+	assert.Contains(t, out, "My-Page")
 }
 
 func TestWikiCreate_ContentFile_ReadsFromFile(t *testing.T) {
 	isolateConfigDir(t)
-	dir := t.TempDir()
-	contentPath := filepath.Join(dir, "content.md")
-	require.NoError(t, os.WriteFile(contentPath, []byte("파일에서 읽은 내용"), 0o644))
-
+	file := filepath.Join(t.TempDir(), "page.md")
+	require.NoError(t, os.WriteFile(file, []byte("파일에서 읽은 본문"), 0o600))
 	var gotBody map[string]interface{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		data, _ := io.ReadAll(r.Body)
 		require.NoError(t, json.Unmarshal(data, &gotBody))
 		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write([]byte(`{"title":"Home","revision":"abc"}`))
+		_, _ = w.Write([]byte(`{"page":{"name":"A","title":"A"}}`))
 	}))
 	defer server.Close()
 
-	_, err := runCLI(t, "", "wiki", "create", "Home", "--server", server.URL, "--token", "t", "--repo", "acme/widgets",
-		"--content-file", contentPath)
+	_, err := runCLI(t, "", "wiki", "create", "A", "--content-file", file, "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
 
 	require.NoError(t, err)
-	assert.Equal(t, "파일에서 읽은 내용", gotBody["content"])
+	assert.Equal(t, "파일에서 읽은 본문", gotBody["content"])
+}
+
+func TestWikiCreate_ContentFileStdin_ReadsStandardInput(t *testing.T) {
+	isolateConfigDir(t)
+	var gotBody map[string]interface{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		require.NoError(t, json.Unmarshal(data, &gotBody))
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"page":{"name":"A","title":"A"}}`))
+	}))
+	defer server.Close()
+
+	_, err := runCLI(t, "표준입력 본문", "wiki", "create", "A", "--content-file", "-", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
+
+	require.NoError(t, err)
+	assert.Equal(t, "표준입력 본문", gotBody["content"])
 }
 
 func TestWikiCreate_ContentAndContentFileTogether_Errors(t *testing.T) {
 	isolateConfigDir(t)
-	_, err := runCLI(t, "", "wiki", "create", "Home", "--server", "http://example.invalid", "--token", "t", "--repo", "acme/widgets",
-		"--content", "x", "--content-file", "-")
+	_, err := runCLI(t, "", "wiki", "create", "A", "--content", "x", "--content-file", "y.md", "--server", "http://localhost:1", "--token", "t", "--repo", "acme/widgets")
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "함께 쓸 수 없습니다")
 }
 
-func TestWikiEdit_WithNewTitle_SendsRenameRequest(t *testing.T) {
+func TestWikiCreate_Conflict_ReturnsServerMessage(t *testing.T) {
 	isolateConfigDir(t)
-	var gotBody map[string]interface{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/wiki/pages/OldTitle", r.URL.Path)
-		assert.Equal(t, http.MethodPut, r.Method)
-		data, _ := io.ReadAll(r.Body)
-		require.NoError(t, json.Unmarshal(data, &gotBody))
-		_, _ = w.Write([]byte(`{"title":"NewTitle","revision":"def456"}`))
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"message":"a wiki page with the same name exists"}`))
 	}))
 	defer server.Close()
 
-	out, err := runCLI(t, "", "wiki", "edit", "OldTitle", "--server", server.URL, "--token", "t", "--repo", "acme/widgets",
-		"--new-title", "NewTitle", "--content", "본문")
-
-	require.NoError(t, err)
-	assert.Equal(t, "NewTitle", gotBody["newTitle"])
-	assert.Equal(t, "본문", gotBody["content"])
-	assert.Contains(t, out, "NewTitle")
-	assert.Contains(t, out, "def456")
-}
-
-func TestWikiEdit_RequiresContentOrContentFile(t *testing.T) {
-	isolateConfigDir(t)
-	_, err := runCLI(t, "", "wiki", "edit", "Home", "--server", "http://example.invalid", "--token", "t", "--repo", "acme/widgets")
+	_, err := runCLI(t, "", "wiki", "create", "A", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
 
 	require.Error(t, err)
+	assert.Contains(t, err.Error(), "same name")
 }
 
-func TestWikiDelete_DeletesPage(t *testing.T) {
+func TestWikiEdit_Content_SendsPatchWithoutTitle(t *testing.T) {
+	isolateConfigDir(t)
+	var gotBody map[string]interface{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodPatch, r.Method)
+		assert.Equal(t, wikiBase+"/pages/Home", r.URL.Path)
+		data, _ := io.ReadAll(r.Body)
+		require.NoError(t, json.Unmarshal(data, &gotBody))
+		_, _ = w.Write([]byte(`{"page":{"name":"Home","title":"Home"}}`))
+	}))
+	defer server.Close()
+
+	out, err := runCLI(t, "", "wiki", "edit", "Home", "--content", "새 본문", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
+
+	require.NoError(t, err)
+	assert.Equal(t, "새 본문", gotBody["content"])
+	assert.NotContains(t, gotBody, "title")
+	assert.Contains(t, out, "수정됨")
+}
+
+func TestWikiEdit_NewTitleOnly_SendsRenameWithoutContent(t *testing.T) {
+	isolateConfigDir(t)
+	var gotBody map[string]interface{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		require.NoError(t, json.Unmarshal(data, &gotBody))
+		_, _ = w.Write([]byte(`{"page":{"name":"New-Name","title":"New Name"}}`))
+	}))
+	defer server.Close()
+
+	out, err := runCLI(t, "", "wiki", "edit", "Old", "--new-title", "New Name", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
+
+	require.NoError(t, err)
+	assert.Equal(t, "New Name", gotBody["title"])
+	assert.NotContains(t, gotBody, "content")
+	assert.Contains(t, out, "New-Name")
+}
+
+func TestWikiEdit_RequiresTitleOrContent(t *testing.T) {
+	isolateConfigDir(t)
+	_, err := runCLI(t, "", "wiki", "edit", "Home", "--server", "http://localhost:1", "--token", "t", "--repo", "acme/widgets")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "--new-title")
+}
+
+func TestWikiDelete_SendsMessage(t *testing.T) {
 	isolateConfigDir(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/wiki/pages/Home", r.URL.Path)
 		assert.Equal(t, http.MethodDelete, r.Method)
+		assert.Equal(t, wikiBase+"/pages/Home", r.URL.Path)
+		assert.Equal(t, "정리", r.URL.Query().Get("message"))
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer server.Close()
 
-	out, err := runCLI(t, "", "wiki", "delete", "Home", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
+	out, err := runCLI(t, "", "wiki", "delete", "Home", "--message", "정리", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
 
 	require.NoError(t, err)
 	assert.Contains(t, out, "삭제")
 }
 
-func TestWikiHistory_PrintsRevisions(t *testing.T) {
+func TestWikiHistory_PrintsRevisionsAndSendsPaging(t *testing.T) {
 	isolateConfigDir(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/wiki/history/Home", r.URL.Path)
-		_, _ = w.Write([]byte(`[
-			{"id":"abc123","shortId":"abc123","shortMessage":"Update Home","authorName":"alice"},
-			{"id":"def456","shortId":"def456","shortMessage":"Create Home","authorName":"alice"}
-		]`))
+		assert.Equal(t, wikiBase+"/pages/Home/history", r.URL.Path)
+		assert.Equal(t, "1", r.URL.Query().Get("page"))
+		assert.Equal(t, "5", r.URL.Query().Get("size"))
+		_, _ = w.Write([]byte(`{"history":[{"id":"abcdef1234567890","message":"홈 고치기","author":{"name":"Bob"},"date":"2026-11-01T10:00:00+0900"}]}`))
+	}))
+	defer server.Close()
+
+	out, err := runCLI(t, "", "wiki", "history", "Home", "--page", "1", "--page-size", "5", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
+
+	require.NoError(t, err)
+	assert.Contains(t, out, "abcdef1")
+	assert.Contains(t, out, "Bob")
+	assert.Contains(t, out, "홈 고치기")
+}
+
+func TestWikiHistory_Empty_PrintsPlaceholder(t *testing.T) {
+	isolateConfigDir(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"history":[]}`))
 	}))
 	defer server.Close()
 
 	out, err := runCLI(t, "", "wiki", "history", "Home", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
 
 	require.NoError(t, err)
-	assert.Contains(t, out, "Update Home")
-	assert.Contains(t, out, "Create Home")
+	assert.Contains(t, out, "히스토리가 없습니다")
 }
 
-func TestWikiDiff_PrintsPatch(t *testing.T) {
+func TestWikiDiff_SendsCommitAndPrintsDiff(t *testing.T) {
 	isolateConfigDir(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/wiki/diff/abc123/Home", r.URL.Path)
-		_, _ = w.Write([]byte(`{"title":"Home","commitId":"abc123","patch":"diff --git a/Home.md b/Home.md\n+new line"}`))
+		assert.Equal(t, wikiBase+"/pages/Home/diff", r.URL.Path)
+		assert.Equal(t, "abc123", r.URL.Query().Get("commit"))
+		_, _ = w.Write([]byte(`{"diff":"@@ -1 +1 @@\n-a\n+b\n"}`))
 	}))
 	defer server.Close()
 
 	out, err := runCLI(t, "", "wiki", "diff", "abc123", "Home", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
 
 	require.NoError(t, err)
-	assert.Contains(t, out, "diff --git")
-	assert.Contains(t, out, "+new line")
+	assert.Contains(t, out, "-a")
+	assert.Contains(t, out, "+b")
 }
 
-func TestWikiCompare_PrintsPatch(t *testing.T) {
+func TestWikiCompare_SendsFromAndTo(t *testing.T) {
 	isolateConfigDir(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/projects/acme/widgets/wiki/compare/rev1/rev2/Home", r.URL.Path)
-		_, _ = w.Write([]byte(`{"title":"Home","revA":"rev1","revB":"rev2","patch":"-old\n+new"}`))
+		assert.Equal(t, wikiBase+"/pages/Home/diff", r.URL.Path)
+		assert.Equal(t, "aaa", r.URL.Query().Get("from"))
+		assert.Equal(t, "bbb", r.URL.Query().Get("to"))
+		_, _ = w.Write([]byte(`{"diff":"-old\n+new\n"}`))
 	}))
 	defer server.Close()
 
-	out, err := runCLI(t, "", "wiki", "compare", "rev1", "rev2", "Home", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
+	out, err := runCLI(t, "", "wiki", "compare", "aaa", "bbb", "Home", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
 
 	require.NoError(t, err)
 	assert.Contains(t, out, "-old")

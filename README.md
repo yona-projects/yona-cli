@@ -156,14 +156,14 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 
 ### `yona wiki`
 
-프로젝트 위키 페이지를 다룬다. 제목은 슬래시로 하위 경로를 표현할 수 있다(예: `Guides/Setup`).
+프로젝트 위키 페이지를 다룬다. 페이지는 제목으로 가리키며 제목의 공백은 페이지 이름에서 하이픈이 된다(`My Page`와 `My-Page`는 같은 페이지). 하위 경로(슬래시)는 지원하지 않는다. 읽기는 프로젝트를 읽을 수 있으면 되고 쓰기는 프로젝트 구성원이어야 한다.
 
 | 명령 | 설명 |
 |---|---|
 | `yona wiki list [-R <owner/project>] [--query] [--json fields]` | 페이지 목록(`--query`로 제목 검색) |
-| `yona wiki view <title> [-R ...] [--json fields]` | 페이지 원문 조회 |
+| `yona wiki view <title> [-R ...] [--revision <커밋>] [--json fields]` | 페이지 원문 조회(`--revision`은 옛 시점의 내용) |
 | `yona wiki create <title> [-R ...] (--content <텍스트>\|--content-file <파일>) [--message]` | 페이지 생성 |
-| `yona wiki edit <title> [-R ...] [--new-title] (--content\|--content-file) [--message]` | 페이지 수정(이름변경 포함) |
+| `yona wiki edit <title> [-R ...] [--new-title] [--content\|--content-file] [--message]` | 페이지 수정(`--new-title`만 주면 이름만 바뀐다) |
 | `yona wiki delete <title> [-R ...] [--message]` | 페이지 삭제 |
 | `yona wiki history <title> [-R ...] [--page] [--page-size] [--json fields]` | 리비전 목록 |
 | `yona wiki diff <commit-id> <title> [-R ...]` | 해당 리비전의 변경 내용 |
