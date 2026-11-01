@@ -156,7 +156,7 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 
 ### `yona wiki`
 
-프로젝트 위키 페이지를 다룬다. 페이지는 제목으로 가리키며 제목의 공백은 페이지 이름에서 하이픈이 된다(`My Page`와 `My-Page`는 같은 페이지). 하위 경로(슬래시)는 지원하지 않는다. 읽기는 프로젝트를 읽을 수 있으면 되고 쓰기는 프로젝트 구성원이어야 한다.
+프로젝트 위키 페이지를 다룬다. 페이지는 제목으로 가리키며 제목의 공백은 페이지 이름에서 하이픈이 된다(`My Page`와 `My-Page`는 같은 페이지). 본문에는 `[[페이지]]`, `[[글자|페이지]]` 링크를 쓸 수 있다. 하위 경로(슬래시)는 지원하지 않는다. 읽기는 프로젝트를 읽을 수 있으면 되고 쓰기는 프로젝트 구성원이어야 한다.
 
 | 명령 | 설명 |
 |---|---|
@@ -168,6 +168,8 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 | `yona wiki history <title> [-R ...] [--page] [--page-size] [--json fields]` | 리비전 목록 |
 | `yona wiki diff <commit-id> <title> [-R ...]` | 해당 리비전의 변경 내용 |
 | `yona wiki compare <rev-a> <rev-b> <title> [-R ...]` | 두 리비전 사이의 변경 내용 |
+| `yona wiki attach <file> [-R ...] [--name] [--message]` | 파일을 위키 `uploads/`에 올리고 본문에 넣을 마크다운 조각을 출력 |
+| `yona wiki file <name> [-R ...]` | 첨부 파일(`uploads/<name>`) 내용을 표준 출력으로 내려받기 |
 
 `--content-file`은 `-`를 주면 표준입력에서 읽는다(`--content`와 동시에 쓸 수 없음).
 

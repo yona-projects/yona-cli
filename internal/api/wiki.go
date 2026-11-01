@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -170,4 +171,33 @@ func (c *Client) wikiDiff(ctx context.Context, path string) (string, error) {
 		return "", err
 	}
 	return out.Diff, nil
+}
+
+// WikiFile은 서버의 `WikiFileNode`(위키 첨부 파일 한 건)다. Markdown은 본문에 끼워 넣을 조각이다.
+type WikiFile struct {
+	Name     string `json:"name"`
+	Path     string `json:"path"`
+	Size     int64  `json:"size"`
+	Markdown string `json:"markdown"`
+}
+
+// UploadWikiFile은 `POST .../wiki/files`(멀티파트 `file` 항목, 옵션 message=커밋 메시지)를 호출하고 올린
+// 파일(`file`)을 돌려준다. 서버는 이름을 정리하고 같은 이름이 있으면 번호를 붙인다.
+func (c *Client) UploadWikiFile(ctx context.Context, owner, project, fileName string, content io.Reader, message string) (*WikiFile, error) {
+	path := wikiBasePath(owner, project) + "/files"
+	if message != "" {
+		path += "?message=" + url.QueryEscape(message)
+	}
+	var out struct {
+		File WikiFile `json:"file"`
+	}
+	if err := c.UploadMultipartJSON(ctx, path, "file", fileName, content, &out); err != nil {
+		return nil, err
+	}
+	return &out.File, nil
+}
+
+// DownloadWikiFile은 `GET .../wiki/files/{name}`의 내용을 그대로 돌려준다.
+func (c *Client) DownloadWikiFile(ctx context.Context, owner, project, name string) ([]byte, error) {
+	return c.DownloadRaw(ctx, wikiBasePath(owner, project)+"/files/"+url.PathEscape(name))
 }

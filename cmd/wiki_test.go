@@ -337,3 +337,71 @@ func TestWikiCompare_SendsFromAndTo(t *testing.T) {
 	assert.Contains(t, out, "-old")
 	assert.Contains(t, out, "+new")
 }
+
+func TestWikiAttach_UploadsMultipartAndPrintsMarkdown(t *testing.T) {
+	isolateConfigDir(t)
+	file := filepath.Join(t.TempDir(), "photo.png")
+	require.NoError(t, os.WriteFile(file, []byte("PNGDATA"), 0o600))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, wikiBase+"/files", r.URL.Path)
+		assert.Contains(t, r.Header.Get("Content-Type"), "multipart/form-data")
+		require.NoError(t, r.ParseMultipartForm(1<<20))
+		f, header, err := r.FormFile("file")
+		require.NoError(t, err)
+		data, _ := io.ReadAll(f)
+		assert.Equal(t, "photo.png", header.Filename)
+		assert.Equal(t, "PNGDATA", string(data))
+		assert.Equal(t, "그림 추가", r.FormValue("message"))
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"file":{"name":"photo.png","path":"uploads/photo.png","size":7,"markdown":"![photo.png](uploads/photo.png)"}}`))
+	}))
+	defer server.Close()
+
+	out, err := runCLI(t, "", "wiki", "attach", file, "--message", "그림 추가", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
+
+	require.NoError(t, err)
+	assert.Contains(t, out, "![photo.png](uploads/photo.png)")
+}
+
+func TestWikiAttach_NameFlagOverridesFileName(t *testing.T) {
+	isolateConfigDir(t)
+	file := filepath.Join(t.TempDir(), "tmp123.bin")
+	require.NoError(t, os.WriteFile(file, []byte("x"), 0o600))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.NoError(t, r.ParseMultipartForm(1<<20))
+		_, header, err := r.FormFile("file")
+		require.NoError(t, err)
+		assert.Equal(t, "guide.pdf", header.Filename)
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"file":{"name":"guide.pdf","path":"uploads/guide.pdf","size":1,"markdown":"[guide.pdf](uploads/guide.pdf)"}}`))
+	}))
+	defer server.Close()
+
+	out, err := runCLI(t, "", "wiki", "attach", file, "--name", "guide.pdf", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
+
+	require.NoError(t, err)
+	assert.Contains(t, out, "[guide.pdf](uploads/guide.pdf)")
+}
+
+func TestWikiAttach_MissingFile_ReturnsError(t *testing.T) {
+	isolateConfigDir(t)
+	_, err := runCLI(t, "", "wiki", "attach", "/no/such/file.png", "--server", "http://localhost:1", "--token", "t", "--repo", "acme/widgets")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "file.png")
+}
+
+func TestWikiFile_DownloadsToStdout(t *testing.T) {
+	isolateConfigDir(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, wikiBase+"/files/photo.png", r.URL.Path)
+		_, _ = w.Write([]byte("PNGDATA"))
+	}))
+	defer server.Close()
+
+	out, err := runCLI(t, "", "wiki", "file", "photo.png", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
+
+	require.NoError(t, err)
+	assert.Equal(t, "PNGDATA", out)
+}

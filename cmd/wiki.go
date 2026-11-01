@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 
 	"github.com/spf13/cobra"
 	"github.com/yona-projects/yona-cli/internal/api"
@@ -29,6 +30,8 @@ func newWikiCmd(ctx *cmdContext) *cobra.Command {
 	cmd.AddCommand(newWikiHistoryCmd(ctx))
 	cmd.AddCommand(newWikiDiffCmd(ctx))
 	cmd.AddCommand(newWikiCompareCmd(ctx))
+	cmd.AddCommand(newWikiAttachCmd(ctx))
+	cmd.AddCommand(newWikiFileCmd(ctx))
 	return cmd
 }
 
@@ -327,6 +330,71 @@ func newWikiCompareCmd(ctx *cmdContext) *cobra.Command {
 			}
 			fmt.Fprint(cmd.OutOrStdout(), diff)
 			return nil
+		},
+	}
+	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (생략 시 현재 디렉터리의 git origin remote로 자동감지)`)
+	return cmd
+}
+
+func newWikiAttachCmd(ctx *cmdContext) *cobra.Command {
+	var repo, name, message string
+	cmd := &cobra.Command{
+		Use:   "attach <file>",
+		Short: "파일을 위키의 uploads/ 아래에 올리고 본문에 넣을 마크다운 조각을 출력한다",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			owner, project, err := resolveRepo(cmd, repo)
+			if err != nil {
+				return err
+			}
+			f, err := os.Open(args[0])
+			if err != nil {
+				return fmt.Errorf("올릴 파일을 열 수 없습니다(%s): %w", args[0], err)
+			}
+			defer f.Close()
+			fileName := name
+			if fileName == "" {
+				fileName = filepath.Base(args[0])
+			}
+			client, err := ctx.newClient()
+			if err != nil {
+				return err
+			}
+			uploaded, err := client.UploadWikiFile(cmd.Context(), owner, project, fileName, f, message)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintln(cmd.OutOrStdout(), uploaded.Markdown)
+			return nil
+		},
+	}
+	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (생략 시 현재 디렉터리의 git origin remote로 자동감지)`)
+	cmd.Flags().StringVar(&name, "name", "", "저장할 파일 이름(생략하면 원래 이름). 같은 이름이 있으면 서버가 번호를 붙인다")
+	cmd.Flags().StringVar(&message, "message", "", `커밋 메시지(생략하면 "Upload <이름>")`)
+	return cmd
+}
+
+func newWikiFileCmd(ctx *cmdContext) *cobra.Command {
+	var repo string
+	cmd := &cobra.Command{
+		Use:   "file <name>",
+		Short: "위키 첨부 파일(uploads/<name>)의 내용을 표준 출력으로 내려받는다",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			owner, project, err := resolveRepo(cmd, repo)
+			if err != nil {
+				return err
+			}
+			client, err := ctx.newClient()
+			if err != nil {
+				return err
+			}
+			data, err := client.DownloadWikiFile(cmd.Context(), owner, project, args[0])
+			if err != nil {
+				return err
+			}
+			_, err = cmd.OutOrStdout().Write(data)
+			return err
 		},
 	}
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (생략 시 현재 디렉터리의 git origin remote로 자동감지)`)
