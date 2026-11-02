@@ -172,7 +172,10 @@ func TestIssueCreate_SendsIssuesArrayAndPrintsNumberFromLocation(t *testing.T) {
 	assert.Equal(t, "token sekrit", gotAuth)
 	assert.Contains(t, out, "#9")
 	issues := gotBody["issues"].([]interface{})
-	assert.Equal(t, map[string]interface{}{"title": "새 이슈", "body": "본문"}, issues[0])
+	item := issues[0].(map[string]interface{})
+	assert.Equal(t, "새 이슈", item["title"])
+	assert.Equal(t, "본문", item["body"])
+	assert.Contains(t, item, "createdAt")
 }
 
 func TestIssueCreate_RequiresTitle(t *testing.T) {
