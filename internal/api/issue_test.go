@@ -190,3 +190,31 @@ func TestTransferIssue_PostsTargetOwnerAndProject(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, map[string]interface{}{"targetOwner": "acme", "targetProject": "other"}, gotBody)
 }
+
+func TestListIssues_SendsCreatedWindowAndDecodesMagpieFields(t *testing.T) {
+	var gotQuery map[string][]string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotQuery = r.URL.Query()
+		_, _ = w.Write([]byte(`{"items":[{"number":1,"id":11,"title":"닫힘","state":"closed","author":{"loginId":"a","name":"a"},"assignees":[],"labels":[],
+			"createdAt":"c","updatedAt":"u","numOfComments":0,"url":"/x","closedAt":"2026-01-20T09:00:00Z","authorFirstTime":true},
+			{"number":2,"id":12,"title":"열림","state":"open","author":{"loginId":"a","name":"a"},"assignees":[],"labels":[],
+			"createdAt":"c","updatedAt":"u","numOfComments":0,"url":"/y","closedAt":null,"authorFirstTime":false}]}`))
+	}))
+	defer server.Close()
+
+	page, err := NewClient(server.URL, "t").ListIssues(context.Background(), "acme", "widgets", IssueListOptions{
+		State: "all", CreatedSince: "2026-02-01", CreatedUntil: "2026-03-01T00:00:00Z",
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"2026-02-01"}, gotQuery["createdSince"])
+	assert.Equal(t, []string{"2026-03-01T00:00:00Z"}, gotQuery["createdUntil"])
+	require.Len(t, page.Items, 2)
+	require.NotNil(t, page.Items[0].ClosedAt)
+	assert.Equal(t, "2026-01-20T09:00:00Z", *page.Items[0].ClosedAt)
+	require.NotNil(t, page.Items[0].AuthorFirstTime)
+	assert.True(t, *page.Items[0].AuthorFirstTime)
+	assert.Nil(t, page.Items[1].ClosedAt)
+	require.NotNil(t, page.Items[1].AuthorFirstTime)
+	assert.False(t, *page.Items[1].AuthorFirstTime)
+}

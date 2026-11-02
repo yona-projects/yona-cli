@@ -516,3 +516,25 @@ func TestPlanCheckout_ErrorsWhenFromProjectMissing(t *testing.T) {
 
 	assert.Error(t, err)
 }
+
+func TestPRList_PassesMagpieWindowFlags(t *testing.T) {
+	isolateConfigDir(t)
+	var gotQuery map[string][]string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotQuery = r.URL.Query()
+		_, _ = w.Write([]byte(`{"items":[]}`))
+	}))
+	defer server.Close()
+
+	_, err := runCLI(t, "", "pr", "list", "--server", server.URL, "--token", "t", "--repo", "acme/widgets", "--state", "merged",
+		"--created-since", "2026-01-01", "--created-until", "2026-02-01", "--updated-before", "2026-03-01", "--merged-since", "2026-01-10", "--merged-until", "2026-01-20", "--sort", "updated")
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"merged"}, gotQuery["state"])
+	assert.Equal(t, []string{"2026-01-01"}, gotQuery["createdSince"])
+	assert.Equal(t, []string{"2026-02-01"}, gotQuery["createdUntil"])
+	assert.Equal(t, []string{"2026-03-01"}, gotQuery["updatedBefore"])
+	assert.Equal(t, []string{"2026-01-10"}, gotQuery["mergedSince"])
+	assert.Equal(t, []string{"2026-01-20"}, gotQuery["mergedUntil"])
+	assert.Equal(t, []string{"updated"}, gotQuery["sort"])
+}

@@ -35,6 +35,7 @@ func newPRCmd(ctx *cmdContext) *cobra.Command {
 // 자르지 않는다. 라벨은 이름을 받아 프로젝트의 라벨 번호로 바꿔 보낸다.
 func newPRListCmd(ctx *cmdContext) *cobra.Command {
 	var repo, state, author, assignee, reviewRequested, search, jsonFields string
+	var createdSince, createdUntil, updatedBefore, mergedSince, mergedUntil, sortBy string
 	var labels []string
 	var limit, page int
 	var web bool
@@ -61,6 +62,7 @@ func newPRListCmd(ctx *cmdContext) *cobra.Command {
 			opts := api.PullRequestListOptions{
 				State: state, Query: search, Author: author, Assignee: assignee,
 				ReviewRequested: reviewRequested, Page: page, Limit: limit,
+				CreatedSince: createdSince, CreatedUntil: createdUntil, UpdatedBefore: updatedBefore, MergedSince: mergedSince, MergedUntil: mergedUntil, Sort: sortBy,
 			}
 			if len(labels) > 0 {
 				ids, err := client.ResolveLabelIDs(cmd.Context(), owner, project, labels)
@@ -87,7 +89,13 @@ func newPRListCmd(ctx *cmdContext) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (생략 시 현재 디렉터리의 git origin remote로 자동감지)`)
-	cmd.Flags().StringVar(&state, "state", "", "상태로 필터링 (open 또는 closed, closed는 병합된 것을 포함)")
+	cmd.Flags().StringVar(&state, "state", "", "상태로 필터링 (open, closed, merged, all. closed는 병합된 것을 포함)")
+	cmd.Flags().StringVar(&createdSince, "created-since", "", "이 시각 이상에 만든 것만 (2026-02-01은 UTC 0시, 또는 ISO-8601)")
+	cmd.Flags().StringVar(&createdUntil, "created-until", "", "이 시각 미만에 만든 것만")
+	cmd.Flags().StringVar(&updatedBefore, "updated-before", "", "마지막 갱신이 이 시각 미만인 오래된 것만")
+	cmd.Flags().StringVar(&mergedSince, "merged-since", "", "이 시각 이상에 병합된 것만")
+	cmd.Flags().StringVar(&mergedUntil, "merged-until", "", "이 시각 미만에 병합된 것만")
+	cmd.Flags().StringVar(&sortBy, "sort", "", "정렬 (updated 또는 created, 내림차순)")
 	cmd.Flags().StringVar(&author, "author", "", "보낸 사람 로그인ID로 필터링")
 	cmd.Flags().StringVar(&assignee, "assignee", "", "담당자 로그인ID로 필터링")
 	cmd.Flags().StringVar(&reviewRequested, "review-requested", "", "리뷰를 요청받은 사람의 로그인ID로 필터링")

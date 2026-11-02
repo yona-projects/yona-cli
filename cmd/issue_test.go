@@ -460,3 +460,21 @@ func TestIssueStatus_JSONFlagPicksSections(t *testing.T) {
 	assert.Contains(t, out, `"assigned"`)
 	assert.NotContains(t, out, `"created"`)
 }
+
+func TestIssueList_PassesCreatedWindowFlags(t *testing.T) {
+	isolateConfigDir(t)
+	var gotQuery map[string][]string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotQuery = r.URL.Query()
+		_, _ = w.Write([]byte(issueListBody(issueSummaryJSON(1, "버그", "open"))))
+	}))
+	defer server.Close()
+
+	out, err := runCLI(t, "", "issue", "list", "--server", server.URL, "--token", "t", "--repo", "acme/widgets", "--state", "all",
+		"--created-since", "2026-02-01", "--created-until", "2026-03-01", "--json", "number,closedAt,authorFirstTime")
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"2026-02-01"}, gotQuery["createdSince"])
+	assert.Equal(t, []string{"2026-03-01"}, gotQuery["createdUntil"])
+	assert.Contains(t, out, `"number": 1`)
+}

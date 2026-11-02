@@ -32,7 +32,7 @@ func newIssueCmd(ctx *cmdContext) *cobra.Command {
 // newIssueListCmd는 `GET $P/issues`를 감싼다. 라벨은 이름을 받아 프로젝트의 라벨 번호로 바꿔
 // 보낸다(서버가 번호만 받는다). -L/--limit은 서버의 pageSize이다.
 func newIssueListCmd(ctx *cmdContext) *cobra.Command {
-	var repo, state, assignee, author, jsonFields string
+	var repo, state, assignee, author, jsonFields, createdSince, createdUntil string
 	var labels []string
 	var limit, page int
 	var web bool
@@ -56,7 +56,7 @@ func newIssueListCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			opts := api.IssueListOptions{State: state, Assignee: assignee, Author: author, Page: page, Limit: limit}
+			opts := api.IssueListOptions{State: state, Assignee: assignee, Author: author, Page: page, Limit: limit, CreatedSince: createdSince, CreatedUntil: createdUntil}
 			if len(labels) > 0 {
 				ids, err := client.ResolveLabelIDs(cmd.Context(), owner, project, labels)
 				if err != nil {
@@ -86,9 +86,11 @@ func newIssueListCmd(ctx *cmdContext) *cobra.Command {
 	cmd.Flags().StringVar(&assignee, "assignee", "", "담당자 로그인ID로 필터링")
 	cmd.Flags().StringArrayVar(&labels, "label", nil, "라벨 이름으로 필터링 (반복 지정하면 모두 가진 이슈만)")
 	cmd.Flags().StringVar(&author, "author", "", "작성자 로그인ID로 필터링")
+	cmd.Flags().StringVar(&createdSince, "created-since", "", "이 시각 이상에 만든 이슈만 (2026-02-01은 UTC 0시, 또는 ISO-8601)")
+	cmd.Flags().StringVar(&createdUntil, "created-until", "", "이 시각 미만에 만든 이슈만 (2026-03-01은 UTC 0시, 또는 ISO-8601)")
 	cmd.Flags().IntVarP(&limit, "limit", "L", 0, "한 쪽의 개수 (서버 pageSize, 1에서 100, 생략 시 서버 기본값)")
 	cmd.Flags().IntVar(&page, "page", 0, "쪽 번호 (1부터, 생략 시 1)")
-	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json number,title,state)")
+	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json number,title,state,closedAt,authorFirstTime)")
 	cmd.Flags().BoolVar(&web, "web", false, "API 호출 대신 이슈 목록 웹 페이지를 브라우저로 연다")
 	return cmd
 }

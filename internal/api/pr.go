@@ -63,6 +63,8 @@ type PullRequest struct {
 	MergeMethod        string         `json:"mergeMethod"`
 	IsMerging          bool           `json:"isMerging"`
 	IsConflict         bool           `json:"isConflict"`
+	// AuthorFirstTime은 작성자가 이 프로젝트에 낸 첫 이슈나 풀 리퀘스트인지이다. 목록 조회에서만 오고 모르면 nil이다(서버의 Magpie 연동, X-23).
+	AuthorFirstTime *bool `json:"authorFirstTime"`
 }
 
 // PullRequestPage는 풀 리퀘스트 목록(`PullRequestListResponse`)이다. 쪽 번호는 1부터이다.
@@ -109,6 +111,14 @@ type PullRequestListOptions struct {
 	LabelIDs        []int64
 	Page            int
 	Limit           int
+	// 기간과 정렬(서버의 Magpie 연동, X-23). 값은 `2026-02-01`(UTC 0시) 또는 ISO-8601이다.
+	CreatedSince  string
+	CreatedUntil  string
+	UpdatedBefore string
+	MergedSince   string
+	MergedUntil   string
+	// Sort는 `updated` 또는 `created`(내림차순)이다.
+	Sort string
 }
 
 func pullRequestsBasePath(owner, project string) string {
@@ -142,6 +152,14 @@ func (c *Client) ListPullRequests(ctx context.Context, owner, project string, op
 	}
 	if opts.Page > 0 {
 		q.Set("page", strconv.Itoa(opts.Page))
+	}
+	for name, value := range map[string]string{
+		"createdSince": opts.CreatedSince, "createdUntil": opts.CreatedUntil, "updatedBefore": opts.UpdatedBefore,
+		"mergedSince": opts.MergedSince, "mergedUntil": opts.MergedUntil, "sort": opts.Sort,
+	} {
+		if value != "" {
+			q.Set(name, value)
+		}
 	}
 	if opts.Limit > 0 {
 		q.Set("pageSize", strconv.Itoa(opts.Limit))

@@ -87,6 +87,10 @@ type IssueSummary struct {
 	DueDate       string         `json:"dueDate,omitempty"`
 	NumOfComments int            `json:"numOfComments"`
 	URL           string         `json:"url"`
+	// ClosedAt은 이슈를 닫은 시각(UTC)이다. 목록 조회에서만 오며 열린 이슈는 nil이다(서버의 Magpie 연동, X-23).
+	ClosedAt *string `json:"closedAt"`
+	// AuthorFirstTime은 작성자가 이 프로젝트에 낸 첫 이슈나 풀 리퀘스트인지이다. 목록 조회에서만 오고 모르면 nil이다.
+	AuthorFirstTime *bool `json:"authorFirstTime"`
 }
 
 // IssuePage는 이슈 목록(`IssueListResponse`)이다. 쪽 번호는 1부터이다.
@@ -111,6 +115,10 @@ type IssueListOptions struct {
 	LabelIDs []int64
 	Page     int
 	Limit    int
+	// CreatedSince는 이 시각 이상에 만든 이슈만, CreatedUntil은 이 시각 미만에 만든 이슈만 찾는다.
+	// `2026-02-01`(UTC 0시) 또는 ISO-8601이다.
+	CreatedSince string
+	CreatedUntil string
 }
 
 func issuesBasePath(owner, project string) string {
@@ -141,6 +149,12 @@ func (c *Client) ListIssues(ctx context.Context, owner, project string, opts Iss
 	}
 	if opts.Limit > 0 {
 		q.Set("pageSize", strconv.Itoa(opts.Limit))
+	}
+	if opts.CreatedSince != "" {
+		q.Set("createdSince", opts.CreatedSince)
+	}
+	if opts.CreatedUntil != "" {
+		q.Set("createdUntil", opts.CreatedUntil)
 	}
 	var out IssuePage
 	if err := c.DoJSON(ctx, http.MethodGet, issuesBasePath(owner, project)+encodeQuery(q), nil, &out); err != nil {

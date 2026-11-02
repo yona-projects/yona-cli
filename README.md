@@ -100,7 +100,7 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 
 | 명령 | 설명 |
 |---|---|
-| `yona issue list [-R <owner/project>] [--state] [--assignee] [--label] [--author] [-L N] [--json fields] [--web]` | 목록 |
+| `yona issue list [-R <owner/project>] [--state] [--assignee] [--label] [--author] [--created-since] [--created-until] [-L N] [--json fields] [--web]` | 목록. `--created-since`는 이상, `--created-until`은 미만(날짜만 쓰면 UTC 0시). `--json`에 `closedAt`, `authorFirstTime`을 쓸 수 있다 |
 | `yona issue view <number> [-R ...] [--json fields] [--web]` | 조회 |
 | `yona issue create -R <owner/project> --title <제목> [--body]` | 생성 |
 | `yona issue edit <number> [-R ...] [--title] [--body]` | 제목/본문 수정(생략한 필드는 기존 값 유지) |
@@ -114,7 +114,7 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 
 | 명령 | 설명 |
 |---|---|
-| `yona pr list [-R <owner/project>] [--state] [--author] [-L N] [--json fields] [--web]` | 목록 |
+| `yona pr list [-R <owner/project>] [--state open\|closed\|merged\|all] [--author] [--review-requested] [--label] [--created-since] [--created-until] [--updated-before] [--merged-since] [--merged-until] [--sort updated\|created] [-L N] [--json fields] [--web]` | 목록. 기간 옵션은 이상과 미만(날짜만 쓰면 UTC 0시), `--json`에 `authorFirstTime`을 쓸 수 있다 |
 | `yona pr view <number> [-R ...] [--json fields] [--web]` | 조회 |
 | `yona pr create -R <owner/project> --title <제목> --from <owner/project> --from-branch <브랜치> --to-branch <브랜치>` | 생성(`--from`은 fork 프로젝트를 "owner/project" 형식으로 지정) |
 | `yona pr edit <number> [-R ...] [--title] [--body] [--add-reviewer ID[,ID]] [--remove-reviewer ID[,ID]]` | 제목/본문 수정(생략한 필드는 기존 값 유지) |

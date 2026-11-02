@@ -268,3 +268,28 @@ func TestRequestAndCancelReviewer_UseRequestedReviewersPaths(t *testing.T) {
 	assert.Equal(t, http.MethodDelete, gotMethod)
 	assert.Equal(t, base+"/carol", gotPath)
 }
+
+func TestListPullRequests_SendsMagpieWindowAndSort(t *testing.T) {
+	var gotQuery map[string][]string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotQuery = r.URL.Query()
+		_, _ = w.Write([]byte(`{"items":[{"number":3,"id":33,"title":"t","state":"merged","createdAt":"c","updatedAt":"u","mergedAt":"m","url":"/z","authorFirstTime":true}]}`))
+	}))
+	defer server.Close()
+
+	page, err := NewClient(server.URL, "t").ListPullRequests(context.Background(), "acme", "widgets", PullRequestListOptions{
+		State: "merged", CreatedSince: "2026-01-01", CreatedUntil: "2026-02-01", UpdatedBefore: "2026-03-01", MergedSince: "2026-01-10", MergedUntil: "2026-01-20", Sort: "updated",
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"merged"}, gotQuery["state"])
+	assert.Equal(t, []string{"2026-01-01"}, gotQuery["createdSince"])
+	assert.Equal(t, []string{"2026-02-01"}, gotQuery["createdUntil"])
+	assert.Equal(t, []string{"2026-03-01"}, gotQuery["updatedBefore"])
+	assert.Equal(t, []string{"2026-01-10"}, gotQuery["mergedSince"])
+	assert.Equal(t, []string{"2026-01-20"}, gotQuery["mergedUntil"])
+	assert.Equal(t, []string{"updated"}, gotQuery["sort"])
+	require.Len(t, page.Items, 1)
+	require.NotNil(t, page.Items[0].AuthorFirstTime)
+	assert.True(t, *page.Items[0].AuthorFirstTime)
+}
