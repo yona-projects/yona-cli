@@ -315,7 +315,7 @@ func splitList(values []string) []string {
 }
 
 func newPRMergeCmd(ctx *cmdContext) *cobra.Command {
-	var repo string
+	var repo, method, commitTitle, commitMessage, jsonFields string
 	cmd := &cobra.Command{
 		Use:   "merge <number>",
 		Short: "풀 리퀘스트를 머지한다",
@@ -329,19 +329,30 @@ func newPRMergeCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if method != "" && method != "merge" && method != "squash" && method != "rebase" {
+				return fmt.Errorf("--method는 merge, squash, rebase 중 하나여야 합니다 (입력값: %q)", method)
+			}
 			client, err := ctx.newClient()
 			if err != nil {
 				return err
 			}
 			// 충돌하거나 규칙 묶음의 조건에 걸리면 서버가 409와 이유를 돌려주므로 오류로 전달된다.
-			if _, err := client.MergePullRequest(cmd.Context(), owner, project, number); err != nil {
+			merged, err := client.MergePullRequestWith(cmd.Context(), owner, project, number, api.MergeOptions{Method: method, CommitTitle: commitTitle, CommitMessage: commitMessage})
+			if err != nil {
 				return err
+			}
+			if cmd.Flags().Changed("json") {
+				return printJSON(cmd, merged, jsonFields)
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "풀 리퀘스트 #%d을(를) 머지했습니다.\n", number)
 			return nil
 		},
 	}
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (생략 시 현재 디렉터리의 git origin remote로 자동감지)`)
+	cmd.Flags().StringVar(&method, "method", "", "병합 방식 (merge, squash, rebase. 생략하면 프로젝트의 기본 방식)")
+	cmd.Flags().StringVar(&commitTitle, "commit-title", "", "병합 커밋(스쿼시)의 제목")
+	cmd.Flags().StringVar(&commitMessage, "commit-message", "", "병합 커밋(스쿼시)의 본문")
+	cmd.Flags().StringVar(&jsonFields, "json", "", "병합한 풀 리퀘스트에서 콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json state,mergeMethod,mergedCommitIdTo)")
 	return cmd
 }
 

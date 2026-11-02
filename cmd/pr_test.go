@@ -538,3 +538,28 @@ func TestPRList_PassesMagpieWindowFlags(t *testing.T) {
 	assert.Equal(t, []string{"2026-01-20"}, gotQuery["mergedUntil"])
 	assert.Equal(t, []string{"updated"}, gotQuery["sort"])
 }
+
+func TestPRMerge_MethodFlagAndJSONOutput(t *testing.T) {
+	isolateConfigDir(t)
+	var gotBody map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		_, _ = w.Write([]byte(`{"number":1,"id":11,"title":"기능","state":"merged","mergeMethod":"rebase","mergedCommitIdTo":"deadbeef"}`))
+	}))
+	defer server.Close()
+
+	out, err := runCLI(t, "", "pr", "merge", "1", "--server", server.URL, "--token", "t", "--repo", "acme/widgets", "--method", "rebase", "--json", "state,mergeMethod,mergedCommitIdTo")
+
+	require.NoError(t, err)
+	assert.Equal(t, "rebase", gotBody["method"])
+	assert.Contains(t, out, `"mergedCommitIdTo": "deadbeef"`)
+	assert.Contains(t, out, `"mergeMethod": "rebase"`)
+	assert.NotContains(t, out, "머지했습니다")
+}
+
+func TestPRMerge_RejectsUnknownMethod(t *testing.T) {
+	isolateConfigDir(t)
+	_, err := runCLI(t, "", "pr", "merge", "1", "--server", "http://127.0.0.1:1", "--token", "t", "--repo", "acme/widgets", "--method", "octopus")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "merge, squash, rebase")
+}

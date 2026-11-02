@@ -118,7 +118,7 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 | `yona pr view <number> [-R ...] [--json fields] [--web]` | 조회 |
 | `yona pr create -R <owner/project> --title <제목> --from <owner/project> --from-branch <브랜치> --to-branch <브랜치>` | 생성(`--from`은 fork 프로젝트를 "owner/project" 형식으로 지정) |
 | `yona pr edit <number> [-R ...] [--title] [--body] [--add-reviewer ID[,ID]] [--remove-reviewer ID[,ID]]` | 제목/본문 수정(생략한 필드는 기존 값 유지) |
-| `yona pr merge <number> [-R ...]` | 머지 |
+| `yona pr merge <number> [-R ...] [--method merge\|squash\|rebase] [--commit-title] [--commit-message] [--json fields]` | 머지. `--method`를 생략하면 프로젝트의 기본 방식이고, 프로젝트가 허용하지 않은 방식은 서버가 거절한다. `--json`에 `mergedCommitIdTo`, `mergeMethod`를 쓸 수 있다 |
 | `yona pr close <number> [-R ...]` | 닫기 |
 | `yona pr reopen <number> [-R ...]` | 다시 열기 |
 | `yona pr diff <number> [-R ...] [--json fields]` | 변경된 파일 목록(pathA/pathB/changeType) |

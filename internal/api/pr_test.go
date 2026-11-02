@@ -293,3 +293,33 @@ func TestListPullRequests_SendsMagpieWindowAndSort(t *testing.T) {
 	require.NotNil(t, page.Items[0].AuthorFirstTime)
 	assert.True(t, *page.Items[0].AuthorFirstTime)
 }
+
+func TestMergePullRequestWith_SendsMethodTitleAndMessage(t *testing.T) {
+	var gotBody map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		_, _ = w.Write([]byte(`{"number":4,"id":44,"title":"t","state":"merged","mergeMethod":"squash","mergedCommitIdTo":"abc123"}`))
+	}))
+	defer server.Close()
+
+	pr, err := NewClient(server.URL, "t").MergePullRequestWith(context.Background(), "acme", "widgets", 4, MergeOptions{Method: "squash", CommitTitle: "제목", CommitMessage: "본문"})
+
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"method": "squash", "commitTitle": "제목", "commitMessage": "본문"}, gotBody)
+	assert.Equal(t, "squash", pr.MergeMethod)
+	assert.Equal(t, "abc123", pr.MergedCommitIDTo)
+}
+
+func TestMergePullRequestWith_OmitsBodyWhenNoOptions(t *testing.T) {
+	var gotLength int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotLength = r.ContentLength
+		_, _ = w.Write([]byte(`{"number":4,"id":44,"title":"t","state":"merged"}`))
+	}))
+	defer server.Close()
+
+	_, err := NewClient(server.URL, "t").MergePullRequestWith(context.Background(), "acme", "widgets", 4, MergeOptions{})
+
+	require.NoError(t, err)
+	assert.LessOrEqual(t, gotLength, int64(0))
+}

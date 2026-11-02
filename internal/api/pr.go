@@ -63,6 +63,8 @@ type PullRequest struct {
 	MergeMethod        string         `json:"mergeMethod"`
 	IsMerging          bool           `json:"isMerging"`
 	IsConflict         bool           `json:"isConflict"`
+	// MergedCommitIDTo는 병합한 뒤 받는 브랜치가 가리키는 커밋이다(병합된 것만).
+	MergedCommitIDTo string `json:"mergedCommitIdTo"`
 	// AuthorFirstTime은 작성자가 이 프로젝트에 낸 첫 이슈나 풀 리퀘스트인지이다. 목록 조회에서만 오고 모르면 nil이다(서버의 Magpie 연동, X-23).
 	AuthorFirstTime *bool `json:"authorFirstTime"`
 }
@@ -222,6 +224,37 @@ func (c *Client) changePullRequestState(ctx context.Context, owner, project stri
 // 답한다.
 func (c *Client) MergePullRequest(ctx context.Context, owner, project string, number int64) (*PullRequest, error) {
 	return c.changePullRequestState(ctx, owner, project, number, "merge")
+}
+
+// MergeOptions는 병합 방식과 커밋 문구이다. 모두 생략하면 프로젝트의 기본 방식이다.
+type MergeOptions struct {
+	// Method는 `merge`, `squash`, `rebase`이다.
+	Method        string
+	CommitTitle   string
+	CommitMessage string
+}
+
+// MergePullRequestWith는 `POST $P/pullrequests/{number}/merge`를 [MergeOptions]와 함께 호출한다.
+// 프로젝트가 허용하지 않은 방식은 서버가 400으로 답한다. 옵션이 모두 비어 있으면 본문 없이 호출한다.
+func (c *Client) MergePullRequestWith(ctx context.Context, owner, project string, number int64, opts MergeOptions) (*PullRequest, error) {
+	body := map[string]string{}
+	if opts.Method != "" {
+		body["method"] = opts.Method
+	}
+	if opts.CommitTitle != "" {
+		body["commitTitle"] = opts.CommitTitle
+	}
+	if opts.CommitMessage != "" {
+		body["commitMessage"] = opts.CommitMessage
+	}
+	if len(body) == 0 {
+		return c.MergePullRequest(ctx, owner, project, number)
+	}
+	var out PullRequest
+	if err := c.DoJSON(ctx, http.MethodPost, pullRequestPath(owner, project, number)+"/merge", body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // ClosePullRequest는 `POST $P/pullrequests/{number}/close`를 호출한다(병합된 것은 409, 이미 닫힌
