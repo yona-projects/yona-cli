@@ -107,7 +107,10 @@ func TestCreateIssue_PostsIssuesArrayAndReadsNumberFromLocation(t *testing.T) {
 	assert.EqualValues(t, 9, number)
 	issues := gotBody["issues"].([]interface{})
 	require.Len(t, issues, 1)
-	assert.Equal(t, map[string]interface{}{"title": "새 이슈", "body": "본문"}, issues[0])
+	item := issues[0].(map[string]interface{})
+	assert.Equal(t, "새 이슈", item["title"])
+	assert.Equal(t, "본문", item["body"])
+	assert.Contains(t, item, "createdAt") // 서버가 비워 두지 않도록 CLI가 항상 보낸다
 }
 
 func TestCreatedLocation_NumberFailsOnUnexpectedLocation(t *testing.T) {
@@ -217,4 +220,35 @@ func TestListIssues_SendsCreatedWindowAndDecodesMagpieFields(t *testing.T) {
 	assert.Nil(t, page.Items[1].ClosedAt)
 	require.NotNil(t, page.Items[1].AuthorFirstTime)
 	assert.False(t, *page.Items[1].AuthorFirstTime)
+}
+
+func TestCreateIssue_SendsCreatedAtInServerFormat(t *testing.T) {
+	var gotBody map[string][]map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		_, _ = w.Write([]byte(`[{"status":201,"location":"/acme/widgets/issue/7"}]`))
+	}))
+	defer server.Close()
+
+	number, err := NewClient(server.URL, "t").CreateIssue(context.Background(), "acme", "widgets", CreateIssueItem{Title: "제목", Body: "본문"})
+
+	require.NoError(t, err)
+	assert.EqualValues(t, 7, number)
+	require.Len(t, gotBody["issues"], 1)
+	// 서버(v1.6 계약)는 `createdAt`이 없으면 만든 시각을 비워 두므로 CLI가 항상 보낸다. 형식은 `yyyy-MM-dd a hh:mm:ss Z`(영어 AM/PM)이다.
+	assert.Regexp(t, `^\d{4}-\d{2}-\d{2} (AM|PM) \d{2}:\d{2}:\d{2} [+-]\d{4}$`, gotBody["issues"][0]["createdAt"])
+}
+
+func TestCreateIssue_KeepsExplicitCreatedAt(t *testing.T) {
+	var gotBody map[string][]map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		_, _ = w.Write([]byte(`[{"status":201,"location":"/acme/widgets/issue/8"}]`))
+	}))
+	defer server.Close()
+
+	_, err := NewClient(server.URL, "t").CreateIssue(context.Background(), "acme", "widgets", CreateIssueItem{Title: "t", CreatedAt: "2026-01-01 AM 09:00:00 +0000"})
+
+	require.NoError(t, err)
+	assert.Equal(t, "2026-01-01 AM 09:00:00 +0000", gotBody["issues"][0]["createdAt"])
 }

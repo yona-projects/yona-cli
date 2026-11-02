@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // UserBrief는 서버의 `UserBrief`(로그인 ID, 이름, 이메일)다.
@@ -177,6 +178,9 @@ func (c *Client) GetIssue(ctx context.Context, owner, project string, number int
 type CreateIssueItem struct {
 	Title string `json:"title"`
 	Body  string `json:"body,omitempty"`
+	// CreatedAt은 만든 시각이다(`yyyy-MM-dd a hh:mm:ss Z`, 영어 AM/PM). 서버(v1.6 계약)는 이 값이 없으면
+	// 이슈의 만든 시각을 비워 두어 기간 조건(`createdSince`)에 걸리지 않으므로 [Client.CreateIssue]가 비어 있으면 지금 시각으로 채운다.
+	CreatedAt string `json:"createdAt,omitempty"`
 }
 
 // CreateIssuesRequest는 `POST $P/issues`의 본문 `IssuesCreateRequest`다. 서버는 이슈를 배열
@@ -205,6 +209,9 @@ func (l CreatedLocation) Number() (int64, error) {
 // CreateIssue는 `POST $P/issues`로 이슈 하나를 만들고 새 이슈의 번호를 돌려준다. 서버는 만든
 // 이슈의 주소만 `201`로 돌려주고 이슈 본문은 주지 않는다.
 func (c *Client) CreateIssue(ctx context.Context, owner, project string, item CreateIssueItem) (int64, error) {
+	if item.CreatedAt == "" {
+		item.CreatedAt = time.Now().Format("2006-01-02 PM 03:04:05 -0700")
+	}
 	var out []CreatedLocation
 	if err := c.DoJSON(ctx, http.MethodPost, issuesBasePath(owner, project), CreateIssuesRequest{Issues: []CreateIssueItem{item}}, &out); err != nil {
 		return 0, err
