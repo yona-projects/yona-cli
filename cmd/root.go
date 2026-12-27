@@ -13,7 +13,7 @@ import (
 // Version은 "yona --version"이 출력하는 값이다. 릴리즈 빌드에서는 goreleaser 등이
 // `-ldflags "-X github.com/yona-projects/yona-cli/cmd.Version=..."`로 주입할 수 있도록 변수로
 // 남겨둔다(Step 11 배포 작업 범위, 이번 라운드는 하드코딩 기본값만 둔다).
-var Version = "0.1.0-dev"
+var Version = "0.1.1-dev"
 
 // cmdContext는 루트 커맨드의 전역 플래그(--server/--token)를 하위 명령들과 공유한다.
 // 패키지 전역 변수 대신 클로저로 캡처된 지역 변수를 쓰는 이유는 NewRootCmd()를 호출할 때마다
@@ -38,11 +38,12 @@ func NewRootCmd() *cobra.Command {
 	ctx := &cmdContext{server: new(string), token: new(string)}
 
 	root := &cobra.Command{
-		Use:           "yona",
-		Short:         "yuna 서버(REST API)를 감싸는 커맨드라인 도구",
-		Version:       Version,
-		SilenceUsage:  true,
-		SilenceErrors: false,
+		Use:          "yona",
+		Short:        "yona 서버(REST API)를 감싸는 커맨드라인 도구",
+		Version:      Version,
+		SilenceUsage: true,
+		// 오류는 main.go가 "오류:"로 한 번 출력하므로 Cobra의 "Error:" 출력은 끈다.
+		SilenceErrors: true,
 	}
 	root.PersistentFlags().StringVar(ctx.server, "server", "", "yona 서버 URL (기본값: 설정 파일의 현재 서버 또는 YONA_HOST 환경변수)")
 	root.PersistentFlags().StringVar(ctx.token, "token", "", "이 호출에만 쓸 API 토큰 (기본값: 설정 파일에 저장된 토큰 또는 YONA_TOKEN 환경변수) — 범위가 제한된 Fine-grained 토큰을 쓰고 싶을 때 지정한다")

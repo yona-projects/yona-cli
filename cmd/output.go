@@ -30,7 +30,7 @@ func parseRepo(repo string) (owner string, project string, err error) {
 
 // resolveRepo는 --repo/-R 플래그 값이 주어지면 그것을 파싱하고, 비어 있으면 현재 디렉터리의 git
 // origin remote로부터 owner/project를 자동감지한다(gh CLI가 "github.com/owner/repo"를 파싱하는
-// 것과 동일한 관례 — yuna clone URL 형식은 TemplateHelper.getCloneUrl() 참고). git이 없거나
+// 것과 동일한 관례 — yona clone URL 형식은 TemplateHelper.getCloneUrl() 참고). git이 없거나
 // 저장소 밖이거나 origin이 없으면 "--repo 필수" 오류로 폴백한다.
 func resolveRepo(cmd *cobra.Command, repo string) (owner string, project string, err error) {
 	if repo != "" {

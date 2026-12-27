@@ -7,7 +7,7 @@ import (
 	"github.com/yona-projects/yona-cli/internal/config"
 )
 
-// newServerCmd는 "yona server list/use" — gh CLI의 "gh auth switch"에 대응하되, yuna는
+// newServerCmd는 "yona server list/use" — gh CLI의 "gh auth switch"에 대응하되, yona는
 // 자체호스팅이라 회사/개인마다 완전히 다른 인스턴스를 오갈 일이 많아 "auth"가 아닌 별도
 // 최상위 커맨드로 뒀다(yona-wiki P3-02 계획 문서 결정). "use"는 이미 로그인된 호스트로
 // current_host만 전환할 뿐 재로그인을 요구하지 않는다 — config.UseHost() 참고.

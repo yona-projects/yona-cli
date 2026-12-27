@@ -1,4 +1,4 @@
-// yona는 yuna 서버(REST API)를 감싸는 커맨드라인 도구다(gh CLI와 동일한 컨셉).
+// yona는 yona 서버(REST API)를 감싸는 커맨드라인 도구다(gh CLI와 동일한 컨셉).
 package main
 
 import (

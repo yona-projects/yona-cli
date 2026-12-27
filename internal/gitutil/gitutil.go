@@ -25,7 +25,7 @@ func RemoteOriginURL(ctx context.Context) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-// ParseOwnerProject는 yuna clone URL(TemplateHelper.getCloneUrl() 참고, 형식
+// ParseOwnerProject는 yona clone URL(TemplateHelper.getCloneUrl() 참고, 형식
 // "scheme://[user@]host[:port]/{owner}/{project}[.git]")과, git@host:owner/project.git 같은
 // scp 스타일 SSH URL을 모두 지원해 owner/project를 뽑아낸다. gh CLI가 "github.com/owner/repo"를
 // 파싱하듯, 호스트 뒤 마지막 두 경로 세그먼트를 owner/project로 취급한다.
@@ -75,7 +75,7 @@ func DetectRepo(ctx context.Context) (owner string, project string, err error) {
 }
 
 // FetchBranch는 "git fetch <remoteURL> <branch>"를 현재 디렉터리에서 실행한다("yona pr checkout"의
-// 1단계) — yuna의 PR은 GitHub의 refs/pull/N/head 같은 특수 ref가 아니라 실제 fromProject의 평범한
+// 1단계) — yona의 PR은 GitHub의 refs/pull/N/head 같은 특수 ref가 아니라 실제 fromProject의 평범한
 // 브랜치라 이 방식으로 충분하다.
 func FetchBranch(ctx context.Context, stdout, stderr interface{ Write([]byte) (int, error) }, remoteURL, branch string) error {
 	cmd := exec.CommandContext(ctx, "git", "fetch", remoteURL, branch)
