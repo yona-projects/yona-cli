@@ -185,8 +185,10 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 
 | 명령 | 설명 |
 |---|---|
-| `yona org list [--filter] [--page] [--json fields]` | 조직 목록 |
+| `yona org list [--json fields]` | 내가 속한 조직과 역할 목록 |
 | `yona org view <name> [--json fields]` | 조직 조회(소속 프로젝트 포함) |
+| `yona org create <name> [--description] [--json fields]` | 조직 생성(만든 사람이 조직 관리자가 된다) |
+| `yona org edit <name> [--name] [--description] [--json fields]` | 이름이나 설명 수정(지정한 항목만 바뀜, 조직 관리자만). 이름을 바꾸면 소속 프로젝트와 저장소의 주소도 바뀐다 |
 
 ### `yona admin`
 

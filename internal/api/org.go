@@ -39,3 +39,40 @@ func (c *Client) GetOrganization(ctx context.Context, name string) (*Organizatio
 	}
 	return &out.Result, nil
 }
+
+// CreateOrganizationRequest는 `POST /orgs`의 본문이다. Description은 비우면 보내지 않는다.
+type CreateOrganizationRequest struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+}
+
+// CreateOrganization은 `POST /orgs`를 호출하고 만든 조직(`result`)을 돌려준다. 만든 사람이 조직
+// 관리자가 된다. 이름의 형식이 틀리면 400, 사용자나 다른 조직과 겹치면 409, 게스트이면 403이다.
+func (c *Client) CreateOrganization(ctx context.Context, req CreateOrganizationRequest) (*Organization, error) {
+	var out struct {
+		Result Organization `json:"result"`
+	}
+	if err := c.DoJSON(ctx, http.MethodPost, apiPrefix+"/orgs", req, &out); err != nil {
+		return nil, err
+	}
+	return &out.Result, nil
+}
+
+// UpdateOrganizationRequest는 `PATCH /orgs/{org}`의 본문이다. 보낸 항목만 바뀌므로 바꾸지 않을
+// 항목은 nil로 둔다. 로고는 웹 화면에서만 바꾼다.
+type UpdateOrganizationRequest struct {
+	Name        *string `json:"name,omitempty"`
+	Description *string `json:"description,omitempty"`
+}
+
+// UpdateOrganization은 `PATCH /orgs/{org}`를 호출하고 고친 조직(`result`)을 돌려준다. 이름을 바꾸면
+// 조직에 속한 모든 프로젝트의 소유자 이름과 저장소 주소도 바뀐다. 조직 관리자만 할 수 있다.
+func (c *Client) UpdateOrganization(ctx context.Context, name string, req UpdateOrganizationRequest) (*Organization, error) {
+	var out struct {
+		Result Organization `json:"result"`
+	}
+	if err := c.DoJSON(ctx, http.MethodPatch, apiPrefix+"/orgs/"+url.PathEscape(name), req, &out); err != nil {
+		return nil, err
+	}
+	return &out.Result, nil
+}

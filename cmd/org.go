@@ -7,15 +7,17 @@ import (
 	"github.com/yona-projects/yona-cli/internal/api"
 )
 
-// newOrgCmd는 "gh org" 대응이며 서버의 `/user/organizations`, `/orgs/{org}`와
+// newOrgCmd는 "gh org" 대응이며 서버의 `/user/organizations`, `/orgs`, `/orgs/{org}`와
 // `/owners/{org}/projects`를 감싼다.
 func newOrgCmd(ctx *cmdContext) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "org",
-		Short: "내가 속한 조직 목록/조회",
+		Short: "조직 목록/조회/생성/수정",
 	}
 	cmd.AddCommand(newOrgListCmd(ctx))
 	cmd.AddCommand(newOrgViewCmd(ctx))
+	cmd.AddCommand(newOrgCreateCmd(ctx))
+	cmd.AddCommand(newOrgEditCmd(ctx))
 	return cmd
 }
 
@@ -86,5 +88,78 @@ func newOrgViewCmd(ctx *cmdContext) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json name,description,projects)")
+	return cmd
+}
+
+// newOrgCreateCmd는 `POST /orgs`를 감싼다. 만든 사람이 조직 관리자가 되며 이름의 형식과 중복은
+// 서버가 검사한다.
+func newOrgCreateCmd(ctx *cmdContext) *cobra.Command {
+	var description, jsonFields string
+	cmd := &cobra.Command{
+		Use:   "create <name>",
+		Short: "새 조직을 만든다 (만든 사람이 조직 관리자가 된다)",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			client, err := ctx.newClient()
+			if err != nil {
+				return err
+			}
+			org, err := client.CreateOrganization(cmd.Context(), api.CreateOrganizationRequest{Name: args[0], Description: description})
+			if err != nil {
+				return err
+			}
+			if cmd.Flags().Changed("json") {
+				return printJSON(cmd, org, jsonFields)
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "조직 %s 생성됨\n", org.Name)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&description, "description", "", "조직 설명")
+	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json name,role)")
+	return cmd
+}
+
+// newOrgEditCmd는 `PATCH /orgs/{org}`를 감싼다. 서버가 보낸 항목만 바꾸므로 플래그로 지정한 항목만
+// 보낸다. 조직 관리자만 할 수 있다.
+func newOrgEditCmd(ctx *cmdContext) *cobra.Command {
+	var name, description, jsonFields string
+	cmd := &cobra.Command{
+		Use:   "edit <name>",
+		Short: "조직의 이름이나 설명을 수정한다 (조직 관리자만)",
+		Long: `조직의 이름이나 설명을 수정한다. 지정한 항목만 바뀌며 조직 관리자만 할 수 있다.
+
+--name으로 이름을 바꾸면 조직에 속한 모든 프로젝트의 주소와 저장소 주소가 함께 바뀐다.
+이미 복제한 저장소는 git remote set-url로 원격 주소를 고쳐야 한다.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			req := api.UpdateOrganizationRequest{}
+			if cmd.Flags().Changed("name") {
+				req.Name = &name
+			}
+			if cmd.Flags().Changed("description") {
+				req.Description = &description
+			}
+			if req.Name == nil && req.Description == nil {
+				return fmt.Errorf("--name, --description 중 하나는 지정해야 합니다")
+			}
+			client, err := ctx.newClient()
+			if err != nil {
+				return err
+			}
+			org, err := client.UpdateOrganization(cmd.Context(), args[0], req)
+			if err != nil {
+				return err
+			}
+			if cmd.Flags().Changed("json") {
+				return printJSON(cmd, org, jsonFields)
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "조직 %s 설정을 수정했습니다.\n", org.Name)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&name, "name", "", "새 조직 이름 (소속 프로젝트와 저장소의 주소도 바뀐다)")
+	cmd.Flags().StringVar(&description, "description", "", "새 설명 (빈 값을 주면 설명을 비운다)")
+	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json name,description)")
 	return cmd
 }
