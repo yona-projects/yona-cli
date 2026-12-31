@@ -234,7 +234,7 @@ func replaceAlias(args []string, root *cobra.Command) ([]string, error) {
 	}
 	cfg, err := config.Load()
 	if err != nil {
-		return args, nil
+		return nil, err // 별칭을 읽지 못한 것을 없는 명령이라고 알리지 않는다
 	}
 	expansion, ok := cfg.Aliases[args[at]]
 	if !ok {
@@ -244,7 +244,12 @@ func replaceAlias(args []string, root *cobra.Command) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("별칭 %s(%s)을 읽을 수 없습니다: %w. yona alias set으로 다시 등록하세요", args[at], expansion, err)
 	}
-	if helping { // 도움말은 명령의 이름만 본다
+	typed := args[at+1:]
+	if end := slices.Index(typed, "--"); end >= 0 {
+		typed = typed[:end]
+	}
+	helping = helping || slices.Contains(typed, "--help") || slices.Contains(typed, "-h")
+	if helping { // 도움말은 명령의 이름만 본다. 별칭의 끝 옵션이 뒤의 --help를 값으로 읽지도 않게 한다
 		if i := slices.IndexFunc(words, func(w string) bool { return strings.HasPrefix(w, "-") }); i >= 0 {
 			words = words[:i]
 		}

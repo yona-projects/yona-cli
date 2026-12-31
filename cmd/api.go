@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -32,6 +33,9 @@ func newAPICmd(ctx *cmdContext) *cobra.Command {
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			path := args[0]
+			if gitBashPath.MatchString(path) {
+				return fmt.Errorf("경로가 Windows의 경로로 바뀌었습니다(%s). Git Bash이면 앞에 MSYS_NO_PATHCONV=1을 붙이거나, https://로 시작하는 서버의 전체 주소를 주세요", path)
+			}
 			if full, err := url.Parse(path); err == nil && full.Host != "" && (full.Scheme == "http" || full.Scheme == "https") {
 				server, err := config.ResolveServer(*ctx.server)
 				if err != nil {
@@ -171,6 +175,9 @@ func buildAPIRequestBody(fields []string, inputFile string, cmd *cobra.Command) 
 	}
 	return bytes.NewReader(encoded), nil
 }
+
+// gitBashPath는 Git Bash가 `/`로 시작하는 인자를 바꾼 Windows의 경로이다(`C:/Program Files/Git/...`).
+var gitBashPath = regexp.MustCompile(`^[A-Za-z]:[/\\]`)
 
 // pathOnServer는 full이 server의 주소이면 서버의 하위 경로를 뺀 나머지이다. 주소의 표기가 달라도 같은 서버이면 된다.
 func pathOnServer(full *url.URL, server string) (string, error) {
