@@ -98,13 +98,20 @@ func expandAlias(args []string, root *cobra.Command) ([]string, error) {
 			at++
 			continue
 		}
-		if !strings.HasPrefix(args[at], "--") {
+		if args[at] == "--" || args[at] == "-" || args[at] == "-v" {
 			return args, nil
+		}
+		// 모르는 옵션이면 여기서 알린다. Cobra는 뒤의 명령을 그 옵션의 값으로 알아, 그다음 이름이 없는 명령이라고 한다
+		if !strings.HasPrefix(args[at], "--") {
+			return nil, fmt.Errorf("없는 옵션입니다: %s", args[at])
 		}
 		flag, _, joined := strings.Cut(args[at][2:], "=")
 		known := root.PersistentFlags().Lookup(flag)
-		if known == nil {
+		if flag == "version" || flag == "help" {
 			return args, nil
+		}
+		if known == nil {
+			return nil, fmt.Errorf("없는 옵션입니다: --%s", flag)
 		}
 		at++
 		if !joined && known.NoOptDefVal == "" {

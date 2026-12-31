@@ -63,7 +63,10 @@ func newServerUseCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			server := config.CleanAddress(args[0])
+			server, err := config.RequireAddress(args[0])
+			if err != nil {
+				return err
+			}
 			if err := cfg.UseHost(server); err != nil {
 				return err
 			}

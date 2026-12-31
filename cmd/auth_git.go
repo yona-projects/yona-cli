@@ -48,9 +48,13 @@ func newAuthSetupGitCmd(ctx *cmdContext) *cobra.Command {
 			gitErr, err := updateGit(func(cfg *config.Config) error {
 				servers := slices.Sorted(maps.Keys(cfg.Hosts))
 				if *ctx.server != "" {
-					servers = []string{config.CleanAddress(*ctx.server)}
-					if _, ok := cfg.Hosts[servers[0]]; !ok {
-						return config.ErrHostNotRegistered
+					server, err := config.RequireAddress(*ctx.server)
+					if err != nil {
+						return err
+					}
+					servers = []string{server}
+					if _, ok := cfg.Hosts[server]; !ok {
+						return cfg.NotRegistered()
 					}
 				}
 				if len(servers) == 0 {

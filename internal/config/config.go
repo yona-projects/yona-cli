@@ -343,6 +343,14 @@ func (c *Config) RemoveAlias(name string) bool {
 	return true
 }
 
+// NotRegistered는 [ErrHostNotRegistered]에 로그인한 서버의 목록을 붙인 것이다.
+func (c *Config) NotRegistered() error {
+	if len(c.Hosts) == 0 {
+		return ErrHostNotRegistered
+	}
+	return fmt.Errorf("%w(로그인한 서버: %s)", ErrHostNotRegistered, strings.Join(slices.Sorted(maps.Keys(c.Hosts)), ", "))
+}
+
 // ErrHostNotRegistered는 "yona server use"에 등록된 적 없는 호스트를 넘겼을 때 반환된다.
 var ErrHostNotRegistered = fmt.Errorf("등록되지 않은 서버입니다 — 먼저 'yona auth login --server <서버>'로 로그인하세요")
 
@@ -351,7 +359,7 @@ var ErrHostNotRegistered = fmt.Errorf("등록되지 않은 서버입니다 — �
 // 등록되지 않은 호스트면 ErrHostNotRegistered를 반환한다.
 func (c *Config) UseHost(server string) error {
 	if _, ok := c.Hosts[server]; !ok {
-		return ErrHostNotRegistered
+		return c.NotRegistered()
 	}
 	c.CurrentHost = server
 	return nil

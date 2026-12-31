@@ -42,7 +42,7 @@ func newAPICmd(ctx *cmdContext) *cobra.Command {
 			reqHeaders := map[string]string{}
 			for _, h := range headers {
 				k, v, ok := strings.Cut(h, ":")
-				if !ok {
+				if !ok || strings.TrimSpace(k) == "" {
 					return fmt.Errorf(`--header 값은 "Key: Value" 형식이어야 합니다 (입력값: %q)`, h)
 				}
 				name := http.CanonicalHeaderKey(strings.TrimSpace(k))
@@ -146,7 +146,7 @@ func buildAPIRequestBody(fields []string, inputFile string, cmd *cobra.Command) 
 	obj := map[string]string{}
 	for _, f := range fields {
 		k, v, ok := strings.Cut(f, "=")
-		if !ok {
+		if !ok || strings.TrimSpace(k) == "" {
 			return nil, fmt.Errorf(`--field 값은 "key=value" 형식이어야 합니다 (입력값: %q)`, f)
 		}
 		if _, repeated := obj[k]; repeated {
