@@ -355,6 +355,19 @@ func TestFetchBranch_PrefersLoginToNetrc(t *testing.T) {
 	assert.Contains(t, users, "jiho:SECRET")
 }
 
+// 다른 서버의 하위 모듈은 사용자의 자격 증명 설정을 그대로 쓴다.
+func TestLogin_LeavesOtherHostsAlone(t *testing.T) {
+	cmd, err := (&Login{User: "u", Token: "t"}).command(context.Background(), "https://y.example.com/a/b", "config", "--get-urlmatch", "credential.useHttpPath", "https://github.com/o/sub.git")
+	require.NoError(t, err)
+	out, _ := cmd.Output()
+	assert.Empty(t, string(out))
+	cmd, err = (&Login{User: "u", Token: "t"}).command(context.Background(), "https://y.example.com/a/b", "config", "--get-urlmatch", "credential.useHttpPath", "https://y.example.com/a/b")
+	require.NoError(t, err)
+	out, err = cmd.Output()
+	require.NoError(t, err)
+	assert.Equal(t, "true\n", string(out))
+}
+
 // TestMain은 개발자의 전역 Git 설정(커밋 서명 등)이 시험에 닿지 않게 한다.
 func TestMain(m *testing.M) {
 	_ = os.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)

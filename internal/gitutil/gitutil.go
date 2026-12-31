@@ -252,13 +252,14 @@ func (login *Login) command(ctx context.Context, remoteURL string, args ...strin
 	}
 	helper := `!f() { test "$1" = get || return 0; while read -r line && test -n "$line"; do case "$line" in protocol=*) scheme=${line#protocol=};; host=*) host=${line#host=};; path=*) path=${line#path=};; esac; done; ` +
 		`for server in $YONA_GIT_SERVERS; do case "$scheme://$host/$path" in "$server"/*) printf 'username=%s\npassword=%s\n' "$YONA_GIT_USER" "$YONA_GIT_TOKEN"; return;; esac; done; }; f`
-	settings := []string{"-c", "credential.useHttpPath=true"} // 도우미가 하위 경로를 확인한다
+	var settings []string
 	for _, server := range servers {
-		key := "credential." + server + ".helper="
+		scope := "credential." + server
 		if ascii := strings.IndexFunc(at.Host, func(r rune) bool { return r > 127 }) < 0; strings.Contains(at.Host, "_") || !ascii && base != "" {
-			key = "credential.helper=" // git은 이런 호스트를 주소로 거는 설정과 맞추지 못한다. 도우미가 호스트를 확인한다
+			scope = "credential" // git은 이런 호스트를 주소로 거는 설정과 맞추지 못한다. 도우미가 호스트를 확인한다
 		}
-		settings = append(settings, "-c", key, "-c", key+helper, "-c", "http."+server+".proactiveAuth=basic")
+		// 도우미가 하위 경로를 확인하게 경로도 묻는다. 모든 호스트에 걸면 다른 서버의 하위 모듈이 호스트로만 저장한 자격 증명을 찾지 못한다
+		settings = append(settings, "-c", scope+".useHttpPath=true", "-c", scope+".helper=", "-c", scope+".helper="+helper, "-c", "http."+server+".proactiveAuth=basic")
 	}
 	cmd := exec.CommandContext(ctx, "git", append(settings, args...)...)
 	cmd.Env = append(os.Environ(), "YONA_GIT_USER="+login.User, "YONA_GIT_TOKEN="+login.Token, "YONA_GIT_SERVERS="+strings.Join(servers, " "))

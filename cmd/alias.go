@@ -50,7 +50,11 @@ func newAliasSetCmd() *cobra.Command {
 			if target == cmd.Root() || target.HasSubCommands() && len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
 				return fmt.Errorf("%q는 yona의 명령이 아닙니다. yona를 빼고 issue list처럼 적으세요", expansion)
 			}
-			if _, err := arrange(words, cmd.Root(), true); err != nil { // `issue -R a/b`처럼 하위 명령을 뒤에 적는 별칭도 된다
+			arranged, err := arrange(words, cmd.Root(), true) // `issue -R a/b`처럼 하위 명령을 뒤에 적는 별칭도 된다
+			if err != nil {
+				return err
+			}
+			if err := checkOptions(arranged); err != nil {
 				return err
 			}
 			cfg, err := config.Load()
@@ -123,4 +127,16 @@ func isBuiltinCommand(root *cobra.Command, name string) bool {
 		}
 	}
 	return false
+}
+
+// checkOptions는 별칭에 든 옵션을 그 명령이 받는지 본다. 끝의 옵션은 값을 별칭 뒤에 적을 수 있으므로 값이 없어도 된다.
+func checkOptions(words []string) error {
+	target, rest := descend(NewRootCmd(), words) // 옵션을 읽으면 값이 남으므로 새로 만든다
+	if target.HasSubCommands() {
+		return nil
+	}
+	if err := target.ParseFlags(rest); err != nil && !strings.HasPrefix(err.Error(), "flag needs an argument") {
+		return inKorean(err)
+	}
+	return nil
 }

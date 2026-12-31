@@ -215,3 +215,16 @@ func (c *Client) resolveAssignee(ctx context.Context, candidates, loginID string
 	}
 	return "", fmt.Errorf("%q은(는) %w", loginID, errNotAssignable)
 }
+
+// OwnerMissing은 owner라는 조직도 사용자도 없으면 참이다. 프로젝트 목록은 없는 소유자에게도 빈 목록을 주므로 비었을 때 확인한다. 토큰의 범위가
+// 모자라는 등 확인하지 못하면 거짓이다.
+func (c *Client) OwnerMissing(ctx context.Context, owner string) bool {
+	for _, kind := range []string{"/orgs/", "/users/"} {
+		var failed *APIError
+		err := c.DoJSON(ctx, http.MethodGet, apiPrefix+kind+url.PathEscape(owner), nil, nil)
+		if !errors.As(err, &failed) || failed.StatusCode != http.StatusNotFound {
+			return false
+		}
+	}
+	return true
+}

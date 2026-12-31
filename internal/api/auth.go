@@ -104,6 +104,9 @@ func describeDeviceError(path string, status int, data []byte) error {
 	if e.Code != "" {
 		return fmt.Errorf("POST %s: %s: %s", path, textsafe.Printable(e.Code), textsafe.Printable(e.Description))
 	}
+	if status == http.StatusUnauthorized { // 로그인 전이라 토큰이 없다. 앞단의 프록시가 인증을 요구한 것이다
+		return fmt.Errorf("POST %s: HTTP %d: 서버나 그 앞의 프록시가 인증을 요구합니다. 서버 관리자에게 이 주소를 열어 달라고 하세요", path, status)
+	}
 	return &APIError{Method: http.MethodPost, Path: path, StatusCode: status, Body: string(data)} // 다른 명령과 같은 모양으로 알린다
 }
 

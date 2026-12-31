@@ -497,7 +497,7 @@ func newPRDiffCmd(ctx *cmdContext) *cobra.Command {
 	var repo, jsonFields string
 	cmd := &cobra.Command{
 		Use:   "diff <number>",
-		Short: "풀 리퀘스트의 변경된 파일 목록을 보여준다",
+		Short: "풀 리퀘스트의 변경된 파일과 내용을 보여준다",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			owner, project, err := resolveRepo(cmd, repo)

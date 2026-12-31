@@ -44,6 +44,9 @@ func newProjectListCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if len(projects) == 0 && client.OwnerMissing(cmd.Context(), owner) {
+				return fmt.Errorf("%q이라는 조직이나 사용자를 찾을 수 없습니다", owner)
+			}
 			hidden := warnAboutScope(cmd, client)
 			// 서버 GET /owners/{owner}/projects는 쪽 나누기가 없어(전체 반환)
 			// -L/--limit은 클라이언트 사이드 슬라이싱으로 처리한다.
