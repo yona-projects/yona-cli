@@ -401,12 +401,15 @@ var userInfo = regexp.MustCompile(`^([a-zA-Z][a-zA-Z0-9+.-]*://)[^/]*@`)
 // beforeAt은 읽을 수 없는 주소를 오류에 보일 때 가리는 부분이다. 어디까지가 비밀번호인지 몰라 마지막 `@`까지 모두 가린다.
 var beforeAt = regexp.MustCompile(`^([a-zA-Z][a-zA-Z0-9+.-]*://)?.*@`)
 
+// trailing은 주소의 끝에 남은 `/`와 빈 `?`, `#`이다.
+var trailing = regexp.MustCompile(`[/?#]+$`)
+
 // CleanAddress는 저장하고 견줄 때 쓰는 주소다. 같은 서버이면 어떻게 적어도 같은 글자가 되게, 방식과 호스트를 소문자의 ASCII로
 // 바꾸고 사용자 이름, 기본 포트와 끝의 점, 슬래시를 뗀다. 주소로 읽을 수 없으면 앞뒤 공백과 끝의 슬래시만 뗀다.
 func CleanAddress(address string) string {
 	address = userInfo.ReplaceAllString(strings.TrimSpace(address), "$1")
 	// 브라우저의 주소 줄에서 베끼면 끝에 빈 `#`이나 `?`가 남기도 한다. 뒤에 무엇이 더 있으면 RequireAddress가 거절한다
-	address = strings.TrimRight(strings.TrimSuffix(strings.TrimSuffix(address, "#"), "?"), "/")
+	address = trailing.ReplaceAllString(address, "")
 	u, err := url.Parse(address)
 	if err != nil || u.Scheme == "" || u.Host == "" {
 		return address

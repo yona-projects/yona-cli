@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -144,7 +145,34 @@ func expandAlias(args []string, root *cobra.Command) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return arrange(args, root, false)
+	if args, err = arrange(args, root, false); err != nil {
+		return nil, err
+	}
+	return args, checkValues(args, root)
+}
+
+// optionWord는 옵션을 적은 것으로만 볼 수 있는 낱말이다. `-- 줄`이나 `-f는`처럼 글일 수 있는 것은 아니다.
+var optionWord = regexp.MustCompile(`^(--[a-z][a-z-]*(=.*)?|-[A-Za-z])$`)
+
+// checkValues는 값을 받는 옵션 뒤에 값 대신 다른 옵션이 왔으면 값이 없다고 알린다. pflag는 뒤의 `--token=...`을 `--body`의 값으로 읽어 토큰을 댓글로
+// 올린다. 그런 글을 정말 보내려면 `--body=--token`처럼 붙여 적는다. `--json`은 쓸 수 있는 이름과 함께 따로 알린다.
+func checkValues(args []string, root *cobra.Command) error {
+	for at := 0; at < len(args) && args[at] != "--"; at++ {
+		if !strings.HasPrefix(args[at], "-") {
+			continue
+		}
+		option, joined := leadingOption(root, args[at])
+		if option == nil || joined || option.NoOptDefVal != "" {
+			continue
+		}
+		if at++; at == len(args) || option.Name == "json" || !optionWord.MatchString(args[at]) {
+			continue
+		}
+		if next, _ := leadingOption(root, args[at]); next != nil {
+			return fmt.Errorf("옵션에 값이 없습니다: --%s", option.Name)
+		}
+	}
+	return nil
 }
 
 // arrange는 명령의 이름보다 앞에 적은 옵션을 이름 뒤로 옮긴다. gh처럼 `-R owner/project issue list`나 `issue -R owner/project list`로

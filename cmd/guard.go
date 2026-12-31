@@ -207,7 +207,7 @@ func guardGroups(cmd *cobra.Command) {
 		check := cmd.Args
 		cmd.Args = func(cmd *cobra.Command, args []string) error {
 			if check(cmd, args) != nil {
-				if err := misreadJSON(cmd); err != nil {
+				if err := misreadJSON(cmd, args); err != nil {
 					return err
 				}
 				if err := spacedSwitch(cmd, args); err != nil {
@@ -244,15 +244,15 @@ func unknownCommand(cmd *cobra.Command, name string) error {
 }
 
 // misreadJSON은 `--json`에 이름을 주지 않아 뒤의 옵션을 이름으로 읽었거나, 콤마 뒤를 띄어 써서 나머지가 인자가 되었으면 그것을 알린다.
-func misreadJSON(cmd *cobra.Command) error {
+func misreadJSON(cmd *cobra.Command, args []string) error {
 	names := cmd.Flags().Lookup("json")
 	if names == nil || !names.Changed {
 		return nil
 	}
 	if value := names.Value.String(); strings.HasPrefix(value, "-") {
 		return noJSONNames(names.Annotations[jsonNamesAnnotation])
-	} else if strings.HasSuffix(value, ",") {
-		return fmt.Errorf("--json의 이름은 콤마 뒤를 띄지 말고 붙여 적으세요 (예: --json number,title)")
+	} else if left := func(arg string) bool { return slices.Contains(names.Annotations[jsonNamesAnnotation], arg) }; strings.HasSuffix(value, ",") || slices.ContainsFunc(args, left) {
+		return fmt.Errorf("--json의 이름은 콤마로 이어 띄지 말고 붙여 적으세요 (예: --json number,title)")
 	} else {
 		return checkJSONNames(splitFields(value), names.Annotations[jsonNamesAnnotation]) // 인자를 이름으로 읽었으면 모르는 이름이다
 	}
@@ -276,7 +276,7 @@ func spacedSwitch(cmd *cobra.Command, args []string) error {
 // noArguments는 인자를 받지 않는 명령의 확인이다. cobra.NoArgs는 남는 인자를 모르는 명령이라고 알린다.
 func noArguments(cmd *cobra.Command, args []string) error {
 	if len(args) > 0 {
-		if err := misreadJSON(cmd); err != nil {
+		if err := misreadJSON(cmd, args); err != nil {
 			return err
 		}
 	}
