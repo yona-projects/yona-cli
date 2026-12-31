@@ -2,6 +2,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -110,7 +111,9 @@ func leadingOption(root *cobra.Command, arg string) (found *pflag.Flag, joined b
 // wrongPlace는 받을 수 없는 자리에 적은 옵션의 오류이다. 받는 명령이 있으면 그 뒤에 적으라고 알린다.
 func wrongPlace(root *cobra.Command, arg string) error {
 	option, _, _ := strings.Cut(arg, "=")
-	if known, _ := leadingOption(root, arg); known != nil {
+	if known, _ := leadingOption(root, arg); known != nil && known.Name == "version" {
+		return errors.New("--version은 yona --version처럼 혼자 씁니다")
+	} else if known != nil {
 		if !strings.HasPrefix(option, "--") {
 			option = option[:2]
 		}
@@ -178,7 +181,9 @@ func arrange(args []string, root *cobra.Command, completing bool) ([]string, err
 		switch {
 		case len(rest) > 0 && first == "":
 			return args, nil
-		case len(rest) > 0 && cmd == root && (arg == "help" || arg == "completion"):
+		case len(rest) > 0 && arg == "help":
+			return slices.Concat(names, args[at:]), nil
+		case len(rest) > 0 && cmd == root && arg == "completion":
 			return args[at:], nil
 		case len(rest) > 0:
 			return nil, unknownCommand(cmd, arg)

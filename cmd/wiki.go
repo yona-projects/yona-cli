@@ -51,13 +51,13 @@ func readContentInput(cmd *cobra.Command, content, contentFile string) (string, 
 			if err != nil {
 				return "", fmt.Errorf("표준입력을 읽을 수 없습니다: %w", err)
 			}
-			return string(data), nil
+			return utf8Text("표준입력", data)
 		}
 		data, err := os.ReadFile(contentFile)
 		if err != nil {
 			return "", fmt.Errorf("--content-file을 읽을 수 없습니다(%s): %w", contentFile, err)
 		}
-		return string(data), nil
+		return utf8Text(contentFile, data)
 	}
 	return content, nil
 }

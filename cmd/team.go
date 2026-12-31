@@ -250,7 +250,7 @@ func newTeamEditCmd(ctx *cmdContext) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&name, "name", "", "새 팀 이름")
 	cmd.Flags().StringVar(&description, "description", "", "새 설명 (빈 값을 주면 설명을 비운다)")
-	cmd.Flags().BoolVar(&notifications, "notifications", true, "팀을 멘션하면 구성원에게 알릴지 (끄려면 --notifications=false)")
+	cmd.Flags().BoolVar(&notifications, "notifications", false, "팀을 멘션하면 구성원에게 알릴지 (끄려면 --notifications=false)")
 	cmd.Flags().StringVar(&everywhere, "all-projects", "", "조직의 모든 프로젝트에 가질 권한: read, write, admin, none")
 	jsonFlag(cmd, &jsonFields, "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json path,allProjectsPermission)")
 	jsonNames(cmd, api.Team{})

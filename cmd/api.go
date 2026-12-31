@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/yona-projects/yona-cli/internal/api"
+	"github.com/yona-projects/yona-cli/internal/config"
 )
 
 // yona-wiki P3-02 Step10 — gh api와 동일한 컨셉의 저수준 원시 HTTP 호출 명령. 아직 CLI가 감싸지
@@ -30,6 +31,17 @@ func newAPICmd(ctx *cmdContext) *cobra.Command {
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			path := args[0]
+			if strings.HasPrefix(path, "http://") || strings.HasPrefix(path, "https://") {
+				server, err := config.ResolveServer(*ctx.server)
+				if err != nil {
+					return err
+				}
+				rest, same := strings.CutPrefix(path, server+"/")
+				if !same {
+					return fmt.Errorf("주소가 아니라 /-_-api/v1/user 같은 경로만 받습니다. 다른 서버이면 --server로 정하세요 (지금 서버: %s)", server)
+				}
+				path = rest
+			}
 			if !strings.HasPrefix(path, "/") {
 				path = "/" + path
 			}

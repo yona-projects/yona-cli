@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -55,6 +56,9 @@ func guard(root *cobra.Command) {
 			if strings.TrimSpace(arg) == "" && cmd.Annotations[blankArgsAnnotation] == "" {
 				return fmt.Errorf("인자가 비어 있습니다 (사용법: %s)", cmd.UseLine())
 			}
+		}
+		if err := rejectOtherEncodings(cmd, args); err != nil {
+			return err
 		}
 		return rejectBlankFlags(cmd)
 	}
@@ -130,6 +134,7 @@ var cobraErrors = []struct {
 	pattern *regexp.Regexp
 	korean  string
 }{
+	{regexp.MustCompile(`^unknown flag: --version$`), "--version은 yona --version처럼 혼자 씁니다"},
 	{regexp.MustCompile(`^unknown flag: (.*)$`), "없는 옵션입니다: $1"},
 	{regexp.MustCompile(`^unknown shorthand flag: .* in (-_-.*)$`), "경로는 앞에 /를 붙여 적으세요: /$1"},
 	{regexp.MustCompile(`^unknown shorthand flag: .* in (.*)$`), "없는 옵션입니다: $1"},
@@ -277,6 +282,36 @@ func rangeOf(cmd *cobra.Command, f *pflag.Flag) (least, most int, ok bool) {
 		return 1, 100, true // 서버가 한 쪽에 주는 최대 개수이다
 	}
 	return 0, 0, false
+}
+
+// utf8Text는 파일이나 표준입력에서 읽은 글이다. JSON으로 보내면 UTF-8이 아닌 글자는 되돌릴 수 없게 깨지므로 오류로 끝낸다. 맨 앞의 표시(BOM)는
+// 뗀다.
+func utf8Text(source string, data []byte) (string, error) {
+	if !utf8.Valid(data) {
+		return "", fmt.Errorf("%s의 글이 UTF-8이 아닙니다. UTF-8로 저장한 뒤 다시 하세요", source)
+	}
+	return strings.TrimPrefix(string(data), "\ufeff"), nil
+}
+
+// rejectOtherEncodings는 옵션과 인자의 글이 UTF-8이 아니면 오류다. 파일의 경로는 보지 않는다.
+func rejectOtherEncodings(cmd *cobra.Command, args []string) error {
+	found := ""
+	cmd.Flags().Visit(func(f *pflag.Flag) {
+		values := []string{f.Value.String()}
+		if list, ok := f.Value.(pflag.SliceValue); ok {
+			values = list.GetSlice()
+		}
+		if f.Name != "content-file" && f.Name != "input" && f.Name != "output" && slices.ContainsFunc(values, func(v string) bool { return !utf8.ValidString(v) }) {
+			found = "--" + f.Name
+		}
+	})
+	if found == "" && slices.ContainsFunc(args, func(arg string) bool { return !utf8.ValidString(arg) }) {
+		found = "인자"
+	}
+	if found != "" {
+		return fmt.Errorf("%s의 글이 UTF-8이 아닙니다. 그대로 보내면 글자가 깨집니다", found)
+	}
+	return nil
 }
 
 // rejectBlankFlags는 지정했지만 비어 있는 옵션을 거절한다. 비울 수 있다고 표시한 옵션이 공백뿐이면 빈

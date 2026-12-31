@@ -99,7 +99,7 @@ func newAuthLoginCmd(ctx *cmdContext) *cobra.Command {
 				if err != nil && line == "" {
 					return fmt.Errorf("표준입력에서 토큰을 읽을 수 없습니다: %w", err)
 				}
-				token = strings.TrimSpace(line)
+				token = strings.TrimSpace(strings.TrimPrefix(line, "\ufeff")) // Windows의 편집기가 맨 앞에 표시를 넣기도 한다
 				if token == "" {
 					return fmt.Errorf("토큰이 비어 있습니다")
 				}
