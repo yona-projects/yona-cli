@@ -192,7 +192,7 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 
 ### `yona team`
 
-조직의 팀이다. Yona 2.1 이상의 서버가 필요하다. 토큰에는 `read:org`(조회)와 `write:org`(변경) 범위가 있어야 한다.
+조직의 팀이다. Yona 2.1 이상의 서버가 필요하다. 토큰에는 `read:org`(조회)와 `write:org`(변경) 범위가 있어야 한다. 비공개 프로젝트의 권한을 보거나 바꾸는 `team project`와 `team edit --all-projects`에는 `repo` 범위도 있어야 한다.
 
 | 명령 | 설명 |
 |---|---|
