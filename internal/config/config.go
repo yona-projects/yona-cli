@@ -15,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/yona-projects/yona-cli/internal/api"
 	"gopkg.in/yaml.v3"
 )
 
@@ -261,7 +262,7 @@ func (c *Config) SetHostUser(server, token, user string) {
 }
 
 // LookupCredential은 Git이 물어 온 스킴(protocol), 호스트(host, 포트가 있으면 "host:port"), 저장소의 경로(path)에
-// 해당하는 서버의 자격 증명을 찾는다. 호스트 이름은 대소문자를 가리지 않고 기본 포트는 적지 않은 것과 같다. 한 호스트에
+// 해당하는 서버의 자격 증명을 찾는다. 호스트 이름은 대소문자와 국제화 이름의 표기를 가리지 않고 기본 포트는 적지 않은 것과 같다. 한 호스트에
 // 서버가 여럿이면 하위 경로가 가장 길게 맞는 서버이다. 경로를 받지 못했는데 서버가 여럿이면 다른 서버에 토큰을 보내지 않도록
 // 찾지 못한 것으로 답하고, ambiguous에 그 서버들을 돌려준다.
 func (c *Config) LookupCredential(protocol, host, path string) (found Credential, ambiguous []string) {
@@ -271,9 +272,13 @@ func (c *Config) LookupCredential(protocol, host, path string) (found Credential
 	}
 	path = strings.Trim(path, "/") + "/"
 	origin := func(scheme, host string) string {
-		scheme, host = strings.ToLower(scheme), strings.ToLower(host)
-		return strings.TrimSuffix(host, map[string]string{"http": ":80", "https": ":443"}[scheme]) + " " + scheme
+		u, err := url.Parse(strings.ToLower(scheme) + "://" + host)
+		if err != nil {
+			return ""
+		}
+		return u.Scheme + "://" + api.HostKey(u.Hostname()) + ":" + api.Port(u)
 	}
+
 	longest := -1
 	bases := map[string]bool{}
 	servers := slices.Sorted(maps.Keys(c.Hosts))

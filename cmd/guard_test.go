@@ -288,7 +288,7 @@ func TestEmptyEnvironment_IsRejected(t *testing.T) {
 			assert.NoError(t, err, "옵션으로 주면 환경 변수를 보지 않는다")
 		})
 	}
-	assert.Len(t, *calls, 6, "목록과 토큰의 범위를 세 번씩 묻는다")
+	assert.Len(t, *calls, 3)
 }
 
 func TestPREdit_ResolvesLabelsBeforeChangingAnything(t *testing.T) {
@@ -538,7 +538,7 @@ func TestNamesFromOthers_AreCleaned(t *testing.T) {
 			assert.JSONEq(t, `[{"description":"\u202e\u009b\u007f"}]`, out, "JSON의 값은 그대로이다")
 		}
 	}
-	assert.Len(t, *calls, 5)
+	assert.Len(t, *calls, 4)
 }
 
 // 서브 조직의 프로젝트는 마지막 `/`에서 나눈다.
@@ -894,7 +894,7 @@ func TestGitCredential_AsksGitForPathAndExplainsAmbiguity(t *testing.T) {
 	require.NoError(t, config.Save(cfg))
 	_, err := runCLI(t, "", "auth", "setup-git")
 	require.NoError(t, err)
-	value, _ := exec.Command("git", "config", "--global", "--get", "credential.https://y.example.com.useHttpPath").Output()
+	value, _ := exec.Command("git", "config", "--global", "--get", "credential.https://y.example.com/yona.useHttpPath").Output()
 	assert.Equal(t, "true", strings.TrimSpace(string(value)))
 	out, err := runCLI(t, "protocol=https\nhost=y.example.com\n\n", "auth", "git-credential", "get")
 	require.NoError(t, err)
@@ -1390,4 +1390,173 @@ func TestPage_RejectsBelowOne(t *testing.T) {
 	out, err := runCLI(t, "", "issue", "status", "--help")
 	require.NoError(t, err)
 	assert.NotContains(t, out, "받아 온 쪽 안에서")
+}
+
+// fillFor는 url에 git이 쓸 자격 증명이다.
+func fillFor(url string) string {
+	cmd := exec.Command("git", "credential", "fill")
+	cmd.Stdin = strings.NewReader("url=" + url + "\n\n")
+	cmd.Env = append(os.Environ(), "GIT_ASKPASS=false", "SSH_ASKPASS=false", "GIT_TERMINAL_PROMPT=0") // 묻는 창을 띄우지 않는다
+	out, _ := cmd.Output()
+	return string(out)
+}
+
+// 같은 호스트의 다른 서비스와 다른 도우미는 그대로 둔다. 하위 경로의 서버는 그 경로에만 건다.
+func TestGitSetup_LeavesOthersAlone(t *testing.T) {
+	isolateConfigDir(t)
+	file := filepath.Join(t.TempDir(), "gitconfig")
+	t.Setenv("GIT_CONFIG_GLOBAL", file)
+	t.Setenv("GIT_TERMINAL_PROMPT", "0")
+	theirs := "[credential]\n\thelper = \"!f() { test $1 = get && printf 'username=o\\\\npassword=OTHER\\\\n'; }; f\"\n[credential \"https://h.example/yona\"]\n\thelper = !/usr/bin/glab auth git-credential\n[credential \"https://h.example\"]\n\thelper = !/usr/bin/glab auth git-credential\n"
+	require.NoError(t, os.WriteFile(file, []byte(theirs), 0o600))
+	cfg := &config.Config{}
+	cfg.SetHostUser("https://h.example/yona", "MINE", "u")
+	require.NoError(t, config.Save(cfg))
+	read := func(args ...string) string {
+		out, _ := exec.Command("git", append([]string{"config", "--global"}, args...)...).Output()
+		return string(out)
+	}
+	for range 2 {
+		_, err := runCLI(t, "", "auth", "setup-git")
+		require.NoError(t, err)
+	}
+	assert.Contains(t, fillFor("https://h.example/gitlab/x.git"), "OTHER", "같은 호스트의 다른 서비스")
+	assert.Equal(t, 1, strings.Count(read("--get-all", "credential.https://h.example/yona.helper"), "glab"))
+	assert.Equal(t, 2, strings.Count(read("--get-all", "credential.https://h.example/yona.helper"), "git-credential"))
+	assert.Equal(t, "!/usr/bin/glab auth git-credential\n", read("--get-all", "credential.https://h.example.helper"))
+	_, err := runCLI(t, "", "auth", "logout", "--server", "https://h.example/yona")
+	require.NoError(t, err)
+	assert.Equal(t, "!/usr/bin/glab auth git-credential\n", read("--get-all", "credential.https://h.example/yona.helper"))
+	assert.Empty(t, read("--get-all", "credential.https://h.example/yona.useHttpPath"))
+}
+
+// 전의 판이 호스트 전체에 건 설정은 하위 경로로 옮긴다.
+func TestGitSetup_MovesHostWideEntry(t *testing.T) {
+	isolateConfigDir(t)
+	file := filepath.Join(t.TempDir(), "gitconfig")
+	t.Setenv("GIT_CONFIG_GLOBAL", file)
+	require.NoError(t, os.WriteFile(file, []byte("[credential \"https://h.example\"]\n\thelper = \n\thelper = !/usr/local/bin/yona auth git-credential\n\tuseHttpPath = true\n"), 0o600))
+	cfg := &config.Config{}
+	cfg.SetHostUser("https://h.example/yona", "MINE", "u")
+	require.NoError(t, config.Save(cfg))
+	_, err := runCLI(t, "", "auth", "setup-git")
+	require.NoError(t, err)
+	out, _ := exec.Command("git", "config", "--global", "--list").Output()
+	assert.NotContains(t, string(out), "credential.https://h.example.")
+	assert.Contains(t, string(out), "credential.https://h.example/yona.helper=!")
+}
+
+// 한글 호스트와 그 xn-- 표기는 같은 서버이다.
+func TestGitSetup_CoversInternationalHost(t *testing.T) {
+	isolateConfigDir(t)
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "gitconfig"))
+	for _, server := range []string{"https://한글.example", "https://xn--bj0bj06e.example"} {
+		cfg := &config.Config{}
+		cfg.SetHostUser(server, "MINE", "u")
+		require.NoError(t, config.Save(cfg))
+		_, err := runCLI(t, "", "auth", "setup-git")
+		require.NoError(t, err)
+		out, _ := exec.Command("git", "config", "--global", "--list").Output()
+		for _, host := range []string{"한글.example", "xn--bj0bj06e.example"} {
+			assert.Contains(t, string(out), "credential.https://"+host+".helper=!", server)
+			answer, err := runCLI(t, "protocol=https\nhost="+host+"\npath=a/b\n\n", "auth", "git-credential", "get")
+			require.NoError(t, err)
+			assert.Contains(t, answer, "MINE", server+" "+host)
+		}
+		_, err = runCLI(t, "", "auth", "logout")
+		require.NoError(t, err)
+		out, _ = exec.Command("git", "config", "--global", "--list").Output()
+		assert.NotContains(t, string(out), ".example")
+	}
+}
+
+// 두 요청 사이에 서버가 계산을 마치면 먼저 받은 빈 목록은 낡은 것이다.
+func TestPRDiff_ReadsAgainWhenCalculatedMeanwhile(t *testing.T) {
+	isolateConfigDir(t)
+	reads := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/files") {
+			_, _ = w.Write([]byte(`{"number":5,"mergedCommitIdFrom":"a","mergedCommitIdTo":"b"}`))
+			return
+		}
+		if reads++; reads == 1 {
+			_, _ = w.Write([]byte(`{"files":[]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"files":[{"path":"late.txt","status":"modified"}]}`))
+	}))
+	t.Cleanup(server.Close)
+	out, err := runCLI(t, "", "pr", "diff", "5", "-R", "a/b", "--server", server.URL, "--token", "t")
+	require.NoError(t, err)
+	assert.Contains(t, out, "late.txt")
+}
+
+func TestBackupImport_WarnsThatFailureMayBePartial(t *testing.T) {
+	isolateConfigDir(t)
+	file := filepath.Join(t.TempDir(), "b.json")
+	require.NoError(t, os.WriteFile(file, []byte("{}"), 0o600))
+	for status, partial := range map[int]bool{500: true, 0: true, 403: false} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if status == 0 {
+				drop(w)
+				return
+			}
+			w.WriteHeader(status)
+		}))
+		_, err := runCLI(t, "", "admin", "backup", "import", file, "--server", server.URL, "--token", "t")
+		require.Error(t, err)
+		assert.Equal(t, partial, strings.Contains(err.Error(), "일부만 바뀌었을 수"), "%d %v", status, err)
+		server.Close()
+	}
+}
+
+func TestPaging_RejectsOutOfRange(t *testing.T) {
+	isolateConfigDir(t)
+	server, calls := newTeamServer(t, nil)
+	for _, args := range [][]string{{"wiki", "history", "Home", "--page", "-1", "-R", "a/b"}, {"wiki", "history", "Home", "--page-size", "0", "-R", "a/b"}, {"issue", "list", "-L", "0", "-R", "a/b"}, {"pr", "list", "-L", "-3", "-R", "a/b"}, {"project", "list", "acme", "-L", "0"}} {
+		_, err := runCLI(t, "", append(args, "--server", server.URL, "--token", "t")...)
+		assert.ErrorContains(t, err, "이상이어야", args)
+	}
+	assert.Empty(t, *calls)
+}
+
+// 쪽을 넘기는 동안 순서가 바뀌면 같은 이슈가 두 번 온다.
+func TestIssueStatus_CountsOnce(t *testing.T) {
+	isolateConfigDir(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		row := func(n int) string {
+			return fmt.Sprintf(`{"number":%d,"title":"t","state":"OPEN","owner":"a","project":{"name":"b"}}`, n)
+		}
+		rows := []string{row(100), row(101)}
+		if r.URL.Query().Get("page") == "1" {
+			rows = nil
+			for n := 1; n <= 100; n++ {
+				rows = append(rows, row(n))
+			}
+		}
+		_, _ = w.Write([]byte(`{"result":[` + strings.Join(rows, ",") + `]}`))
+	}))
+	t.Cleanup(server.Close)
+	out, err := runCLI(t, "", "issue", "status", "--filter", "assigned", "--server", server.URL, "--token", "t")
+	require.NoError(t, err)
+	assert.Contains(t, out, "(101건)")
+}
+
+func TestScopeWarning_OnlyWhenProjectsAreShown(t *testing.T) {
+	isolateConfigDir(t)
+	server, _ := newTeamServer(t, map[string]string{
+		"GET /user": `{"loginId":"jiho","scopes":["read:org"]}`, "GET /orgs/acme/teams": `{"result":[{"path":"acme/ux"}]}`, "GET /orgs/none/teams": `{"result":[]}`,
+		"GET /orgs/acme/teams/ux": `{"result":{"path":"acme/ux"}}`, "GET /orgs/acme/teams/ux/members": `{"result":[]}`, "GET /orgs/acme/teams/ux/projects": `{"result":[]}`,
+	})
+	for _, c := range []struct {
+		args  []string
+		warns bool
+	}{
+		{[]string{"list", "acme"}, true}, {[]string{"list", "acme", "--json", "path,projectCount"}, true}, {[]string{"list", "acme", "--json", "path,memberCount"}, false}, {[]string{"list", "none"}, false},
+		{[]string{"view", "acme/ux"}, true}, {[]string{"view", "acme/ux", "--json", "projects"}, true}, {[]string{"view", "acme/ux", "--json", "members"}, false},
+	} {
+		_, warned, err := runCLISplit(t, append(append([]string{"team"}, c.args...), "--server", server.URL, "--token", "t")...)
+		require.NoError(t, err)
+		assert.Equal(t, c.warns, strings.Contains(warned, "read:repo"), c.args)
+	}
 }

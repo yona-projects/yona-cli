@@ -188,6 +188,18 @@ func noArguments(cmd *cobra.Command, args []string) error {
 // zeroBasedAnnotation은 쪽 번호를 0부터 세는 --page에 단다.
 const zeroBasedAnnotation = "yona_zero_based"
 
+// leastOf는 쪽 번호와 개수를 받는 옵션이면 가장 작은 값이다.
+func leastOf(f *pflag.Flag) (int, bool) {
+	switch f.Name {
+	case "page", "limit", "page-size":
+		if f.Annotations[zeroBasedAnnotation] != nil {
+			return 0, true
+		}
+		return 1, true
+	}
+	return 0, false
+}
+
 // rejectBlankFlags는 지정했지만 비어 있는 옵션을 거절한다. 비울 수 있다고 표시한 옵션이 공백뿐이면 빈
 // 값으로 바꾼다.
 func rejectBlankFlags(cmd *cobra.Command) error {
@@ -202,10 +214,10 @@ func rejectBlankFlags(cmd *cobra.Command) error {
 			}
 			return
 		}
-		if f.Name == "page" && f.DefValue == "0" && f.Annotations[zeroBasedAnnotation] == nil {
-			// 서버는 0이나 음수를 첫 쪽으로 본다. 셈이 틀린 스크립트가 첫 쪽을 되풀이해 읽지 않게 한다
-			if n, err := strconv.Atoi(f.Value.String()); err == nil && n < 1 {
-				found = fmt.Errorf("--page는 1 이상이어야 합니다 (입력값: %d)", n)
+		if least, ok := leastOf(f); ok {
+			// 서버는 범위를 벗어난 값을 말없이 기본값으로 본다. 셈이 틀린 스크립트가 첫 쪽을 되풀이해 읽지 않게 한다
+			if n, err := strconv.Atoi(f.Value.String()); err == nil && n < least {
+				found = fmt.Errorf("--%s는 %d 이상이어야 합니다 (입력값: %d)", f.Name, least, n)
 			}
 			return
 		}

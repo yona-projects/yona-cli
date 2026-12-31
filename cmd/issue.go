@@ -459,12 +459,20 @@ func newIssueStatusCmd(ctx *cmdContext) *cobra.Command {
 				}
 				// 서버는 상태를 가리지 않고 최근 수정 순서로 준다. 첫 쪽만 거르면 뒤에 있는 열린 이슈를 없는 것으로 알린다
 				found := []api.MyIssue{}
+				seen := map[string]bool{}
 				for current := 1; ; current++ {
 					issues, err := client.ListMyIssues(cmd.Context(), section.Filter, current, myIssuesPerPage)
 					if err != nil {
 						return err
 					}
-					found = append(found, filterIssuesByState(issues, state)...)
+					for _, issue := range filterIssuesByState(issues, state) {
+						// 읽는 동안 누가 고치면 순서가 밀려 같은 이슈가 다음 쪽에 또 온다
+						key := fmt.Sprintf("%s/%s#%d", issue.Owner, issue.Project.Name, issue.Number)
+						if !seen[key] {
+							seen[key] = true
+							found = append(found, issue)
+						}
+					}
 					if len(issues) < myIssuesPerPage {
 						break
 					}

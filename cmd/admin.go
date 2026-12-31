@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -85,7 +86,11 @@ func newAdminBackupImportCmd(ctx *cmdContext) *cobra.Command {
 			}
 			result, err := client.ImportBackup(cmd.Context(), args[0], file)
 			if err != nil {
-				return err
+				var apiErr *api.APIError
+				if errors.As(err, &apiErr) && apiErr.StatusCode < 500 {
+					return err // 아무것도 바꾸기 전에 거절했다
+				}
+				return fmt.Errorf("%w. 데이터가 일부만 바뀌었을 수 있으니 사이트를 확인하고 다시 복원하세요", err)
 			}
 			// 서버는 테이블마다 비운 것을 확정한 뒤 채운다. 채우다 되돌린 테이블은 비어 있고, 비우지 못한 테이블은 옛 데이터가
 			// 남아 있다. 응답은 둘을 가리지 않는다.

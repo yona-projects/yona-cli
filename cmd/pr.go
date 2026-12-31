@@ -500,6 +500,10 @@ func newPRDiffCmd(ctx *cmdContext) *cobra.Command {
 				if pr.MergedCommitIDFrom == "" || pr.MergedCommitIDTo == "" {
 					return fmt.Errorf("서버가 변경을 아직 계산하지 않았거나 계산할 수 없습니다. 방금 만들거나 고쳤으면 잠시 뒤에 다시 부르세요")
 				}
+				// 두 요청 사이에 계산이 끝났으면 먼저 받은 빈 목록은 낡은 것이다
+				if files, err = client.GetPullRequestFiles(cmd.Context(), owner, project, number); err != nil {
+					return err
+				}
 			}
 			if cmd.Flags().Changed("json") {
 				return printJSON(cmd, files, jsonFields)

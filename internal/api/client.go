@@ -79,14 +79,25 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 
 // SameHost는 두 주소의 호스트가 같으면 참이다. 대소문자, 끝의 점, 국제화 이름의 표기(`한글.example`과
 // `xn--….example`)는 가리지 않는다.
-func SameHost(a, b *url.URL) bool { return hostKey(a.Hostname()) == hostKey(b.Hostname()) }
+func SameHost(a, b *url.URL) bool { return HostKey(a.Hostname()) == HostKey(b.Hostname()) }
 
-func hostKey(host string) string {
+// HostKey는 같은 호스트이면 같은 글자이다. 소문자의 ASCII 표기로 바꾸고 끝의 점을 뗀다.
+func HostKey(host string) string {
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
 	if ascii, err := idna.Lookup.ToASCII(host); err == nil {
 		return ascii
 	}
 	return host
+}
+
+// HostForms는 같은 호스트를 적는 두 방법(`xn--….example`과 `한글.example`)이다. 국제화 이름이 아니면 하나이다. git은 적은
+// 그대로 견주므로 둘 다 알려 주어야 한다.
+func HostForms(host string) []string {
+	ascii := HostKey(host)
+	if unicode, err := idna.Lookup.ToUnicode(ascii); err == nil && unicode != ascii {
+		return []string{ascii, unicode}
+	}
+	return []string{ascii}
 }
 
 // sameService는 두 주소의 포트가 같거나, 기본 포트의 http에서 기본 포트의 https로 올라가는 것이면 참이다.

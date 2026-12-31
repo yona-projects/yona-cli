@@ -60,7 +60,9 @@ func newTeamListCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			warnAboutScope(cmd, client)
+			if len(teams) > 0 && showsAny(cmd, jsonFields, "projectCount") {
+				warnAboutScope(cmd, client)
+			}
 			if cmd.Flags().Changed("json") {
 				return printJSON(cmd, teams, jsonFields)
 			}
@@ -121,7 +123,9 @@ func newTeamViewCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			warnAboutScope(cmd, client)
+			if showsAny(cmd, jsonFields, "projectCount", "projects") {
+				warnAboutScope(cmd, client)
+			}
 
 			if cmd.Flags().Changed("json") {
 				return printJSON(cmd, struct {
@@ -417,6 +421,11 @@ func parseTeamProject(args []string) (org, team, project string, err error) {
 		return "", "", "", fmt.Errorf("프로젝트 이름이 비어 있습니다 (입력값: %q)", args[1])
 	}
 	return org, team, project, nil
+}
+
+// showsAny는 출력에 names 가운데 하나가 들어가면 참이다. --json을 주지 않으면 모두 들어간다.
+func showsAny(cmd *cobra.Command, jsonFields string, names ...string) bool {
+	return !cmd.Flags().Changed("json") || slices.ContainsFunc(splitFields(jsonFields), func(field string) bool { return slices.Contains(names, field) })
 }
 
 // warnAboutScope는 토큰의 범위 때문에 팀의 프로젝트와 그 수에서 빠지는 것이 있을 수 있으면 알린다. 서버는 토큰으로 볼 수
