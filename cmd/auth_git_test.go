@@ -217,22 +217,15 @@ func TestGitSetup_SurvivesOtherChanges(t *testing.T) {
 	assert.Equal(t, config.Host{Token: "new", Git: true}, cfg.Hosts["https://h.example"])
 }
 
-// 옛 줄을 지우지 못해도 그 줄이 맡던 서버의 설정은 새 파일에 있고, 다음에 다시 지운다. 이름의 대소문자는 가리지 않는다.
-func TestGitSetup_MovesOldLinesSafely(t *testing.T) {
+// 전의 도우미를 이름의 대소문자를 가리지 않고 지운다. macOS의 git은 빈 정규식을 거절한다.
+func TestGitSetup_MovesOldLinesOnAnySystem(t *testing.T) {
 	old := "[credential \"https://a.example\"]\n\thelper = \n\thelper = !'/opt/Yona.exe' auth git-credential\n\tuseHttpPath = true\n"
 	w := newGitWorld(t, old, "https://a.example", "https://b.example")
 	bin := t.TempDir()
 	git, err := exec.LookPath("git")
 	require.NoError(t, err)
-	// credential의 줄을 지우는 것만 실패하고, 빈 정규식은 macOS처럼 거절한다
-	require.NoError(t, os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\nfor a; do [ -z \"$a\" ] && exit 6; done\ncase \"$FAIL $*\" in 1*unset*credential.*) exit 4;; esac\nexec "+git+" \"$@\"\n"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\nfor a; do [ -z \"$a\" ] && exit 6; done\nexec "+git+" \"$@\"\n"), 0o700))
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("FAIL", "1")
-	assert.Error(t, w.auth("setup-git", "--server", "https://b.example"))
-	cfg, err := config.Load()
-	require.NoError(t, err)
-	assert.True(t, cfg.Hosts["https://a.example"].Git)
-	t.Setenv("FAIL", "")
 	require.NoError(t, w.auth("setup-git", "--server", "https://b.example"))
 	assert.NotContains(t, w.read(), "credential")
 	assert.True(t, w.helper("https://a.example/x"))

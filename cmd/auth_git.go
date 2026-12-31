@@ -176,8 +176,8 @@ func writeGitFile(cfg *config.Config, file string) (enabled bool, err error) {
 	return false, nil
 }
 
-// syncGit은 gitFile을 다시 만들고 전역 설정의 맨 끝이 그것을 가리키게 한다. 무엇이 바뀌었는지 묻지 않으므로 몇 번을 불러도,
-// 도중에 실패한 뒤에 다시 불러도 결과가 같다.
+// syncGit은 gitFile을 다시 만들고 전역 설정의 맨 끝이 그것을 가리키게 한다. 무엇이 바뀌었는지 묻지 않으므로 몇 번을 불러도
+// 결과가 같다.
 func syncGit(cfg *config.Config) error {
 	file, err := gitFile()
 	if err != nil {
@@ -206,7 +206,6 @@ func syncGit(cfg *config.Config) error {
 	// 우리 줄 뒤에 다른 도우미가 있으면 git이 토큰을 그 도우미에도 저장해 로그아웃해도 남는다. `--add include.path`는 이미 있는
 	// include 구역에 넣으므로, 새 이름으로 맨 끝에 구역을 만든 뒤 이름을 바꾼다
 	const section = "yona-cli-include"
-	_ = runGit("config", "--global", "--remove-section", section) // 지난번에 이름을 바꾸지 못했으면 남아 있다
 	if err := runGit("config", "--global", "--add", section+".path", file); err != nil {
 		return err
 	}
@@ -240,7 +239,7 @@ func oldServer(name string) string {
 	return config.CleanAddress(strings.TrimSuffix(strings.TrimPrefix(name, "credential."), ".helper"))
 }
 
-// removeOldKeys는 전의 판이 넣은 줄을 거둔다. 도우미 줄을 마지막에 지워, 도중에 실패하면 다음에 다시 찾는다.
+// removeOldKeys는 전의 판이 넣은 줄을 거둔다.
 func removeOldKeys(keys map[string][]string) error {
 	for _, name := range slices.Sorted(maps.Keys(keys)) {
 		others := slices.ContainsFunc(keys[name], func(v string) bool { return v != "" && !oldHelper.MatchString(v) })
@@ -249,12 +248,10 @@ func removeOldKeys(keys map[string][]string) error {
 				return err
 			}
 		}
-		for _, mine := range []func(string) bool{func(v string) bool { return v == "" }, oldHelper.MatchString} {
-			for _, value := range keys[name] {
-				if mine(value) {
-					if err := unsetGit(name, value); err != nil {
-						return err
-					}
+		for _, value := range keys[name] {
+			if value == "" || oldHelper.MatchString(value) {
+				if err := unsetGit(name, value); err != nil {
+					return err
 				}
 			}
 		}
@@ -262,8 +259,8 @@ func removeOldKeys(keys map[string][]string) error {
 	return nil
 }
 
-// updateGit은 저장된 설정을 change로 고쳐 저장하고 git에 반영한다. 전의 판의 줄이 맡던 서버는 먼저 켠 것으로 저장하고, 새 설정이
-// 자리를 잡은 뒤에 그 줄을 지운다. 그래야 어디에서 실패해도 잃는 서버가 없다. gitErr는 저장은 되었지만 git에 반영하지 못한
+// updateGit은 저장된 설정을 change로 고쳐 저장하고 git에 반영한다. 전의 판의 줄이 맡던 서버는 켠 것으로 저장하고 그 줄을
+// 지운다. gitErr는 저장은 되었지만 git에 반영하지 못한
 // 까닭이다.
 func updateGit(change func(cfg *config.Config) error) (gitErr, err error) {
 	cfg, err := config.Load()
