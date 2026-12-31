@@ -50,7 +50,7 @@ func teamsPath(org string) string { return apiPrefix + "/orgs/" + url.PathEscape
 
 func teamPath(org, team string) string { return teamsPath(org) + "/" + url.PathEscape(team) }
 
-// ListTeams는 `GET /orgs/{org}/teams`를 호출한다. 조직에 속한 사람만 볼 수 있다(아니면 403).
+// ListTeams는 `GET /orgs/{org}/teams`를 호출한다. 조직에 속한 사람과 사이트 관리자만 볼 수 있다(아니면 403).
 func (c *Client) ListTeams(ctx context.Context, org string) ([]Team, error) {
 	var out struct {
 		Result []Team `json:"result"`

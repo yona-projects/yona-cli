@@ -26,6 +26,7 @@ func isolateConfigDir(t *testing.T) {
 	// 로그인이 Git 전역 설정에 자격 증명 도우미를 쓰므로 실제 ~/.gitconfig를 건드리지 않게 한다.
 	t.Setenv("GIT_CONFIG_GLOBAL", t.TempDir()+"/gitconfig")
 	t.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")
+	t.Setenv("BROWSER", "true") // 시험이 진짜 브라우저를 열지 않게 한다
 	// 기기 인증의 대기는 시험에서 건너뛰고 브라우저는 열지 않는다.
 	pollSleep = func(time.Duration) {}
 	openBrowser = func(string) error { return nil }

@@ -46,7 +46,7 @@ func newTeamListCmd(ctx *cmdContext) *cobra.Command {
 	var jsonFields string
 	cmd := &cobra.Command{
 		Use:   "list <조직>",
-		Short: "조직의 팀 목록을 조회한다 (조직에 속한 사람만)",
+		Short: "조직의 팀 목록을 조회한다 (조직에 속한 사람과 사이트 관리자만)",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := checkOrganization(args[0]); err != nil {

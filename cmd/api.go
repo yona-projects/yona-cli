@@ -180,7 +180,11 @@ func pathOnServer(full *url.URL, server string) (string, error) {
 	}
 	base, err := url.Parse(server)
 	if err == nil && config.CleanAddress(full.Scheme+"://"+full.Host) == base.Scheme+"://"+base.Host {
-		if rest, inside := strings.CutPrefix(path, strings.TrimSuffix(base.EscapedPath(), "/")+"/"); inside {
+		root := strings.TrimSuffix(base.EscapedPath(), "/")
+		if full.EscapedPath() == root {
+			return "/" + strings.TrimPrefix(path, root), nil
+		}
+		if rest, inside := strings.CutPrefix(path, root+"/"); inside {
 			return "/" + rest, nil
 		}
 	}

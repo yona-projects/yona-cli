@@ -253,8 +253,9 @@ func misreadJSON(cmd *cobra.Command) error {
 		return noJSONNames(names.Annotations[jsonNamesAnnotation])
 	} else if strings.HasSuffix(value, ",") {
 		return fmt.Errorf("--json의 이름은 콤마 뒤를 띄지 말고 붙여 적으세요 (예: --json number,title)")
+	} else {
+		return checkJSONNames(splitFields(value), names.Annotations[jsonNamesAnnotation]) // 인자를 이름으로 읽었으면 모르는 이름이다
 	}
-	return nil
 }
 
 // spacedSwitch는 켜고 끄는 옵션의 값을 띄어 써서 인자가 되었으면(그런 옵션을 준 때만) 붙여 적으라고 알린다.

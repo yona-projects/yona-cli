@@ -90,6 +90,9 @@ func Execute() error {
 // leadingOption은 명령 앞에 적힌 옵션을 어느 명령이든 받는 것에서 찾는다. `gh`처럼 `-R owner/project issue list`로 적을 수 있다. joined는
 // 값이 옵션에 붙어 있는지(`--repo=a/b`, `-Ra/b`)이다. 어느 명령에도 없으면 nil이다.
 func leadingOption(root *cobra.Command, arg string) (found *pflag.Flag, joined bool) {
+	if len(arg) < 2 { // `-`는 표준입력을 뜻하는 값이다
+		return nil, false
+	}
 	name, _, equals := strings.Cut(strings.TrimPrefix(arg, "--"), "=")
 	var walk func(*cobra.Command)
 	walk = func(cmd *cobra.Command) {
