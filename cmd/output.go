@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,7 +29,7 @@ func parseNumberArg(arg string) (int64, error) {
 func parseRepo(repo string) (owner string, project string, err error) {
 	i := strings.LastIndex(repo, "/") // 서브 조직의 프로젝트는 `조직/서브조직/프로젝트`이다
 	if i < 0 || hasBlankPart(repo) {
-		return "", "", fmt.Errorf(`--repo 값은 "owner/project" 형식이어야 합니다 (입력값: %q)`, repo)
+		return "", "", fmt.Errorf(`프로젝트는 "owner/project" 형식으로 적어야 합니다 (입력값: %q)`, repo)
 	}
 	return repo[:i], repo[i+1:], nil
 }
@@ -52,11 +53,12 @@ func resolveRepo(cmd *cobra.Command, repo string) (owner string, project string,
 		option = flag.Value.String()
 	}
 	server, _ := config.ResolveServer(option)
+	explicit := option != "" || os.Getenv(config.ServerEnvVar) != "" // 어느 서버인지 직접 정했다
 	var loggedIn []string
 	if cfg, err := config.Load(); err == nil {
 		loggedIn = slices.Sorted(maps.Keys(cfg.Hosts))
 	}
-	owner, project, err = gitutil.DetectRepo(cmd.Context(), server, loggedIn)
+	owner, project, err = gitutil.DetectRepo(cmd.Context(), server, loggedIn, explicit)
 	if err != nil {
 		return "", "", fmt.Errorf("--repo(-R) 값이 필요합니다 — 현재 디렉터리에서 대상 프로젝트를 자동감지할 수 없습니다"+
 			": %w", err)

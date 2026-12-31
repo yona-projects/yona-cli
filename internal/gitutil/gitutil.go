@@ -89,6 +89,11 @@ func ParseOwnerProject(remoteURL, server string) (owner string, project string, 
 	if err != nil {
 		return "", "", err
 	}
+	return r.split(server)
+}
+
+// split은 경로를 소유자와 프로젝트로 나눈다.
+func (r remote) split(server string) (owner string, project string, err error) {
 	path, known := r.under(server)
 	if !known {
 		path = r.path
@@ -110,13 +115,32 @@ func samePort(a, b *url.URL) bool {
 	return api.Port(a) == api.Port(b) || standard(api.Port(a)) && standard(api.Port(b))
 }
 
+// sshHost는 SSH 별칭(~/.ssh/config의 Host)이 가리키는 실제 호스트다. ssh가 없거나 별칭이 아니면 빈 문자열이다. 시험에서
+// 바꿔 끼운다.
+var sshHost = func(ctx context.Context, alias string) string {
+	if alias == "" || strings.HasPrefix(alias, "-") {
+		return ""
+	}
+	out, err := exec.CommandContext(ctx, "ssh", "-G", alias).Output()
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		if name, ok := strings.CutPrefix(line, "hostname "); ok {
+			return strings.TrimSpace(name)
+		}
+	}
+	return ""
+}
+
 // DetectRepo는 현재 디렉터리의 git origin remote로부터 owner/project를 자동감지한다. server는 요청을 보낼 서버의
-// 주소이고 비워도 된다([ParseOwnerProject]). --repo/-R이 없을 때 이 함수를 호출하고, 실패하면 호출자가 "--repo 필수"
-// 오류로 폴백해야 한다.
+// 주소이고 비워도 된다([ParseOwnerProject]). others는 로그인한 서버들이고, explicit은 사용자가 server를 직접 정했으면
+// 참이다. --repo/-R이 없을 때 이 함수를 호출하고, 실패하면 호출자가 "--repo 필수" 오류로 폴백해야 한다.
 //
-// 저장소가 다른 서버의 것이면 오류다. 그대로 두면 server에 있는 이름이 같은 다른 프로젝트를 다룬다. SSH 주소는 별칭이나
-// 다른 이름으로 접속하기도 하므로 others(로그인한 서버들) 가운데 다른 서버의 것이 분명할 때만 멈춘다.
-func DetectRepo(ctx context.Context, server string, others []string) (owner string, project string, err error) {
+// 저장소가 server의 것이 아니면 오류다. 그대로 두면 server에 있는 이름이 같은 다른 프로젝트를 다룬다. 한 호스트에 서버가
+// 여럿이면 웹 주소는 하위 경로가 가장 길게 맞는 서버의 것이다. SSH 주소에는 하위 경로가 없어 구분할 수 없으므로
+// 직접 정하지 않았으면 멈춘다.
+func DetectRepo(ctx context.Context, server string, others []string, explicit bool) (owner string, project string, err error) {
 	address, err := RemoteOriginURL(ctx)
 	if err != nil {
 		return "", "", err
@@ -125,17 +149,38 @@ func DetectRepo(ctx context.Context, server string, others []string) (owner stri
 	if err != nil {
 		return "", "", err
 	}
-	if _, known := r.under(server); server != "" && !known {
-		for _, other := range others {
-			if _, belongs := r.under(other); belongs {
-				return "", "", fmt.Errorf("이 저장소는 %s의 것인데 지금 서버는 %s입니다. --server %s를 주거나 yona server use로 바꾸세요", other, server, other)
-			}
-		}
-		if r.web {
-			return "", "", fmt.Errorf("이 저장소(%s)는 지금 서버(%s)의 것이 아닙니다", r.at.Host, server)
+	if server == "" {
+		return r.split("")
+	}
+	shown := r.at.Host
+	if _, known := r.under(server); !known && !r.web {
+		if host := sshHost(ctx, r.at.Hostname()); host != "" {
+			r.at = &url.URL{Scheme: r.at.Scheme, Host: host}
 		}
 	}
-	return ParseOwnerProject(address, server)
+
+	var matched []string
+	for _, candidate := range append([]string{server}, others...) {
+		if _, ok := r.under(candidate); ok && !slices.Contains(matched, candidate) {
+			matched = append(matched, candidate)
+		}
+	}
+	if len(matched) == 0 {
+		return "", "", fmt.Errorf("이 저장소(%s)는 지금 서버(%s)의 것이 아닙니다", shown, server)
+	}
+	best := matched[0]
+	for _, candidate := range matched[1:] {
+		if r.web && len(candidate) > len(best) {
+			best = candidate
+		}
+	}
+	if best != server {
+		return "", "", fmt.Errorf("이 저장소는 %s의 것인데 지금 서버는 %s입니다. --server %s를 주거나 yona server use로 바꾸세요", best, server, best)
+	}
+	if !r.web && len(matched) > 1 && !explicit {
+		return "", "", fmt.Errorf("SSH 주소로는 이 저장소가 %s 가운데 어느 서버의 것인지 알 수 없습니다. --server로 정하세요", strings.Join(matched, ", "))
+	}
+	return r.split(server)
 }
 
 // FetchBranch는 "git fetch <remoteURL> <branch>"를 현재 디렉터리에서 실행한다("yona pr checkout"의

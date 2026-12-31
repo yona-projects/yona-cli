@@ -77,8 +77,11 @@ func hidden(runes []rune, i int) bool {
 	}
 }
 
-// pictured는 그림으로 보일 수 있는 기호다. 화살표(↔)는 수학 기호(Sm)로 분류되어 있다.
-func pictured(r rune) bool { return unicode.In(r, unicode.So, unicode.Sm) }
+// pictured는 그림으로 보일 수 있는 기호다. 화살표(↔)는 수학 기호(Sm)로 분류되어 있다. 같은
+// 분류의 `|`, `=`, `×` 같은 연산자는 그림으로 보이지 않으므로 뺀다.
+func pictured(r rune) bool {
+	return unicode.Is(unicode.So, r) || r >= 0x2190 && unicode.Is(unicode.Sm, r)
+}
 
 func skinTone(r rune) bool { return r >= 0x1F3FB && r <= 0x1F3FF }
 

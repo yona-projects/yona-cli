@@ -69,7 +69,7 @@ func TestDetectRepo_ReadsOriginRemoteOfCurrentDirectory(t *testing.T) {
 	run("init", "-q")
 	run("remote", "add", "origin", "http://yona.example.com/acme/widgets.git")
 
-	owner, project, err := DetectRepo(context.Background(), "", nil)
+	owner, project, err := DetectRepo(context.Background(), "", nil, false)
 
 	require.NoError(t, err)
 	assert.Equal(t, "acme", owner)
@@ -82,7 +82,7 @@ func TestDetectRepo_ErrorsOutsideGitRepository(t *testing.T) {
 	}
 	t.Chdir(t.TempDir())
 
-	_, _, err := DetectRepo(context.Background(), "", nil)
+	_, _, err := DetectRepo(context.Background(), "", nil, false)
 
 	assert.Error(t, err)
 }
@@ -173,23 +173,36 @@ func TestFetchBranch_DoesNotReadBranchAsOption(t *testing.T) {
 	assert.Equal(t, want, git(work, "rev-parse", "FETCH_HEAD"))
 }
 
-// 다른 서버의 저장소에서 부른 명령이 지금 서버의 이름이 같은 프로젝트를 다루지 않는다. SSH는 별칭이나 다른 이름으로
-// 접속하기도 하므로, 로그인한 다른 서버의 것이 분명할 때만 멈춘다.
+// 다른 서버의 저장소에서 부른 명령이 지금 서버의 이름이 같은 프로젝트를 다루지 않는다. SSH 별칭은 실제 호스트로 풀어 본다.
+// 한 호스트에 서버가 여럿이면 웹 주소는 가장 길게 맞는 하위 경로로 고르고, 하위 경로가 없는 SSH 주소는 서버를 직접
+// 정하지 않았으면 멈춘다.
 func TestDetectRepo_StopsForOtherServer(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 	require.NoError(t, exec.Command("git", "init", "-q").Run())
 	require.NoError(t, exec.Command("git", "remote", "add", "origin", "x").Run())
-	current, other := "https://x.example.com", "https://y.example.com/yona"
-	for _, c := range []struct{ origin, want string }{
-		{"https://x.example.com/acme/backend/web", "acme/backend/web"}, {"git@x.example.com:acme/web.git", "acme/web"}, {"git@alias:acme/web.git", "acme/web"},
-		{"https://y.example.com/yona/acme/web", "!https://y.example.com/yona"}, {"git@y.example.com:acme/web.git", "!https://y.example.com/yona"}, {"https://bot:SECRET@github.com/acme/web", "!github.com"},
+	original := sshHost
+	t.Cleanup(func() { sshHost = original })
+	sshHost = func(_ context.Context, alias string) string {
+		return map[string]string{"work": "x.example.com", "home": "z.example.com"}[alias]
+	}
+	x, y, y2, root := "https://x.example.com", "https://y.example.com/yona", "https://y.example.com/yona2", "https://y.example.com"
+	for _, c := range []struct {
+		origin, server string
+		explicit       bool
+		want           string
+	}{
+		{"https://x.example.com/acme/backend/web", x, false, "acme/backend/web"}, {"git@x.example.com:acme/web.git", x, false, "acme/web"}, {"git@work:acme/web.git", x, false, "acme/web"},
+		{"https://y.example.com/yona/acme/web", x, false, "!" + y}, {"git@github.com:acme/web.git", x, false, "!github.com"}, {"git@home:acme/web.git", x, false, "!home"}, {"https://bot:SECRET@github.com/acme/web", x, true, "!github.com"},
+		{"https://y.example.com/yona/acme/web", root, false, "!" + y}, {"https://y.example.com/yona2/acme/web", y2, false, "acme/web"}, {"https://y.example.com/acme/web", root, false, "acme/web"},
+		{"git@y.example.com:acme/web.git", y, false, "!--server"}, {"git@y.example.com:acme/web.git", y, true, "acme/web"}, {"git@github.com:acme/web.git", "", false, "acme/web"},
 	} {
 		require.NoError(t, exec.Command("git", "remote", "set-url", "origin", c.origin).Run())
-		owner, project, err := DetectRepo(context.Background(), current, []string{current, other})
+		owner, project, err := DetectRepo(context.Background(), c.server, []string{x, y, y2, root}, c.explicit)
 		if want, stop := strings.CutPrefix(c.want, "!"); stop {
-			assert.ErrorContains(t, err, want, c.origin)
-			assert.NotContains(t, err.Error(), "SECRET")
+			if assert.ErrorContains(t, err, want, c.origin+" "+c.server) {
+				assert.NotContains(t, err.Error(), "SECRET")
+			}
 			continue
 		}
 		require.NoError(t, err, c.origin)

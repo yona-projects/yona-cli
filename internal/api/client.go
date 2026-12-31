@@ -51,38 +51,28 @@ func NewClient(baseURL, token string) *Client {
 	}
 }
 
-// checkRedirect는 뜻을 잃거나 토큰이 새는 넘김을 막는다.
+// checkRedirect는 같은 서버 안의 넘김만 따라간다.
 //
+//   - http.Client는 호스트 이름이 같으면 포트나 방식이 달라도 토큰을 보내고, 하위 도메인에도 보내며, 다른 헤더(`Yona-Token`
+//     등)는 모든 호스트에 보낸다. 토큰을 빼고 따라가도 쓸모가 없고, 통합 로그인 화면이 200으로 답하면 그것을 백업 파일로
+//     저장하게 된다. 그래서 읽는 요청도 다른 호스트나 포트, https에서 http로는 따라가지 않는다.
 //   - http.Client는 301, 302, 303을 만나면 DELETE나 PATCH를 GET으로 바꿔 보낸다. 따라가면 아무것도 바뀌지 않았는데
-//     성공으로 보이므로, 바꾸는 요청은 메서드를 그대로 두는 307과 308만 같은 서버 안에서 따라간다.
-//   - http.Client는 호스트 이름이 같으면 포트나 방식이 달라도 토큰을 보낸다. https에서 http로 내려가거나 다른 포트의
-//     서비스로 가는 것은 읽는 요청도 따라가지 않는다. 다른 호스트로 가는 읽는 요청에서는
-//     토큰을 뺀다.
+//     성공으로 보이므로, 바꾸는 요청은 메서드를 그대로 두는 307과 308만 따라간다.
 func checkRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= 10 {
 		return fmt.Errorf("서버가 주소를 열 번 넘게 넘겼습니다")
 	}
 	first := via[0]
-	sameHost := SameHost(req.URL, first.URL)
-	if first.URL.Scheme == "https" && req.URL.Scheme != "https" || sameHost && !sameService(first.URL, req.URL) {
+	reading := first.Method == http.MethodGet || first.Method == http.MethodHead
+	downgraded := first.URL.Scheme == "https" && req.URL.Scheme != "https"
+	if downgraded || !SameHost(req.URL, first.URL) || !sameService(first.URL, req.URL) || !reading && req.Method != first.Method {
 		return redirected(req)
 	}
-	reading := first.Method == http.MethodGet || first.Method == http.MethodHead
-	if reading && !sameHost {
-		// http.Client는 하위 도메인에는 토큰을, 모든 호스트에 다른 헤더(`Yona-Token` 등)를 보낸다. 다른 서버이므로 뺀다.
-		for name := range req.Header {
-			if name != "Accept" && name != "User-Agent" {
-				req.Header.Del(name)
-			}
-		}
-	} else if first.Header.Get("Authorization") != "" {
-		// 표기만 다른 같은 호스트에는 http.Client가 토큰을 빼므로 되돌린다.
-		req.Header.Set("Authorization", first.Header.Get("Authorization"))
+	// 표기만 다른 같은 호스트에는 http.Client가 토큰을 빼므로 되돌린다.
+	if token := first.Header.Get("Authorization"); token != "" {
+		req.Header.Set("Authorization", token)
 	}
-	if reading || sameHost && req.Method == first.Method {
-		return nil
-	}
-	return redirected(req)
+	return nil
 }
 
 // SameHost는 두 주소의 호스트가 같으면 참이다. 대소문자, 끝의 점, 국제화 이름의 표기(`한글.example`과

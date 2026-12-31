@@ -130,3 +130,16 @@ func TestGetCurrentUser_CallsUserEndpointWithToken(t *testing.T) {
 	assert.True(t, user.SiteAdmin)
 	assert.Equal(t, []string{"repo"}, user.Scopes)
 }
+
+// 응답이 오래 걸려도 코드가 만료된 뒤까지 기다리지 않는다.
+func TestPollDeviceToken_CountsRequestTimeTowardExpiry(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(300 * time.Millisecond)
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer server.Close()
+	start := time.Now()
+	_, err := PollDeviceToken(context.Background(), server.URL, &DeviceCode{DeviceCode: "d", Interval: 1, ExpiresIn: 2}, nil)
+	assert.ErrorIs(t, err, ErrDeviceExpired)
+	assert.Less(t, time.Since(start), 3*time.Second)
+}

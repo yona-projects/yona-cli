@@ -117,23 +117,41 @@ func PollDeviceToken(ctx context.Context, baseURL string, code *DeviceCode, slee
 		interval = 5 * time.Second
 	}
 	limit := time.Duration(code.ExpiresIn) * time.Second
+	start := time.Now()
 	var waited time.Duration
+	lost := false // 앞의 요청이 답을 받지 못했다. 서버는 토큰을 만들었을 수 있다.
 	for {
+		if limit > 0 {
+			// 기다린 시간뿐 아니라 요청에 걸린 시간도 센다.
+			remaining := limit - max(waited, time.Since(start))
+			if remaining <= 0 {
+				return nil, ErrDeviceExpired
+			}
+			interval = min(interval, remaining)
+		}
 		sleep(interval)
 		waited += interval
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if limit > 0 && waited > limit {
-			return nil, ErrDeviceExpired
-		}
 		status, data, err := postDeviceForm(ctx, baseURL, deviceTokenPath, url.Values{"grant_type": {deviceGrantType}, "device_code": {code.DeviceCode}})
-		if err != nil {
-			// 승인을 기다리는 동안 연결이 잠깐 끊겨도 코드는 그대로 쓸 수 있다. 만료될 때까지 간격을 늘려 다시 묻는다.
+		var e deviceError
+		if err == nil {
+			_ = json.Unmarshal(data, &e)
+		}
+		if err != nil || status >= 500 && e.Code == "" {
+			// 연결이 잠깐 끊기거나 앞단의 서버가 502로 답해도 코드는 그대로 쓸 수 있다. 만료될 때까지 간격을 늘려 다시 묻는다.
 			var refused *RedirectError
-			if ctx.Err() != nil || limit <= 0 || errors.As(err, &refused) {
+			if err != nil && (ctx.Err() != nil || errors.As(err, &refused)) {
 				return nil, err
 			}
+			if limit <= 0 {
+				if err == nil {
+					err = describeDeviceError(deviceTokenPath, status, data)
+				}
+				return nil, err
+			}
+			lost = true
 			interval += 5 * time.Second
 			continue
 		}
@@ -144,18 +162,24 @@ func PollDeviceToken(ctx context.Context, baseURL string, code *DeviceCode, slee
 			}
 			return &out, nil
 		}
-		var e deviceError
-		_ = json.Unmarshal(data, &e)
 		switch e.Code {
 		case "authorization_pending":
 		case "slow_down":
 			interval += 5 * time.Second
 		case "access_denied":
+			// 사용자가 거절했을 때와 서버가 토큰을 만들 수 없을 때(개수 한도 등)가 같은 오류이므로 이유를 함께 보인다.
+			if e.Description != "" {
+				return nil, fmt.Errorf("%w (%s)", ErrDeviceAccessDenied, textsafe.OneLine(e.Description))
+			}
 			return nil, ErrDeviceAccessDenied
 		case "expired_token":
 			return nil, ErrDeviceExpired
 		default:
-			return nil, describeDeviceError(deviceTokenPath, status, data)
+			err := describeDeviceError(deviceTokenPath, status, data)
+			if lost && e.Code == "invalid_grant" {
+				return nil, fmt.Errorf("토큰을 받는 동안 연결이 끊겼습니다. 토큰은 이미 발급되었을 수 있습니다. 'yona auth login'을 다시 실행하고, 쓰지 않는 토큰은 사용자 설정에서 지우세요: %w", err)
+			}
+			return nil, err
 		}
 	}
 }

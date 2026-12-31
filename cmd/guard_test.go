@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"context"
-	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -236,11 +235,16 @@ func TestConfigSet_EmptyValueRestoresDefault(t *testing.T) {
 func TestRedirects_AreFollowedOnlyForReads(t *testing.T) {
 	isolateConfigDir(t)
 	target, calls := newTeamServer(t, map[string]string{"GET " + designPath: `{"result":` + designJSON + `}`, "GET /orgs/acme/teams": `{"result":[]}`})
-	front := redirectTo(t, strings.Replace(target.URL, "127.0.0.1", "localhost", 1), http.StatusMovedPermanently)
+	mux := http.NewServeMux()
+	mux.Handle("/new/", http.StripPrefix("/new", target.Config.Handler))
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/new"+r.URL.EscapedPath(), http.StatusMovedPermanently)
+	})
+	front := httptest.NewServer(mux)
+	t.Cleanup(front.Close)
 	for _, args := range [][]string{{"team", "delete", "acme/디자인", "--yes"}, {"team", "edit", "acme/디자인", "--name", "ux"}, {"team", "member", "remove", "acme/디자인", "crew"}, {"team", "create", "acme/ux"}} {
 		_, err := runCLI(t, "", append(args, "--server", front.URL, "--token", "t")...)
 		assert.ErrorContains(t, err, "따라가지 않았습니다", args)
-		assert.ErrorContains(t, err, "localhost", args)
 	}
 	assert.Empty(t, *calls)
 	_, err := runCLI(t, "", "team", "list", "acme", "--server", front.URL, "--token", "t")
@@ -610,9 +614,9 @@ func onLoopback(t *testing.T) {
 	}}
 }
 
-// 다른 호스트로 가는 읽는 요청에는 토큰도, 사용자가 준 헤더도 보내지 않는다. http.Client는 하위 도메인에는 토큰을, 모든
-// 호스트에 다른 헤더를 보낸다. 같은 호스트인지는 대소문자, 끝의 점, 국제화 이름의 표기를 가리지 않고 본다.
-func TestRedirects_DropCredentialsForOtherHosts(t *testing.T) {
+// 읽는 요청도 다른 호스트로는 따라가지 않는다. http.Client는 하위 도메인에는 토큰을, 모든 호스트에 다른 헤더를 보내고,
+// 통합 로그인 화면이 200으로 답하면 그것을 백업 파일로 저장한다. 같은 호스트인지는 대소문자, 끝의 점, 국제화 이름의 표기를 가리지 않고 본다.
+func TestRedirects_StopAtOtherHosts(t *testing.T) {
 	isolateConfigDir(t)
 	onLoopback(t)
 	var got http.Header
@@ -630,9 +634,14 @@ func TestRedirects_DropCredentialsForOtherHosts(t *testing.T) {
 	secret := []string{"--token", "SECRET", "-H", "Yona-Token: SECRET", "-H", "Cookie: a=SECRET"}
 	for _, host := range []string{"files.y.example", "other.example"} {
 		target = "http://" + host + port
-		_, err := runCLI(t, "", append([]string{"api", "/x", "--server", "http://y.example" + port}, secret...)...)
-		require.NoError(t, err)
-		assert.NotContains(t, fmt.Sprint(got), "SECRET", host)
+		for _, args := range [][]string{{"api", "/x"}, {"admin", "backup", "export", "-o", filepath.Join(t.TempDir(), "b.json")}} {
+			if args[0] == "api" {
+				args = append(args, secret[2:]...)
+			}
+			_, err := runCLI(t, "", append(args, "--server", "http://y.example"+port, "--token", "SECRET")...)
+			assert.ErrorContains(t, err, host, args)
+			assert.Nil(t, got, args)
+		}
 	}
 	for from, to := range map[string]string{"Y.example": "y.example", "y.example.": "y.example", "한글.example": "xn--bj0bj06e.example"} {
 		target = "http://" + to + port
@@ -670,22 +679,103 @@ func TestLogin_ChecksConfigFirstAndSurvivesNetworkError(t *testing.T) {
 	assert.Empty(t, server.DeviceForms)
 
 	isolateConfigDir(t)
-	failures := 2
+	// 토큰을 묻는 동안 연결이 끊기거나 앞단이 502로 답하고, 토큰 주인을 묻는 첫 요청도 실패한다
+	polls, users := 0, 0
 	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/oauth/token") && failures > 0 {
-			failures--
-			connection, _, err := w.(http.Hijacker).Hijack()
-			if err == nil {
-				_ = connection.Close()
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/oauth/token"):
+			if polls++; polls == 1 {
+				drop(w)
+				return
+			} else if polls == 2 {
+				w.WriteHeader(http.StatusBadGateway)
+				return
 			}
-			return
+			// 승인을 기다리는 동안 다른 창에서 설정을 바꾼다
+			cfg, err := config.Load()
+			if assert.NoError(t, err) {
+				cfg.SetSetting("browser", "firefox")
+				assert.NoError(t, config.Save(cfg))
+			}
+		case strings.HasSuffix(r.URL.Path, "/user"):
+			if users++; users == 1 {
+				w.WriteHeader(http.StatusBadGateway)
+				return
+			}
 		}
 		server.Config.Handler.ServeHTTP(w, r)
 	}))
 	t.Cleanup(front.Close)
 	_, err = runCLI(t, "", "auth", "login", "--server", front.URL)
-	assert.NoError(t, err)
-	assert.Zero(t, failures)
+	require.NoError(t, err)
+	cfg, err := config.Load()
+	require.NoError(t, err)
+	assert.Equal(t, "firefox", cfg.Settings["browser"], "기다리는 동안 바꾼 설정이 남는다")
+	assert.Equal(t, server.User, cfg.Hosts[front.URL].User)
+}
+
+func drop(w http.ResponseWriter) {
+	if connection, _, err := w.(http.Hijacker).Hijack(); err == nil {
+		_ = connection.Close()
+	}
+}
+
+// 발급된 토큰은 주인을 확인하지 못해도 저장한다. 서버가 같은 이름의 옛 토큰을 이미 지웠으므로 버리면 로그인이 풀린다.
+func TestLogin_KeepsIssuedTokenWhenOwnerIsUnknown(t *testing.T) {
+	isolateConfigDir(t)
+	server := newFakeYona(t)
+	defer server.Close()
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/user") {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		server.Config.Handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(front.Close)
+	out, err := runCLI(t, "", "auth", "login", "--server", front.URL)
+	require.NoError(t, err)
+	assert.Contains(t, out, "확인하지 못했습니다")
+	cfg, err := config.Load()
+	require.NoError(t, err)
+	assert.Equal(t, server.ValidToken, cfg.Hosts[front.URL].Token)
+	_, err = runCLI(t, "", "auth", "login", "--server", front.URL, "--token", "typed")
+	assert.Error(t, err, "직접 준 토큰은 확인하지 못하면 저장하지 않는다")
+}
+
+// 토큰을 만들지 못한 이유와, 토큰을 받다가 연결이 끊긴 것을 알린다.
+func TestLogin_ExplainsWhyTokenWasNotIssued(t *testing.T) {
+	isolateConfigDir(t)
+	for _, c := range []struct {
+		first bool
+		body  string
+		want  string
+	}{{false, `{"error":"access_denied","error_description":"could not issue a token: apiToken.error.limit"}`, "apiToken.error.limit"}, {true, `{"error":"invalid_grant","error_description":"unknown or already used device code"}`, "이미 발급되었을 수"}} {
+		dropNext := c.first
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/device/code") {
+				_, _ = w.Write([]byte(`{"device_code":"d","user_code":"AB","verification_uri_complete":"http://x/","expires_in":100,"interval":1}`))
+				return
+			}
+			if dropNext {
+				dropNext = false
+				drop(w)
+				return
+			}
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(c.body))
+		}))
+		_, err := runCLI(t, "", "auth", "login", "--server", server.URL)
+		assert.ErrorContains(t, err, c.want)
+		server.Close()
+	}
+}
+
+func TestProjectFormatError_DoesNotBlameRepoOption(t *testing.T) {
+	isolateConfigDir(t)
+	_, err := runCLI(t, "", "issue", "transfer", "5", "-R", "acme/web", "--to", "backend", "--server", "http://x", "--token", "t")
+	assert.ErrorContains(t, err, "owner/project")
+	assert.NotContains(t, err.Error(), "--repo")
 }
 
 func TestCreatedNames_AreCleaned(t *testing.T) {
