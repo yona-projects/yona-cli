@@ -44,6 +44,7 @@ var userInfo = regexp.MustCompile(`^([a-zA-Z][a-zA-Z0-9+.-]*://)[^/]*@`)
 // bracketed는 대괄호를 쓴 scp 형식이다: `git@[::1]:경로`, `[git@host:2222]:경로`.
 var bracketed = regexp.MustCompile(`^(?:[^@/\[]*@)?\[([^/\]]+)\]:(.*)$`)
 
+// parseRemote는 HTTP 주소와 `ssh://` 주소, `git@host:owner/project.git` 같은 scp 형식의 주소를 읽는다.
 func parseRemote(address string) (remote, error) {
 	address = userInfo.ReplaceAllString(strings.TrimSpace(address), "$1")
 	clean := func(path string) string { return strings.TrimSuffix(strings.Trim(path, "/"), ".git") }
@@ -88,23 +89,9 @@ func (r remote) under(server string) (path string, ok bool) {
 	return strings.TrimPrefix(strings.TrimPrefix(r.path, prefix), "/"), true
 }
 
-// ParseOwnerProject는 yona clone URL(TemplateHelper.getCloneUrl() 참고, 형식
-// "scheme://[user@]host[:port]/{owner}/{project}[.git]")과, git@host:owner/project.git 같은
-// scp 스타일 SSH URL을 모두 지원해 owner/project를 뽑아낸다. server(로그인한 서버의 주소)의 저장소이면 마지막
-// 조각을 프로젝트, 앞의 모두를 소유자로 본다. 서브 조직의 저장소는 `조직/서브조직/프로젝트`이기 때문이다. 다른 서버의
-// 저장소이거나 server가 비어 있으면 마지막 두 조각만 본다. 오류에는 주소에 든 토큰을 적지 않는다.
-func ParseOwnerProject(remoteURL, server string) (owner string, project string, err error) {
-	if strings.TrimSpace(remoteURL) == "" {
-		return "", "", fmt.Errorf("빈 remote URL입니다")
-	}
-	r, err := parseRemote(remoteURL)
-	if err != nil {
-		return "", "", err
-	}
-	return r.split(server)
-}
-
-// split은 경로를 소유자와 프로젝트로 나눈다.
+// split은 경로를 소유자와 프로젝트로 나눈다. server의 저장소이면 마지막 조각이 프로젝트이고 앞의 모두가 소유자이다. 서브
+// 조직의 저장소는 `조직/서브조직/프로젝트`이기 때문이다. 다른 서버의 저장소이거나 server가 비어 있으면 마지막 두 조각만
+// 본다. 오류에는 주소에 든 토큰을 적지 않는다.
 func (r remote) split(server string) (owner string, project string, err error) {
 	path, known := r.under(server)
 	if !known {
@@ -161,7 +148,7 @@ var sshHost = func(ctx context.Context, alias string) string {
 }
 
 // DetectRepo는 현재 디렉터리의 git origin remote로부터 owner/project를 자동감지한다. server는 요청을 보낼 서버의
-// 주소이고 비워도 된다([ParseOwnerProject]). others는 로그인한 서버들이고, explicit은 사용자가 server를 직접 정했으면
+// 주소이고 비워도 된다([remote.split]). others는 로그인한 서버들이고, explicit은 사용자가 server를 직접 정했으면
 // 참이다. --repo/-R이 없을 때 이 함수를 호출하고, 실패하면 호출자가 "--repo 필수" 오류로 폴백해야 한다.
 //
 // 저장소가 server의 것이 아니면 오류다. 그대로 두면 server에 있는 이름이 같은 다른 프로젝트를 다룬다. 한 호스트에 서버가

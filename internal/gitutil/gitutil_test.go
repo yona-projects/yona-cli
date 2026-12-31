@@ -23,38 +23,38 @@ func isolateConfigDir(t *testing.T) {
 	t.Setenv(config.TokenEnvVar, "")
 }
 
-func TestParseOwnerProject_HTTPCloneURL(t *testing.T) {
-	owner, project, err := ParseOwnerProject("http://alice@yona.example.com:8080/acme/widgets.git", "")
+func TestRemote_HTTPCloneURL(t *testing.T) {
+	owner, project, err := ownerAndProject("http://alice@yona.example.com:8080/acme/widgets.git", "")
 
 	require.NoError(t, err)
 	assert.Equal(t, "acme", owner)
 	assert.Equal(t, "widgets", project)
 }
 
-func TestParseOwnerProject_HTTPCloneURLWithoutUserOrGitSuffix(t *testing.T) {
-	owner, project, err := ParseOwnerProject("https://yona.example.com/acme/widgets", "")
+func TestRemote_HTTPCloneURLWithoutUserOrGitSuffix(t *testing.T) {
+	owner, project, err := ownerAndProject("https://yona.example.com/acme/widgets", "")
 
 	require.NoError(t, err)
 	assert.Equal(t, "acme", owner)
 	assert.Equal(t, "widgets", project)
 }
 
-func TestParseOwnerProject_ScpStyleSSHURL(t *testing.T) {
-	owner, project, err := ParseOwnerProject("git@github.com:yona-projects/yona-cli.git", "")
+func TestRemote_ScpStyleSSHURL(t *testing.T) {
+	owner, project, err := ownerAndProject("git@github.com:yona-projects/yona-cli.git", "")
 
 	require.NoError(t, err)
 	assert.Equal(t, "yona-projects", owner)
 	assert.Equal(t, "yona-cli", project)
 }
 
-func TestParseOwnerProject_ErrorsOnUnparseableURL(t *testing.T) {
-	_, _, err := ParseOwnerProject("not-a-url", "")
+func TestRemote_ErrorsOnUnparseableURL(t *testing.T) {
+	_, _, err := ownerAndProject("not-a-url", "")
 
 	assert.Error(t, err)
 }
 
-func TestParseOwnerProject_ErrorsOnEmptyURL(t *testing.T) {
-	_, _, err := ParseOwnerProject("", "")
+func TestRemote_ErrorsOnEmptyURL(t *testing.T) {
+	_, _, err := ownerAndProject("", "")
 
 	assert.Error(t, err)
 }
@@ -122,7 +122,7 @@ func TestBrowserOverride_EmptyWhenNothingConfigured(t *testing.T) {
 
 // 로그인한 서버의 하위 경로를 떼고 남은 것에서 마지막이 프로젝트, 앞의 모두가 소유자다. 서브 조직과 하위 경로에
 // 설치한 서버를 구분한다. 모르는 서버이면 마지막 둘만 본다.
-func TestParseOwnerProject_UsesServerPath(t *testing.T) {
+func TestRemote_UsesServerPath(t *testing.T) {
 	for _, c := range []struct{ remote, server, owner, project string }{
 		{"https://y.example.com/acme/backend/web.git", "https://y.example.com", "acme/backend", "web"},
 		{"https://jiho@y.example.com/yona/acme/web", "https://y.example.com/yona", "acme", "web"},
@@ -140,19 +140,19 @@ func TestParseOwnerProject_UsesServerPath(t *testing.T) {
 		{"git@y.example.com:yona/server.git", "https://y.example.com/yona", "yona", "server"},
 		{"ssh://git@y.example.com:2222/yona/backend/web", "https://y.example.com/yona", "yona/backend", "web"},
 	} {
-		owner, project, err := ParseOwnerProject(c.remote, c.server)
+		owner, project, err := ownerAndProject(c.remote, c.server)
 		require.NoError(t, err, c.remote)
 		assert.Equal(t, []string{c.owner, c.project}, []string{owner, project}, c.remote)
 	}
-	_, _, err := ParseOwnerProject("https://y.example.com/yona/web", "https://y.example.com/yona")
+	_, _, err := ownerAndProject("https://y.example.com/yona/web", "https://y.example.com/yona")
 	assert.Error(t, err, "하위 경로를 떼면 소유자가 없다")
-	_, _, err = ParseOwnerProject("https://bot:SECRET@y.example.com/web", "")
+	_, _, err = ownerAndProject("https://bot:SECRET@y.example.com/web", "")
 	assert.Error(t, err)
 	assert.NotContains(t, err.Error(), "SECRET")
-	_, _, err = ParseOwnerProject("https://SECRET@y.example.com/web", "")
+	_, _, err = ownerAndProject("https://SECRET@y.example.com/web", "")
 	assert.Error(t, err)
 	assert.NotContains(t, err.Error(), "SECRET")
-	_, _, err = ParseOwnerProject("https://bot:SECRET@y.example.com:port/a/b", "")
+	_, _, err = ownerAndProject("https://bot:SECRET@y.example.com:port/a/b", "")
 	assert.Error(t, err)
 	assert.NotContains(t, err.Error(), "SECRET")
 }
@@ -300,4 +300,13 @@ func TestLogin_ReachesCheckoutAndHTTPS(t *testing.T) {
 	seen, err := os.ReadFile("seen")
 	require.NoError(t, err)
 	assert.Equal(t, "http://h\npassword=SECRET\nhttps://h\npassword=SECRET\nhttps://other\nhttp://h:81\n", string(seen))
+}
+
+// ownerAndProject는 [DetectRepo]와 같은 순서로 주소를 읽고 나눈다.
+func ownerAndProject(address, server string) (string, string, error) {
+	r, err := parseRemote(address)
+	if err != nil {
+		return "", "", err
+	}
+	return r.split(server)
 }
