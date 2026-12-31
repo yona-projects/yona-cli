@@ -65,7 +65,7 @@ func newTeamListCmd(ctx *cmdContext) *cobra.Command {
 				return nil
 			}
 			for _, t := range teams {
-				fmt.Fprintf(cmd.OutOrStdout(), "%s\t구성원 %d\t프로젝트 %d\t%s\t%s\n", t.Path, t.MemberCount, t.ProjectCount, allProjects(t), t.Description)
+				fmt.Fprintf(cmd.OutOrStdout(), "%s\t구성원 %d\t프로젝트 %d\t%s\t%s\n", t.Path, t.MemberCount, t.ProjectCount, allProjects(t), oneLine(text(t.Description)))
 			}
 			return nil
 		},
@@ -80,6 +80,14 @@ func allProjects(t api.Team) string {
 		return "-"
 	}
 	return *t.AllProjectsPermission
+}
+
+// text는 없는 글을 빈 문자열로 바꾼다.
+func text(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }
 
 func newTeamViewCmd(ctx *cmdContext) *cobra.Command {
@@ -109,6 +117,9 @@ func newTeamViewCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if hidden := team.ProjectCount - len(projects); hidden > 0 {
+				fmt.Fprintf(cmd.ErrOrStderr(), "주의: 토큰의 범위가 모자라 프로젝트 %d개를 표시하지 못했습니다. 비공개 프로젝트를 보려면 read:repo나 repo 범위가 필요합니다.\n", hidden)
+			}
 			if cmd.Flags().Changed("json") {
 				return printJSON(cmd, struct {
 					api.Team
@@ -117,7 +128,7 @@ func newTeamViewCmd(ctx *cmdContext) *cobra.Command {
 				}{*team, members, projects}, jsonFields)
 			}
 			out := cmd.OutOrStdout()
-			fmt.Fprintf(out, "%s\n%s\n\n조직의 모든 프로젝트: %s\n\n구성원:\n", team.Path, team.Description, allProjects(*team))
+			fmt.Fprintf(out, "%s\n%s\n\n조직의 모든 프로젝트: %s\n\n구성원:\n", team.Path, text(team.Description), allProjects(*team))
 			for _, m := range members {
 				fmt.Fprintf(out, "  %s\t%s\t%s\n", m.LoginID, m.Role, m.Name)
 			}
@@ -321,7 +332,7 @@ func newTeamProjectCmd(ctx *cmdContext) *cobra.Command {
 	var permission string
 	add := &cobra.Command{
 		Use:   "add <조직>/<팀> <프로젝트>",
-		Short: "팀에 프로젝트 권한을 주거나 단계를 바꾼다 (그 프로젝트의 관리자만)",
+		Short: "팀에 프로젝트 권한을 주거나 단계를 바꾼다 (그 프로젝트의 관리자와 조직 관리자)",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			org, team, project, err := parseTeamProject(args)
@@ -381,6 +392,9 @@ func parseTeamProject(args []string) (org, team, project string, err error) {
 			return "", "", "", fmt.Errorf("팀에는 같은 조직(%s)의 프로젝트만 추가할 수 있습니다 (입력값: %q)", org, project)
 		}
 		project = project[i+1:]
+	}
+	if project == "" {
+		return "", "", "", fmt.Errorf("프로젝트 이름이 비어 있습니다 (입력값: %q)", args[1])
 	}
 	return org, team, project, nil
 }

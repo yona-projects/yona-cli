@@ -45,7 +45,7 @@ func newOrgListCmd(ctx *cmdContext) *cobra.Command {
 				return nil
 			}
 			for _, org := range orgs {
-				fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\n", org.Name, org.Role, org.Description)
+				fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\n", org.Name, org.Role, oneLine(org.Description))
 			}
 			return nil
 		},

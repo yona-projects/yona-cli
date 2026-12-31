@@ -270,7 +270,7 @@ func newWikiHistoryCmd(ctx *cmdContext) *cobra.Command {
 				if len(shortID) > 7 {
 					shortID = shortID[:7]
 				}
-				fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\n", shortID, r.Author.Name, r.Message)
+				fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\n", shortID, r.Author.Name, oneLine(r.Message))
 			}
 			return nil
 		},

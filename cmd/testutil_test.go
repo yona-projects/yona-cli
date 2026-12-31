@@ -99,3 +99,15 @@ func runCLI(t *testing.T, stdin string, args ...string) (stdout string, err erro
 	err = root.Execute()
 	return out.String(), err
 }
+
+// runCLISplit은 [runCLI]와 같지만 표준 출력과 표준 오류를 나누어 돌려준다.
+func runCLISplit(t *testing.T, args ...string) (stdout, stderr string, err error) {
+	t.Helper()
+	root := NewRootCmd()
+	var out, errOut bytes.Buffer
+	root.SetOut(&out)
+	root.SetErr(&errOut)
+	root.SetArgs(args)
+	err = root.Execute()
+	return out.String(), errOut.String(), err
+}

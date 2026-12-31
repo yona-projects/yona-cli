@@ -66,6 +66,8 @@ func NewRootCmd() *cobra.Command {
 	root.AddCommand(newConfigCmd(ctx))
 	root.AddCommand(newAliasCmd(ctx))
 
+	guard(root)
+
 	// "completion" 서브커맨드는 Cobra가 서브커맨드를 가진 루트 커맨드에 자동으로 등록한다
 	// (ExecuteC() -> InitDefaultCompletionCmd(), CompletionOptions.DisableDefaultCmd 기본값
 	// false) — 별도 구현이 필요 없다.

@@ -69,6 +69,8 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 - **`-L, --limit <N>`**: 결과 개수를 제한한다.
 - **`--web`**: API 호출 대신 해당 리소스의 웹 페이지를 브라우저로 연다(`view`/`list` 계열).
 
+이름, 역할, 리뷰어처럼 비울 수 없는 옵션에 빈 값을 주면 요청을 보내지 않고 오류로 끝난다. 본문과 설명은 빈 값을 주면 비워지고, 목록과 검색의 거르는 조건은 빈 값이면 거르지 않는다.
+
 ## 명령어
 
 ### `yona auth`
@@ -192,18 +194,23 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 
 ### `yona team`
 
-조직의 팀이다. Yona 2.1 이상의 서버가 필요하다. 토큰에는 `read:org`(조회)와 `write:org`(변경) 범위가 있어야 한다. 비공개 프로젝트의 권한을 보거나 바꾸는 `team project`와 `team edit --all-projects`에는 `repo` 범위도 있어야 한다.
+조직의 팀이다. Yona 2.1 이상의 서버가 필요하다. 필요한 토큰 범위는 다음과 같다.
+
+- 조회는 `read:org`, 변경은 `write:org`이다.
+- `team view`의 프로젝트 목록은 `read:repo`(공개 프로젝트만이면 `public_repo`)도 있어야 한다. 모자라서 빠진 프로젝트가 있으면 표준 오류로 알린다.
+- `team project add`와 `remove`는 `repo`(공개 프로젝트이면 `public_repo`)도 있어야 한다.
+- `team edit --all-projects`는 항상 `repo`도 있어야 한다.
 
 | 명령 | 설명 |
 |---|---|
 | `yona team list <조직> [--json fields]` | 팀 목록(조직에 속한 사람만) |
 | `yona team view <조직>/<팀> [--json fields]` | 팀, 구성원, 프로젝트 권한 |
 | `yona team create <조직>/<팀> [--description] [--json fields]` | 팀 생성(만든 사람이 담당자가 된다) |
-| `yona team edit <조직>/<팀> [--name] [--description] [--notifications=true\|false] [--all-projects read\|write\|admin\|none]` | 지정한 항목만 수정. `--all-projects`는 비공개 프로젝트까지 조직의 모든 프로젝트를 열며 조직 관리자만 쓴다 |
+| `yona team edit <조직>/<팀> [--name] [--description] [--notifications=true\|false] [--all-projects read\|write\|admin\|none] [--json fields]` | 지정한 항목만 수정. `--all-projects`는 비공개 프로젝트까지 조직의 모든 프로젝트를 열며 조직 관리자만 쓴다 |
 | `yona team delete <조직>/<팀> --yes` | 팀 삭제(조직 관리자만) |
 | `yona team member add <조직>/<팀> <로그인ID> [--role member\|maintainer]` | 조직 구성원을 팀에 넣거나 역할 변경. 조직 구성원이 아니면 거절된다 |
 | `yona team member remove <조직>/<팀> <로그인ID>` | 팀에서 빼기 |
-| `yona team project add <조직>/<팀> <프로젝트> --permission read\|write\|admin` | 프로젝트 권한 부여나 변경(그 프로젝트의 관리자만) |
+| `yona team project add <조직>/<팀> <프로젝트> --permission read\|write\|admin` | 프로젝트 권한 부여나 변경(그 프로젝트의 관리자와 조직 관리자) |
 | `yona team project remove <조직>/<팀> <프로젝트>` | 직접 준 프로젝트 권한 회수 |
 
 ### `yona admin`

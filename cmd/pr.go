@@ -223,7 +223,8 @@ func newPREditCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if title == "" && body == "" && assignee == "" && !removeAssignee && len(addLabels) == 0 && len(removeLabels) == 0 &&
+			retitled, rewritten := cmd.Flags().Changed("title"), cmd.Flags().Changed("body")
+			if !retitled && !rewritten && assignee == "" && !removeAssignee && len(addLabels) == 0 && len(removeLabels) == 0 &&
 				len(addReviewers) == 0 && len(removeReviewers) == 0 {
 				return fmt.Errorf("--title, --body, --assignee, --remove-assignee, --add-label, --remove-label, --add-reviewer, --remove-reviewer 중 하나는 지정해야 합니다")
 			}
@@ -235,12 +236,12 @@ func newPREditCmd(ctx *cmdContext) *cobra.Command {
 				return err
 			}
 
-			if title != "" || body != "" {
+			if retitled || rewritten {
 				req := api.UpdatePullRequestRequest{}
-				if title != "" {
+				if retitled {
 					req.Title = &title
 				}
-				if body != "" {
+				if rewritten {
 					req.Body = &body
 				}
 				if _, err := client.UpdatePullRequest(cmd.Context(), owner, project, number, req); err != nil {
@@ -291,7 +292,7 @@ func newPREditCmd(ctx *cmdContext) *cobra.Command {
 	}
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (생략 시 현재 디렉터리의 git origin remote로 자동감지)`)
 	cmd.Flags().StringVar(&title, "title", "", "새 제목")
-	cmd.Flags().StringVar(&body, "body", "", "새 본문")
+	cmd.Flags().StringVar(&body, "body", "", "새 본문 (빈 값을 주면 본문을 비운다)")
 	cmd.Flags().StringVar(&assignee, "assignee", "", "담당자로 지정할 로그인ID (한 명까지)")
 	cmd.Flags().BoolVar(&removeAssignee, "remove-assignee", false, "담당자 지정을 해제한다")
 	cmd.Flags().StringArrayVar(&addLabels, "add-label", nil, "추가할 라벨 이름 (반복 지정 가능)")

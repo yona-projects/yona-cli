@@ -51,7 +51,7 @@ func resolveRepo(cmd *cobra.Command, repo string) (owner string, project string,
 func printJSON(cmd *cobra.Command, v interface{}, fields string) error {
 	fieldList := splitFields(fields)
 	if len(fieldList) == 0 {
-		return fmt.Errorf(`--json 플래그는 콤마로 구분한 필드 목록이 필요합니다 (예: --json number,title,state)`)
+		return errNoJSONFields
 	}
 
 	generic, err := toGenericJSON(v)
