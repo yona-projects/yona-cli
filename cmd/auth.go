@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -66,7 +67,9 @@ func newAuthLoginCmd(ctx *cmdContext) *cobra.Command {
 			if server == "" {
 				return fmt.Errorf("서버 URL이 필요합니다 — --server 플래그 또는 %s 환경변수를 지정하세요", config.ServerEnvVar)
 			}
-			server = config.CleanAddress(server)
+			if server = config.CleanAddress(server); server == "" {
+				return config.ErrBlankAddress
+			}
 			out := cmd.OutOrStdout()
 
 			token := strings.TrimSpace(tokenFlag)
@@ -137,9 +140,11 @@ func deviceLogin(cmd *cobra.Command, server, scopes string, noBrowser bool) (str
 	if err != nil {
 		return "", err
 	}
-	fmt.Fprintf(out, "! 먼저 아래 일회용 코드를 복사하세요: %s\n", code.UserCode)
-	fmt.Fprintf(out, "  브라우저에서 아래 주소를 열어 로그인하고 코드를 승인하세요:\n  %s\n", code.VerificationURIComplete)
-	if !noBrowser {
+	fmt.Fprintf(out, "! 먼저 아래 일회용 코드를 복사하세요: %s\n", oneLine(code.UserCode))
+	fmt.Fprintf(out, "  브라우저에서 아래 주소를 열어 로그인하고 코드를 승인하세요:\n  %s\n", oneLine(code.VerificationURIComplete))
+	// 틀린 주소의 서버가 file: 같은 주소를 주면 브라우저가 아닌 것이 열릴 수 있다.
+	address, err := url.Parse(code.VerificationURIComplete)
+	if web := err == nil && (address.Scheme == "https" || address.Scheme == "http"); web && !noBrowser {
 		if err := openBrowser(code.VerificationURIComplete); err != nil {
 			fmt.Fprintf(out, "  (브라우저를 열 수 없어 주소만 보여 드립니다: %v)\n", err)
 		}

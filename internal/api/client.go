@@ -50,28 +50,49 @@ func NewClient(baseURL, token string) *Client {
 	}
 }
 
-// checkRedirect는 바꾸는 요청이 뜻을 잃는 넘김을 막는다. http.Client는 301, 302, 303을 만나면 DELETE나 PATCH를 GET으로
-// 바꿔 보내므로, 따라가면 아무것도 바뀌지 않았는데 성공으로 보인다. 307과 308은 메서드와 본문을 그대로 두므로 같은 서버
-// 안에서는 따라간다.
+// checkRedirect는 뜻을 잃거나 토큰이 새는 넘김을 막는다.
+//
+//   - http.Client는 301, 302, 303을 만나면 DELETE나 PATCH를 GET으로 바꿔 보낸다. 따라가면 아무것도 바뀌지 않았는데
+//     성공으로 보이므로, 바꾸는 요청은 메서드를 그대로 두는 307과 308만 같은 서버 안에서 따라간다.
+//   - http.Client는 호스트 이름이 같으면 포트나 방식이 달라도 토큰을 보낸다. https에서 http로 내려가거나 다른 포트의
+//     서비스로 가는 것은 읽는 요청도 따라가지 않는다. 다른 호스트로 가는 읽는 요청에는 토큰이 빠진다.
 func checkRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= 10 {
 		return fmt.Errorf("서버가 주소를 열 번 넘게 넘겼습니다")
 	}
 	first := via[0]
-	if first.Method == http.MethodGet || first.Method == http.MethodHead {
-		return nil
+	sameHost := req.URL.Hostname() == first.URL.Hostname()
+	if first.URL.Scheme == "https" && req.URL.Scheme != "https" || sameHost && !sameService(first.URL, req.URL) {
+		return redirected(req)
 	}
-	if req.Method == first.Method && req.URL.Hostname() == first.URL.Hostname() {
+	reading := first.Method == http.MethodGet || first.Method == http.MethodHead
+	if reading || sameHost && req.Method == first.Method {
 		return nil
 	}
 	return redirected(req)
+}
+
+// sameService는 두 주소의 포트가 같거나, 기본 포트의 http에서 기본 포트의 https로 올라가는 것이면 참이다.
+func sameService(from, to *url.URL) bool {
+	return Port(from) == Port(to) || Port(from) == "80" && Port(to) == "443"
+}
+
+// Port는 주소의 포트다. 적지 않았으면 방식의 기본 포트다.
+func Port(u *url.URL) string {
+	switch {
+	case u.Port() != "":
+		return u.Port()
+	case u.Scheme == "https":
+		return "443"
+	}
+	return "80"
 }
 
 // refuseRedirect는 읽는 요청도 넘겨지면 오류로 끝낸다. 로그인이 저장할 주소를 확인할 때 쓴다.
 func refuseRedirect(req *http.Request, _ []*http.Request) error { return redirected(req) }
 
 func redirected(req *http.Request) error {
-	return fmt.Errorf("서버가 다른 주소(%s)로 넘겨 요청을 보내지 않았습니다. --server나 로그인한 서버의 주소를 고치세요", req.URL.Scheme+"://"+req.URL.Host)
+	return fmt.Errorf("서버가 %s://%s%s(으)로 넘겨 따라가지 않았습니다. 서버의 주소가 바뀌었으면 --server나 로그인한 서버의 주소를 고치세요. 바꾸는 요청이었으면 이미 처리되었을 수 있으니 결과를 확인하세요", req.URL.Scheme, req.URL.Host, textsafe.Printable(req.URL.EscapedPath()))
 }
 
 // RefusingRedirects는 넘겨지면 오류로 끝나는 Client다.
@@ -79,7 +100,7 @@ func (c *Client) RefusingRedirects() *Client {
 	return c.with(func(h *http.Client) { h.CheckRedirect = refuseRedirect })
 }
 
-// Patient는 끝날 때까지 기다리는 Client다. 백업, 병합, 포크, 파일처럼 서버가 오래 일하는 요청에 쓴다. 도중에 끊으면 서버는
+// Patient는 끝날 때까지 기다리는 Client다. 백업, 병합, 포크, 이름 바꾸기, 프로젝트 삭제, 파일처럼 서버가 오래 일하는 요청에 쓴다. 도중에 끊으면 서버는
 // 계속 하는데 실패로 보인다. 연결하지 못하는 서버는 http.DefaultTransport의 연결 시간 제한이 끊는다.
 func (c *Client) Patient() *Client { return c.with(func(h *http.Client) { h.Timeout = 0 }) }
 
@@ -120,6 +141,13 @@ func (e *APIError) Error() string {
 }
 
 func (c *Client) newRequest(ctx context.Context, method, path string, body io.Reader) (*http.Request, error) {
+	// 점뿐인 조각은 앞단의 프록시가 정리하면 다른 자원을 가리킨다(`members/..`은 팀 자체가 된다).
+	plain, _, _ := strings.Cut(path, "?")
+	for _, segment := range strings.Split(plain, "/") {
+		if name, err := url.PathUnescape(segment); err == nil && (name == "." || name == "..") {
+			return nil, fmt.Errorf("이름에 점(%s)만 쓸 수 없습니다", name)
+		}
+	}
 	req, err := http.NewRequestWithContext(ctx, method, c.BaseURL+path, body)
 	if err != nil {
 		return nil, fmt.Errorf("요청을 만들 수 없습니다(%s %s): %w", method, path, err)

@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/yona-projects/yona-cli/internal/api"
 	"github.com/yona-projects/yona-cli/internal/config"
 )
 
@@ -29,45 +30,60 @@ func RemoteOriginURL(ctx context.Context) (string, error) {
 
 // ParseOwnerProject는 yona clone URL(TemplateHelper.getCloneUrl() 참고, 형식
 // "scheme://[user@]host[:port]/{owner}/{project}[.git]")과, git@host:owner/project.git 같은
-// scp 스타일 SSH URL을 모두 지원해 owner/project를 뽑아낸다. server(로그인한 서버의 주소)와 호스트가 같으면
-// server의 하위 경로를 떼고 마지막 조각을 프로젝트, 앞의 모두를 소유자로 본다. 하위 경로에 설치한 서버와 서브 조직
-// (`조직/서브조직/프로젝트`)을 구분하기 위해서다. 호스트가 다르거나 server가 비어 있으면 마지막 두 조각만 본다.
+// scp 스타일 SSH URL을 모두 지원해 owner/project를 뽑아낸다. server(로그인한 서버의 주소)의 저장소이면 마지막
+// 조각을 프로젝트, 앞의 모두를 소유자로 본다. 서브 조직의 저장소는 `조직/서브조직/프로젝트`이기 때문이다. HTTP
+// 주소에는 서버의 하위 경로가 붙으므로 떼고 읽고, SSH 주소에는 붙지 않으므로 그대로 읽는다. 다른 서버의 저장소이거나
+// server가 비어 있으면 마지막 두 조각만 본다.
 func ParseOwnerProject(remoteURL, server string) (owner string, project string, err error) {
 	trimmed := strings.TrimSpace(remoteURL)
 	if trimmed == "" {
 		return "", "", fmt.Errorf("빈 remote URL입니다")
 	}
-	unknown := fmt.Errorf("remote URL에서 owner/project를 알아낼 수 없습니다: %q", remoteURL)
 
-	host, path := "", trimmed
+	base, err := url.Parse(server)
+	if err != nil {
+		base = &url.URL{}
+	}
+	var path, shown string // shown은 오류에 적을 주소다. 주소에 든 토큰은 적지 않는다.
+	known := false
 	if strings.Contains(trimmed, "://") {
 		u, err := url.Parse(trimmed)
 		if err != nil {
-			return "", "", unknown
+			return "", "", fmt.Errorf("remote URL의 형식이 올바르지 않습니다")
 		}
-		host, path = u.Hostname(), u.Path
+		path, shown = strings.Trim(u.Path, "/"), u.Redacted()
+		sameHost := base.Host != "" && strings.EqualFold(base.Hostname(), u.Hostname())
+		if u.Scheme != "http" && u.Scheme != "https" {
+			known = sameHost
+		} else if prefix := strings.Trim(base.Path, "/"); sameHost && samePort(base, u) && (prefix == "" || strings.HasPrefix(path, prefix+"/")) {
+			known, path = true, strings.TrimPrefix(strings.TrimPrefix(path, prefix), "/")
+		}
 	} else if before, after, ok := strings.Cut(trimmed, ":"); ok && !strings.Contains(before, "/") {
-		// git@host:owner/project.git 같은 scp 스타일 SSH URL.
-		host, path = before[strings.LastIndex(before, "@")+1:], after
+		// git@host:owner/project.git 같은 scp 스타일 SSH URL. 서버가 이름의 한글을 %로 적어 준다.
+		if decoded, err := url.PathUnescape(after); err == nil {
+			after = decoded
+		}
+		path, shown = strings.Trim(after, "/"), trimmed
+		known = base.Host != "" && strings.EqualFold(base.Hostname(), before[strings.LastIndex(before, "@")+1:])
+	} else {
+		path, shown = strings.Trim(trimmed, "/"), trimmed
 	}
 
-	path = strings.TrimSuffix(strings.Trim(path, "/"), ".git")
-	known := false
-	if base, err := url.Parse(server); err == nil && host != "" && strings.EqualFold(base.Hostname(), host) {
-		known = true
-		if prefix := strings.Trim(base.Path, "/"); prefix != "" {
-			path = strings.TrimPrefix(path, prefix+"/")
-		}
-	}
-	segments := strings.Split(path, "/")
+	segments := strings.Split(strings.TrimSuffix(path, ".git"), "/")
 	if n := len(segments); !known && n > 2 {
 		segments = segments[n-2:]
 	}
 	if len(segments) < 2 || slices.Contains(segments, "") {
-		return "", "", unknown
+		return "", "", fmt.Errorf("remote URL에서 owner/project를 알아낼 수 없습니다: %q", shown)
 	}
 	last := len(segments) - 1
 	return strings.Join(segments[:last], "/"), segments[last], nil
+}
+
+// samePort는 두 웹 주소의 포트가 같으면 참이다. 기본 포트의 http와 https는 같은 서버로 본다.
+func samePort(a, b *url.URL) bool {
+	standard := func(port string) bool { return port == "80" || port == "443" }
+	return api.Port(a) == api.Port(b) || standard(api.Port(a)) && standard(api.Port(b))
 }
 
 // DetectRepo는 현재 디렉터리의 git origin remote로부터 owner/project를 자동감지한다.

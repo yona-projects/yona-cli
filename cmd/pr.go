@@ -10,6 +10,7 @@ import (
 	"github.com/yona-projects/yona-cli/internal/api"
 	"github.com/yona-projects/yona-cli/internal/config"
 	"github.com/yona-projects/yona-cli/internal/gitutil"
+	"github.com/yona-projects/yona-cli/internal/textsafe"
 	"github.com/yona-projects/yona-cli/internal/weburl"
 )
 
@@ -499,7 +500,7 @@ func newPRDiffCmd(ctx *cmdContext) *cobra.Command {
 				if oldPath == "" {
 					oldPath = f.Path
 				}
-				fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s -> %s\t+%d -%d\n", f.Status, oneLine(oldPath), oneLine(f.Path), f.Additions, f.Deletions)
+				fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s -> %s\t+%d -%d\n", f.Status, textsafe.VisibleName(oldPath), textsafe.VisibleName(f.Path), f.Additions, f.Deletions)
 				if f.Patch != "" {
 					fmt.Fprintln(cmd.OutOrStdout(), verbatim(cmd, f.Patch))
 				}

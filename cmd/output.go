@@ -77,12 +77,12 @@ func printJSON(cmd *cobra.Command, v interface{}, fields string) error {
 	return nil
 }
 
-// escapeInvisible은 JSON이 그대로 두는 제어 문자(U+0080~)와 보이지 않는 문자를 `\\u202e`처럼 적는다. 글자가 문자열 안에만
+// escapeInvisible은 JSON이 그대로 두는 제어 문자(U+007F~)와 보이지 않는 문자를 `\\u202e`처럼 적는다. 글자가 문자열 안에만
 // 있으므로 읽는 쪽의 값은 같다.
 func escapeInvisible(encoded string) string {
 	var b strings.Builder
 	for _, r := range encoded {
-		if r >= 0x80 && textsafe.Printable(string(r)) == "" {
+		if r >= 0x7f && textsafe.Printable(string(r)) == "" {
 			for _, unit := range utf16.Encode([]rune{r}) {
 				fmt.Fprintf(&b, `\u%04x`, unit)
 			}

@@ -221,14 +221,26 @@ func Environment(name string) (string, error) {
 // CleanAddress는 저장할 때처럼 앞뒤 공백과 끝의 슬래시를 뗀 주소다. 남겨 두면 저장된 로그인을 찾지 못한다.
 func CleanAddress(address string) string { return strings.TrimRight(strings.TrimSpace(address), "/") }
 
+// ErrBlankAddress는 서버 주소에 슬래시와 공백뿐일 때의 오류다.
+var ErrBlankAddress = fmt.Errorf("서버 주소가 비어 있습니다. --server나 %s에 https://yona.example.com 같은 주소를 주세요", ServerEnvVar)
+
+func requireAddress(address string) (string, error) {
+	if address = CleanAddress(address); address == "" {
+		return "", ErrBlankAddress
+	}
+	return address, nil
+}
+
 // ResolveServer는 명령행 --server 플래그, YONA_HOST 환경변수, 설정 파일의 current_host 순으로
 // 사용할 서버 URL을 결정한다.
 func ResolveServer(flagServer string) (string, error) {
 	if flagServer != "" {
-		return CleanAddress(flagServer), nil
+		return requireAddress(flagServer)
 	}
-	if envServer, err := Environment(ServerEnvVar); err != nil || envServer != "" {
-		return CleanAddress(envServer), err
+	if envServer, err := Environment(ServerEnvVar); err != nil {
+		return "", err
+	} else if envServer != "" {
+		return requireAddress(envServer)
 	}
 	cfg, err := Load()
 	if err != nil {

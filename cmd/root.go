@@ -75,7 +75,7 @@ func NewRootCmd() *cobra.Command {
 func Execute() error {
 	root := NewRootCmd()
 	root.SetArgs(expandAlias(os.Args[1:], root))
-	return root.Execute()
+	return run(root)
 }
 
 // expandAlias는 "yona alias set"으로 등록한 별칭을 실제 명령행으로 치환한다("yona pv 123" ->

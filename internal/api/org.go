@@ -71,7 +71,7 @@ func (c *Client) UpdateOrganization(ctx context.Context, name string, req Update
 	var out struct {
 		Result Organization `json:"result"`
 	}
-	if err := c.DoJSON(ctx, http.MethodPatch, apiPrefix+"/orgs/"+url.PathEscape(name), req, &out); err != nil {
+	if err := c.Patient().DoJSON(ctx, http.MethodPatch, apiPrefix+"/orgs/"+url.PathEscape(name), req, &out); err != nil {
 		return nil, err
 	}
 	return &out.Result, nil

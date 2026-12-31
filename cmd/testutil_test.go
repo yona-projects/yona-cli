@@ -99,7 +99,7 @@ func runCLI(t *testing.T, stdin string, args ...string) (stdout string, err erro
 	root.SetErr(&out)
 	root.SetIn(strings.NewReader(stdin))
 	root.SetArgs(expandAlias(args, root))
-	err = root.Execute()
+	err = run(root)
 	return out.String(), err
 }
 
@@ -111,6 +111,6 @@ func runCLISplit(t *testing.T, args ...string) (stdout, stderr string, err error
 	root.SetOut(&out)
 	root.SetErr(&errOut)
 	root.SetArgs(args)
-	err = root.Execute()
+	err = run(root)
 	return out.String(), errOut.String(), err
 }

@@ -63,6 +63,59 @@ func guard(root *cobra.Command) {
 		return err
 	})
 	guardGroups(root)
+	root.SetHelpCommand(&cobra.Command{
+		Use:   "help [명령]",
+		Short: "명령의 도움말을 보인다",
+		Args:  cobra.ArbitraryArgs,
+		RunE:  func(cmd *cobra.Command, args []string) error { return helpFor(cmd.Root(), args) },
+	})
+	// `yona team delte --help`는 Cobra가 묶음의 도움말을 보이고 성공으로 끝낸다. 틀린 이름을 적어 두었다가 [run]이 알린다.
+	show := root.HelpFunc()
+	root.SetHelpFunc(func(cmd *cobra.Command, args []string) {
+		show(cmd, args)
+		if names := cmd.Flags().Args(); len(cmd.Commands()) > 0 && len(names) > 0 && names[0] != "help" {
+			setMistyped(root, unknownCommand(cmd, names[0]).Error())
+		}
+	})
+}
+
+const mistypedAnnotation = "yona_mistyped"
+
+func setMistyped(root *cobra.Command, message string) {
+	if root.Annotations == nil {
+		root.Annotations = map[string]string{}
+	}
+	root.Annotations[mistypedAnnotation] = message
+}
+
+// run은 명령을 실행한다. 도움말을 보였지만 이름이 틀렸으면 오류로 끝낸다.
+func run(root *cobra.Command) error {
+	if err := root.Execute(); err != nil {
+		return err
+	}
+	if message := root.Annotations[mistypedAnnotation]; message != "" {
+		return errors.New(message)
+	}
+	return nil
+}
+
+// helpFor는 parent 아래에서 names로 찾은 명령의 도움말을 보인다.
+func helpFor(parent *cobra.Command, names []string) error {
+	target := parent
+	for _, name := range names {
+		found := target
+		for _, child := range target.Commands() {
+			if child.Name() == name || child.HasAlias(name) {
+				found = child
+			}
+		}
+		if found == target {
+			return unknownCommand(target, name)
+		}
+		target = found
+	}
+	target.InitDefaultHelpFlag()
+	return target.Help()
 }
 
 // guardGroups는 하위 명령을 가진 명령이 모르는 이름을 받으면 오류로 끝나게 한다. Cobra는 루트에서만
@@ -81,10 +134,13 @@ func guardGroups(cmd *cobra.Command) {
 			cmd.Args = cobra.ArbitraryArgs
 		}
 		cmd.RunE = func(cmd *cobra.Command, args []string) error {
-			if len(args) == 0 || (len(args) == 1 && args[0] == "help") {
-				return cmd.Help()
+			if len(args) > 0 && args[0] == "help" {
+				return helpFor(cmd, args[1:])
 			}
-			return unknownCommand(cmd, args[0])
+			if len(args) > 0 {
+				return unknownCommand(cmd, args[0])
+			}
+			return cmd.Help()
 		}
 	}
 	for _, child := range cmd.Commands() {

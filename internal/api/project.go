@@ -141,7 +141,7 @@ type UpdateProjectRequest struct {
 // 조직 관리자, 사이트 관리자만 할 수 있다.
 func (c *Client) UpdateProject(ctx context.Context, owner, project string, req UpdateProjectRequest) (*Project, error) {
 	var out projectResult
-	if err := c.DoJSON(ctx, http.MethodPatch, projectPath(owner, project), req, &out); err != nil {
+	if err := c.Patient().DoJSON(ctx, http.MethodPatch, projectPath(owner, project), req, &out); err != nil {
 		return nil, err
 	}
 	return &out.Result, nil
@@ -150,5 +150,5 @@ func (c *Client) UpdateProject(ctx context.Context, owner, project string, req U
 // DeleteProject는 `DELETE $P`를 호출한다(성공하면 204). 저장소와 이슈, 풀 리퀘스트 등 속한 것을
 // 모두 지우며 되돌릴 수 없다.
 func (c *Client) DeleteProject(ctx context.Context, owner, project string) error {
-	return c.DoJSON(ctx, http.MethodDelete, projectPath(owner, project), nil, nil)
+	return c.Patient().DoJSON(ctx, http.MethodDelete, projectPath(owner, project), nil, nil)
 }

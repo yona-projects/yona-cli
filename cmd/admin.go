@@ -47,7 +47,7 @@ func newAdminBackupExportCmd(ctx *cmdContext) *cobra.Command {
 				return err
 			}
 			if output == "" || output == "-" {
-				fmt.Fprintln(cmd.OutOrStdout(), string(data))
+				fmt.Fprintln(cmd.OutOrStdout(), verbatim(cmd, string(data)))
 				return nil
 			}
 			if err := os.WriteFile(output, data, 0o600); err != nil {

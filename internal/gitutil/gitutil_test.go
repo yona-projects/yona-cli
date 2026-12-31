@@ -125,6 +125,12 @@ func TestParseOwnerProject_UsesServerPath(t *testing.T) {
 		{"git@y.example.com:acme/backend/web.git", "https://y.example.com", "acme/backend", "web"},
 		{"https://other.example.com/yona/acme/web", "https://y.example.com", "acme", "web"},
 		{"https://y.example.com/acme/%EC%9B%B9", "https://y.example.com", "acme", "웹"},
+		{"git@y.example.com:acme/%EC%9B%B9.git", "https://y.example.com", "acme", "웹"},
+		{"https://y.example.com/yona2/acme/web", "https://y.example.com/yona1", "acme", "web"},
+		{"https://y.example.com:8443/scm/acme/web", "https://y.example.com", "acme", "web"},
+		{"http://y.example.com/acme/backend/web", "https://y.example.com:443", "acme/backend", "web"},
+		{"git@y.example.com:yona/server.git", "https://y.example.com/yona", "yona", "server"},
+		{"ssh://git@y.example.com:2222/yona/backend/web", "https://y.example.com/yona", "yona/backend", "web"},
 	} {
 		owner, project, err := ParseOwnerProject(c.remote, c.server)
 		require.NoError(t, err, c.remote)
@@ -132,4 +138,10 @@ func TestParseOwnerProject_UsesServerPath(t *testing.T) {
 	}
 	_, _, err := ParseOwnerProject("https://y.example.com/yona/web", "https://y.example.com/yona")
 	assert.Error(t, err, "하위 경로를 떼면 소유자가 없다")
+	_, _, err = ParseOwnerProject("https://bot:SECRET@y.example.com/web", "")
+	assert.Error(t, err)
+	assert.NotContains(t, err.Error(), "SECRET")
+	_, _, err = ParseOwnerProject("https://bot:SECRET@y.example.com:port/a/b", "")
+	assert.Error(t, err)
+	assert.NotContains(t, err.Error(), "SECRET")
 }

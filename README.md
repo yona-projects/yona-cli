@@ -128,9 +128,9 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 | `yona pr merge <number> [-R ...] [--method merge\|squash\|rebase] [--commit-title] [--commit-message] [--json fields]` | 머지. `--method`를 생략하면 프로젝트의 기본 방식이고, 프로젝트가 허용하지 않은 방식은 서버가 거절한다. `--json`에 `mergedCommitIdTo`, `mergeMethod`를 쓸 수 있다 |
 | `yona pr close <number> [-R ...]` | 닫기 |
 | `yona pr reopen <number> [-R ...]` | 다시 열기 |
-| `yona pr diff <number> [-R ...] [--json fields]` | 변경된 파일 목록(pathA/pathB/changeType) |
+| `yona pr diff <number> [-R ...] [--json fields]` | 변경된 파일과 내용(`--json`에 `path`, `oldPath`, `status`, `patch`). 숨은 문자는 `<U+202E>`처럼 드러낸다 |
 | `yona pr comment <number> [-R ...] --body <내용>` | PR 전체에 댓글 작성 |
-| `yona pr review <number> [-R ...] (--approve|--request-changes|--comment) [--body]` | Approve/Request changes/Comment 판정 제출 (리뷰어 지정은 `pr edit --add-reviewer`) |
+| `yona pr review <number> [-R ...] (--approve\|--request-changes\|--comment) [--body]` | Approve/Request changes/Comment 판정 제출 (리뷰어 지정은 `pr edit --add-reviewer`) |
 | `yona pr checkout <number> [-R ...]` | fromProject/fromBranch로 로컬 브랜치 생성 |
 
 ### `yona project`
