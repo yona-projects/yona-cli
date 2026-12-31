@@ -124,7 +124,7 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 | `yona pr list [-R <owner/project>] [--state open\|closed\|merged\|all] [--author] [--assignee] [--review-requested] [--search] [--label] [--created-since] [--created-until] [--updated-before] [--merged-since] [--merged-until] [--sort updated\|created] [-L N] [--page] [--json fields] [--web]` | 목록. 기간 옵션은 이상과 미만(날짜만 쓰면 UTC 0시), `--json`에 `authorFirstTime`을 쓸 수 있다 |
 | `yona pr view <number> [-R ...] [--json fields] [--web]` | 조회 |
 | `yona pr create [-R <owner/project>] --title <제목> --from <owner/project> --from-branch <브랜치> --to-branch <브랜치> [--body]` | 생성(`--from`은 fork 프로젝트를 "owner/project" 형식으로 지정) |
-| `yona pr edit <number> [-R ...] [--title] [--body] [--assignee\|--remove-assignee] [--add-label] [--remove-label] [--add-reviewer ID[,ID]] [--remove-reviewer ID[,ID]]` | 수정(생략한 항목은 그대로). 리뷰어에는 팀(`조직/팀`)도 쓸 수 있다 |
+| `yona pr edit <number> [-R ...] [--title] [--body] [--assignee\|--remove-assignee] [--add-label] [--remove-label] [--add-reviewer ID[,ID]] [--remove-reviewer ID[,ID]]` | 수정(생략한 항목은 그대로). 리뷰어에는 팀(`조직/팀`)도 쓸 수 있다(Yona 2.1 이상) |
 | `yona pr merge <number> [-R ...] [--method merge\|squash\|rebase] [--commit-title] [--commit-message] [--json fields]` | 머지. `--method`를 생략하면 프로젝트의 기본 방식이고, 프로젝트가 허용하지 않은 방식은 서버가 거절한다. `--json`에 `mergedCommitIdTo`, `mergeMethod`를 쓸 수 있다 |
 | `yona pr close <number> [-R ...]` | 닫기 |
 | `yona pr reopen <number> [-R ...]` | 다시 열기 |

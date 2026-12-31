@@ -247,5 +247,13 @@ func replaceAlias(args []string, root *cobra.Command) ([]string, error) {
 		_, rest := descend(root, words) // 별칭에 든 인자는 뺀다
 		words = words[:len(words)-len(rest)]
 	}
-	return slices.Concat(args[:at], words, args[at+1:]), nil
+	if helping {
+		return slices.Concat(args[:at], words, args[at+1:]), nil
+	}
+	// 별칭에 든 옵션보다 사용자가 적은 옵션이 뒤에 와야 이긴다. 별칭이 정한 다른 프로젝트나 서버를 고치지 않게 한다
+	end := slices.Index(words, "--")
+	if end < 0 {
+		end = len(words)
+	}
+	return slices.Concat(words[:end], args[:at], words[end:], args[at+1:]), nil
 }

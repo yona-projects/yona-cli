@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 
@@ -31,16 +32,14 @@ func newAPICmd(ctx *cmdContext) *cobra.Command {
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			path := args[0]
-			if strings.HasPrefix(path, "http://") || strings.HasPrefix(path, "https://") {
+			if full, err := url.Parse(path); err == nil && full.Host != "" && (full.Scheme == "http" || full.Scheme == "https") {
 				server, err := config.ResolveServer(*ctx.server)
 				if err != nil {
 					return err
 				}
-				rest, same := strings.CutPrefix(path, server+"/")
-				if !same {
-					return fmt.Errorf("주소가 아니라 /-_-api/v1/user 같은 경로만 받습니다. 다른 서버이면 --server로 정하세요 (지금 서버: %s)", server)
+				if path, err = pathOnServer(full, server); err != nil {
+					return err
 				}
-				path = rest
 			}
 			if !strings.HasPrefix(path, "/") {
 				path = "/" + path
@@ -171,4 +170,19 @@ func buildAPIRequestBody(fields []string, inputFile string, cmd *cobra.Command) 
 		return nil, fmt.Errorf("--field 값을 JSON으로 만들 수 없습니다: %w", err)
 	}
 	return bytes.NewReader(encoded), nil
+}
+
+// pathOnServer는 full이 server의 주소이면 서버의 하위 경로를 뺀 나머지이다. 주소의 표기가 달라도 같은 서버이면 된다.
+func pathOnServer(full *url.URL, server string) (string, error) {
+	path := full.EscapedPath()
+	if full.RawQuery != "" {
+		path += "?" + full.RawQuery
+	}
+	base, err := url.Parse(server)
+	if err == nil && config.CleanAddress(full.Scheme+"://"+full.Host) == base.Scheme+"://"+base.Host {
+		if rest, inside := strings.CutPrefix(path, strings.TrimSuffix(base.EscapedPath(), "/")+"/"); inside {
+			return "/" + rest, nil
+		}
+	}
+	return "", fmt.Errorf("주소가 아니라 /-_-api/v1/user 같은 경로만 받습니다. 다른 서버이면 --server로 정하세요 (지금 서버: %s)", server)
 }

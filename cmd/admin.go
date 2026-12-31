@@ -78,8 +78,9 @@ func backupMode(existing os.FileMode) os.FileMode {
 func newAdminBackupImportCmd(ctx *cmdContext) *cobra.Command {
 	var yes bool
 	cmd := &cobra.Command{
-		Use:   "import <file>",
-		Short: "POST /admin/import로 백업 파일을 업로드해 전체 데이터를 복원한다",
+		Use:         "import <file>",
+		Annotations: map[string]string{pathArgsAnnotation: "true"},
+		Short:       "POST /admin/import로 백업 파일을 업로드해 전체 데이터를 복원한다",
 		Long: "사이트 관리자이면서 토큰에 site_admin 범위가 있어야 한다. 기본 로그인은 이 범위를 요청하지 않는다(README의 yona admin). " +
 			"주의: 서버의 모든 테이블을 업로드한 백업으로 완전히 교체한다(부분 복원이 아님).",
 		Args: cobra.ExactArgs(1),

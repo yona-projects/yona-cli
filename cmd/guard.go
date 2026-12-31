@@ -30,6 +30,8 @@ const (
 	blankAnnotation = "yona_blank"
 	// blankArgsAnnotation은 빈 인자에 뜻이 있는 명령의 표시다.
 	blankArgsAnnotation = "yona_blank_args"
+	// pathArgsAnnotation은 인자가 이 컴퓨터의 파일 경로인 명령의 표시다. 경로는 서버에 보내지 않는다.
+	pathArgsAnnotation = "yona_path_args"
 )
 
 // allowBlank는 비우면 생략한 것과 같은 옵션에 표시를 붙인다. 목록을 거르는 조건과 서버가 정해 주는 커밋
@@ -205,6 +207,9 @@ func guardGroups(cmd *cobra.Command) {
 		check := cmd.Args
 		cmd.Args = func(cmd *cobra.Command, args []string) error {
 			if check(cmd, args) != nil {
+				if err := misreadJSON(cmd); err != nil {
+					return err
+				}
 				if err := spacedSwitch(cmd, args); err != nil {
 					return err
 				}
@@ -238,6 +243,20 @@ func unknownCommand(cmd *cobra.Command, name string) error {
 	return fmt.Errorf("%q은(는) %s에 없는 명령입니다. %s --help로 쓸 수 있는 명령을 볼 수 있습니다", name, cmd.CommandPath(), cmd.CommandPath())
 }
 
+// misreadJSON은 `--json`에 이름을 주지 않아 뒤의 옵션을 이름으로 읽었거나, 콤마 뒤를 띄어 써서 나머지가 인자가 되었으면 그것을 알린다.
+func misreadJSON(cmd *cobra.Command) error {
+	names := cmd.Flags().Lookup("json")
+	if names == nil || !names.Changed {
+		return nil
+	}
+	if value := names.Value.String(); strings.HasPrefix(value, "-") {
+		return noJSONNames(names.Annotations[jsonNamesAnnotation])
+	} else if strings.HasSuffix(value, ",") {
+		return fmt.Errorf("--json의 이름은 콤마 뒤를 띄지 말고 붙여 적으세요 (예: --json number,title)")
+	}
+	return nil
+}
+
 // spacedSwitch는 켜고 끄는 옵션의 값을 띄어 써서 인자가 되었으면(그런 옵션을 준 때만) 붙여 적으라고 알린다.
 func spacedSwitch(cmd *cobra.Command, args []string) error {
 	given := false
@@ -255,6 +274,11 @@ func spacedSwitch(cmd *cobra.Command, args []string) error {
 
 // noArguments는 인자를 받지 않는 명령의 확인이다. cobra.NoArgs는 남는 인자를 모르는 명령이라고 알린다.
 func noArguments(cmd *cobra.Command, args []string) error {
+	if len(args) > 0 {
+		if err := misreadJSON(cmd); err != nil {
+			return err
+		}
+	}
 	if err := spacedSwitch(cmd, args); err != nil {
 		return err
 	}
@@ -305,7 +329,7 @@ func rejectOtherEncodings(cmd *cobra.Command, args []string) error {
 			found = "--" + f.Name
 		}
 	})
-	if found == "" && slices.ContainsFunc(args, func(arg string) bool { return !utf8.ValidString(arg) }) {
+	if found == "" && cmd.Annotations[pathArgsAnnotation] == "" && slices.ContainsFunc(args, func(arg string) bool { return !utf8.ValidString(arg) }) {
 		found = "인자"
 	}
 	if found != "" {
