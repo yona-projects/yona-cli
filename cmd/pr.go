@@ -189,7 +189,7 @@ func newPRCreateCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "풀 리퀘스트 #%d 생성됨: %s\n", pr.Number, pr.Title)
+			fmt.Fprintf(cmd.OutOrStdout(), "풀 리퀘스트 #%d 생성됨: %s\n", pr.Number, oneLine(pr.Title))
 			return nil
 		},
 	}

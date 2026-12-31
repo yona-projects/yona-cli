@@ -1,6 +1,9 @@
 package cmd
 
 import (
+	"context"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -66,6 +69,7 @@ func TestEmptyValues_AreRejectedBeforeAnyRequest(t *testing.T) {
 		{[]string{"team", "list", "acme", "--token", ""}, "--token"}, {[]string{"team", "list", "acme", "--server", ""}, "--server"}, {[]string{"issue", "list", "-R", ""}, "--repo"},
 		{[]string{"admin", "webhook", "create", "-R", "a/b", "--url", "https://ci.example/", "--secret", ""}, "--secret"},
 		{[]string{"team", "member", "remove", "acme/ux", " "}, "비어 있습니다"}, {[]string{"team", "list", ""}, "비어 있습니다"},
+		{[]string{"pr", "edit", "5", "-R", "a/b", "--add-reviewer", ",bob"}, "--add-reviewer"},
 		{[]string{"pr", "edit", "5", "-R", "a/b", "--body", "x", "--add-reviewer", "acme/"}, "<조직>/<팀>"}, {[]string{"pr", "edit", "5", "-R", "a/b", "--body", "x", "--remove-reviewer", "carol,/ux"}, "<조직>/<팀>"},
 		{[]string{"tag", "create", "v1", "-R", "a/b", "--message", ""}, "--message"}, {[]string{"team", "view", "acme/ "}, "<조직>/<팀>"}, {[]string{"team", "view", " /ux"}, "<조직>/<팀>"}, {[]string{"team", "project", "add", "acme/ux", "acme/ ", "--permission", "read"}, "프로젝트"},
 		{[]string{""}, "비어 있습니다"}, {[]string{"issue", "view", "5", "-R", "/backend/web"}, "owner/project"}, {[]string{"issue", "view", "5", "-R", "acme//web"}, "owner/project"}, {[]string{"team", "view", "/acme/ux"}, "<조직>/<팀>"}, {[]string{"team", "view", "acme//ux"}, "<조직>/<팀>"},
@@ -560,6 +564,8 @@ func TestHelp_ShowsSubcommandAndRejectsUnknownNames(t *testing.T) {
 		_, err := runCLI(t, "", args...)
 		assert.ErrorContains(t, err, "delte", args)
 	}
+	_, err = runCLI(t, "", "team", "help", "delete", "--yes")
+	assert.ErrorContains(t, err, "--yes")
 	short, err := runCLI(t, "", "help")
 	require.NoError(t, err)
 	long, err := runCLI(t, "", "--help")
@@ -590,34 +596,109 @@ func TestLogin_CleansCodeAndChecksAddress(t *testing.T) {
 	assert.Empty(t, opened)
 }
 
-// http.Client는 하위 도메인에도 토큰을 보낸다. 다른 호스트로 가는 읽는 요청에서는 토큰을 뺀다. 호스트 이름은 대소문자를 가리지 않는다.
-func TestRedirects_DropTokenForOtherHosts(t *testing.T) {
-	isolateConfigDir(t)
-	seen := map[string]string{}
-	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		seen[r.Method+" "+strings.Split(r.Host, ":")[0]] = r.Header.Get("Authorization")
-		_, _ = w.Write([]byte(`{"result":[]}`))
-	}))
-	t.Cleanup(target.Close)
-	port := target.URL[strings.LastIndex(target.URL, ":"):]
-	front := func(host string) string {
-		return strings.Replace(redirectTo(t, "http://"+host+port, http.StatusFound).URL, "127.0.0.1", "localhost", 1)
-	}
-	_, err := runCLI(t, "", "team", "list", "acme", "--server", front("sub.localhost"), "--token", "SECRET")
-	require.NoError(t, err)
-	assert.Equal(t, map[string]string{"GET sub.localhost": ""}, seen)
+// onLoopback은 시험 동안 모든 호스트 이름을 이 컴퓨터로 보낸다. 이름을 어떻게 푸는지는 컴퓨터마다 다르다.
+func onLoopback(t *testing.T) {
+	t.Helper()
+	original := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = original })
+	http.DefaultTransport = &http.Transport{DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+		_, port, err := net.SplitHostPort(address)
+		if err != nil {
+			return nil, err
+		}
+		return (&net.Dialer{}).DialContext(ctx, network, "127.0.0.1:"+port)
+	}}
+}
 
-	mux := http.NewServeMux()
-	server := httptest.NewServer(mux)
-	t.Cleanup(server.Close)
-	lower := strings.Replace(server.URL, "127.0.0.1", "localhost", 1)
-	mux.HandleFunc("/new/", func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "token SECRET", r.Header.Get("Authorization"))
+// 다른 호스트로 가는 읽는 요청에는 토큰도, 사용자가 준 헤더도 보내지 않는다. http.Client는 하위 도메인에는 토큰을, 모든
+// 호스트에 다른 헤더를 보낸다. 같은 호스트인지는 대소문자, 끝의 점, 국제화 이름의 표기를 가리지 않고 본다.
+func TestRedirects_DropCredentialsForOtherHosts(t *testing.T) {
+	isolateConfigDir(t)
+	onLoopback(t)
+	var got http.Header
+	var target string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/new/") {
+			http.Redirect(w, r, target+"/new"+r.URL.EscapedPath(), http.StatusPermanentRedirect)
+			return
+		}
+		got = r.Header
 		_, _ = w.Write([]byte(`{"result":` + designJSON + `}`))
-	})
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, lower+"/new"+r.URL.EscapedPath(), http.StatusPermanentRedirect)
-	})
-	_, err = runCLI(t, "", "team", "create", "acme/ux", "--server", strings.Replace(lower, "localhost", "LocalHost", 1), "--token", "SECRET")
+	}))
+	t.Cleanup(server.Close)
+	port := server.URL[strings.LastIndex(server.URL, ":"):]
+	secret := []string{"--token", "SECRET", "-H", "Yona-Token: SECRET", "-H", "Cookie: a=SECRET"}
+	for _, host := range []string{"files.y.example", "other.example"} {
+		target = "http://" + host + port
+		_, err := runCLI(t, "", append([]string{"api", "/x", "--server", "http://y.example" + port}, secret...)...)
+		require.NoError(t, err)
+		assert.NotContains(t, fmt.Sprint(got), "SECRET", host)
+	}
+	for from, to := range map[string]string{"Y.example": "y.example", "y.example.": "y.example", "한글.example": "xn--bj0bj06e.example"} {
+		target = "http://" + to + port
+		_, err := runCLI(t, "", append([]string{"api", "-X", "POST", "/x", "--server", "http://" + from + port}, secret...)...)
+		require.NoError(t, err, from)
+		assert.Equal(t, []string{"token SECRET", "SECRET"}, []string{got.Get("Authorization"), got.Get("Yona-Token")}, from)
+	}
+	target = "http://evil\u202emoc.example" + port
+	_, err := runCLI(t, "", "team", "create", "acme/ux", "--server", "http://y.example"+port, "--token", "t")
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "\u202e")
+}
+
+// Location이 없는 3xx는 http.Client가 넘김으로 보지 않고 그대로 돌려준다. 성공이 아니다.
+func TestRedirectWithoutLocation_IsFailure(t *testing.T) {
+	isolateConfigDir(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusFound) }))
+	t.Cleanup(server.Close)
+	file := filepath.Join(t.TempDir(), "a.txt")
+	require.NoError(t, os.WriteFile(file, []byte("x"), 0o600))
+	for _, args := range [][]string{{"team", "delete", "acme/ux", "--yes"}, {"wiki", "file", "a", "-R", "a/b"}, {"wiki", "attach", file, "-R", "a/b"}, {"api", "-X", "POST", "/x"}} {
+		_, err := runCLI(t, "", append(args, "--server", server.URL, "--token", "t")...)
+		assert.ErrorContains(t, err, "302", args)
+	}
+}
+
+// 설정 파일을 읽을 수 없으면 토큰을 발급받기 전에 알린다. 승인을 기다리는 동안 잠깐 끊긴 연결은 다시 시도한다.
+func TestLogin_ChecksConfigFirstAndSurvivesNetworkError(t *testing.T) {
+	isolateConfigDir(t)
+	server := newFakeYona(t)
+	defer server.Close()
+	require.NoError(t, os.WriteFile(filepath.Join(os.Getenv(config.ConfigDirEnvVar), "config.yml"), []byte("a: [b"), 0o600))
+	_, err := runCLI(t, "", "auth", "login", "--server", server.URL)
+	require.Error(t, err)
+	assert.Empty(t, server.DeviceForms)
+
+	isolateConfigDir(t)
+	failures := 2
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/oauth/token") && failures > 0 {
+			failures--
+			connection, _, err := w.(http.Hijacker).Hijack()
+			if err == nil {
+				_ = connection.Close()
+			}
+			return
+		}
+		server.Config.Handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(front.Close)
+	_, err = runCLI(t, "", "auth", "login", "--server", front.URL)
 	assert.NoError(t, err)
+	assert.Zero(t, failures)
+}
+
+func TestCreatedNames_AreCleaned(t *testing.T) {
+	isolateConfigDir(t)
+	server, _ := newTeamServer(t, map[string]string{
+		"POST /owners/a/projects/b/pullrequests": `{"number":1,"title":"가\u001b[2K\n나"}`, "POST /owners/a/projects/b/issues": `[{"status":201,"location":"/a/b/issue/1"}]`, "POST /owners/a/projects/b/wiki/files": `{"file":{"name":"a","markdown":"![\u001b[2K]()"}}`,
+	})
+	file := filepath.Join(t.TempDir(), "a.txt")
+	require.NoError(t, os.WriteFile(file, []byte("x"), 0o600))
+	for _, args := range [][]string{{"pr", "create", "-R", "a/b", "--title", "t", "--from", "a/b", "--from-branch", "x", "--to-branch", "y"}, {"issue", "create", "-R", "a/b", "--title", "가\x1b[2K\n나"}, {"wiki", "attach", file, "-R", "a/b"}} {
+		out, err := runCLI(t, "", append(args, "--server", server.URL, "--token", "t")...)
+		require.NoError(t, err, args)
+		assert.NotContains(t, out, "\x1b", args)
+		assert.Equal(t, 1, strings.Count(out, "\n"), args)
+	}
 }

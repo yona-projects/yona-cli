@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/yona-projects/yona-cli/internal/textsafe"
+	"golang.org/x/net/idna"
 )
 
 // apiPrefix는 서버의 외부 REST 공통 접두사다. 모든 REST 경로가 이 아래에 있다(`yona api <path>`
@@ -62,22 +63,38 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 		return fmt.Errorf("서버가 주소를 열 번 넘게 넘겼습니다")
 	}
 	first := via[0]
-	sameHost := strings.EqualFold(req.URL.Hostname(), first.URL.Hostname())
+	sameHost := SameHost(req.URL, first.URL)
 	if first.URL.Scheme == "https" && req.URL.Scheme != "https" || sameHost && !sameService(first.URL, req.URL) {
 		return redirected(req)
 	}
 	reading := first.Method == http.MethodGet || first.Method == http.MethodHead
 	if reading && !sameHost {
-		// http.Client는 하위 도메인에도 토큰을 보낸다. 다른 서버이므로 뺀다.
-		req.Header.Del("Authorization")
+		// http.Client는 하위 도메인에는 토큰을, 모든 호스트에 다른 헤더(`Yona-Token` 등)를 보낸다. 다른 서버이므로 뺀다.
+		for name := range req.Header {
+			if name != "Accept" && name != "User-Agent" {
+				req.Header.Del(name)
+			}
+		}
 	} else if first.Header.Get("Authorization") != "" {
-		// 대소문자만 다른 같은 호스트에는 http.Client가 토큰을 빼므로 되돌린다.
+		// 표기만 다른 같은 호스트에는 http.Client가 토큰을 빼므로 되돌린다.
 		req.Header.Set("Authorization", first.Header.Get("Authorization"))
 	}
 	if reading || sameHost && req.Method == first.Method {
 		return nil
 	}
 	return redirected(req)
+}
+
+// SameHost는 두 주소의 호스트가 같으면 참이다. 대소문자, 끝의 점, 국제화 이름의 표기(`한글.example`과
+// `xn--….example`)는 가리지 않는다.
+func SameHost(a, b *url.URL) bool { return hostKey(a.Hostname()) == hostKey(b.Hostname()) }
+
+func hostKey(host string) string {
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	if ascii, err := idna.Lookup.ToASCII(host); err == nil {
+		return ascii
+	}
+	return host
 }
 
 // sameService는 두 주소의 포트가 같거나, 기본 포트의 http에서 기본 포트의 https로 올라가는 것이면 참이다.
@@ -99,8 +116,15 @@ func Port(u *url.URL) string {
 // refuseRedirect는 읽는 요청도 넘겨지면 오류로 끝낸다. 로그인이 저장할 주소를 확인할 때 쓴다.
 func refuseRedirect(req *http.Request, _ []*http.Request) error { return redirected(req) }
 
+// RedirectError는 따라가지 않은 넘김이다.
+type RedirectError struct{ target string }
+
+func (e *RedirectError) Error() string {
+	return fmt.Sprintf("서버가 %s(으)로 넘겨 따라가지 않았습니다. 서버의 주소가 바뀌었으면 --server나 로그인한 서버의 주소를 고치세요. 바꾸는 요청이었으면 이미 처리되었을 수 있으니 결과를 확인하세요", e.target)
+}
+
 func redirected(req *http.Request) error {
-	return fmt.Errorf("서버가 %s://%s%s(으)로 넘겨 따라가지 않았습니다. 서버의 주소가 바뀌었으면 --server나 로그인한 서버의 주소를 고치세요. 바꾸는 요청이었으면 이미 처리되었을 수 있으니 결과를 확인하세요", req.URL.Scheme, req.URL.Host, textsafe.Printable(req.URL.EscapedPath()))
+	return &RedirectError{req.URL.Scheme + "://" + textsafe.VisibleName(req.URL.Host) + textsafe.Printable(req.URL.EscapedPath())}
 }
 
 // RefusingRedirects는 넘겨지면 오류로 끝나는 Client다.
@@ -197,8 +221,12 @@ func (c *Client) RawRequest(ctx context.Context, method, path string, body io.Re
 	return resp, data, nil
 }
 
+// Failed는 성공(2xx)이 아닌 상태다. Location이 없는 3xx는 http.Client가 넘김으로 보지 않고 그대로 돌려주는데, 아무것도 처리되지
+// 않은 것이므로 실패로 본다.
+func Failed(status int) bool { return status < 200 || status > 299 }
+
 // DoJSON은 JSON 본문(reqBody, nil 가능)을 보내고 JSON 응답을 out에 디코딩한다(out이 nil이면
-// 디코딩하지 않음). 4xx/5xx 응답은 *APIError로 반환한다.
+// 디코딩하지 않음). 2xx가 아닌 응답은 *APIError로 반환한다.
 func (c *Client) DoJSON(ctx context.Context, method, path string, reqBody interface{}, out interface{}) error {
 	var reader io.Reader
 	headers := map[string]string{"Accept": "application/json"}
@@ -215,7 +243,7 @@ func (c *Client) DoJSON(ctx context.Context, method, path string, reqBody interf
 	if err != nil {
 		return err
 	}
-	if resp.StatusCode >= 400 {
+	if Failed(resp.StatusCode) {
 		return &APIError{Method: method, Path: path, StatusCode: resp.StatusCode, Body: string(data)}
 	}
 	if out != nil && len(bytes.TrimSpace(data)) > 0 {
@@ -232,7 +260,7 @@ func (c *Client) DownloadRaw(ctx context.Context, path string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if resp.StatusCode >= 400 {
+	if Failed(resp.StatusCode) {
 		return nil, &APIError{Method: http.MethodGet, Path: path, StatusCode: resp.StatusCode, Body: string(data)}
 	}
 	return data, nil
@@ -258,7 +286,7 @@ func (c *Client) UploadMultipart(ctx context.Context, path, fieldName, fileName 
 	if err != nil {
 		return nil, err
 	}
-	if resp.StatusCode >= 400 {
+	if Failed(resp.StatusCode) {
 		return data, &APIError{Method: http.MethodPost, Path: path, StatusCode: resp.StatusCode, Body: string(data)}
 	}
 	return data, nil

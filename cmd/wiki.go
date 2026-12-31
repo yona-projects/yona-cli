@@ -368,7 +368,7 @@ func newWikiAttachCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Fprintln(cmd.OutOrStdout(), uploaded.Markdown)
+			fmt.Fprintln(cmd.OutOrStdout(), oneLine(uploaded.Markdown))
 			return nil
 		},
 	}

@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -28,56 +29,76 @@ func RemoteOriginURL(ctx context.Context) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-// ParseOwnerProject는 yona clone URL(TemplateHelper.getCloneUrl() 참고, 형식
-// "scheme://[user@]host[:port]/{owner}/{project}[.git]")과, git@host:owner/project.git 같은
-// scp 스타일 SSH URL을 모두 지원해 owner/project를 뽑아낸다. server(로그인한 서버의 주소)의 저장소이면 마지막
-// 조각을 프로젝트, 앞의 모두를 소유자로 본다. 서브 조직의 저장소는 `조직/서브조직/프로젝트`이기 때문이다. HTTP
-// 주소에는 서버의 하위 경로가 붙으므로 떼고 읽고, SSH 주소에는 붙지 않으므로 그대로 읽는다. 다른 서버의 저장소이거나
-// server가 비어 있으면 마지막 두 조각만 본다.
-func ParseOwnerProject(remoteURL, server string) (owner string, project string, err error) {
-	trimmed := strings.TrimSpace(remoteURL)
-	if trimmed == "" {
-		return "", "", fmt.Errorf("빈 remote URL입니다")
-	}
+// remote는 origin 주소를 읽은 것이다.
+type remote struct {
+	web  bool     // http나 https이다
+	at   *url.URL // 호스트와 포트. 사용자 정보는 없다
+	path string   // 앞뒤의 `/`와 `.git`을 뺀 경로
+}
 
-	base, err := url.Parse(server)
-	if err != nil {
-		base = &url.URL{}
-	}
-	var path, shown string // shown은 오류에 적을 주소다. 주소에 든 토큰은 적지 않는다.
-	known := false
-	if strings.Contains(trimmed, "://") {
-		u, err := url.Parse(trimmed)
+// userInfo는 주소의 `user:password@`이다. 비밀번호에 `%`나 `@`가 그대로 들어 있기도 해서 읽기 전에 뗀다.
+var userInfo = regexp.MustCompile(`^([a-zA-Z][a-zA-Z0-9+.-]*://)[^/]*@`)
+
+func parseRemote(address string) (remote, error) {
+	address = userInfo.ReplaceAllString(strings.TrimSpace(address), "$1")
+	clean := func(path string) string { return strings.TrimSuffix(strings.Trim(path, "/"), ".git") }
+	if strings.Contains(address, "://") {
+		u, err := url.Parse(address)
 		if err != nil {
-			return "", "", fmt.Errorf("remote URL의 형식이 올바르지 않습니다")
+			return remote{}, fmt.Errorf("remote URL의 형식이 올바르지 않습니다")
 		}
-		path = strings.Trim(u.Path, "/")
-		address := *u
-		address.User = nil // 토큰을 사용자 이름 자리에 넣기도 한다
-		shown = address.String()
-		sameHost := base.Host != "" && strings.EqualFold(base.Hostname(), u.Hostname())
-		if u.Scheme != "http" && u.Scheme != "https" {
-			known = sameHost
-		} else if prefix := strings.Trim(base.Path, "/"); sameHost && samePort(base, u) && (prefix == "" || strings.HasPrefix(path, prefix+"/")) {
-			known, path = true, strings.TrimPrefix(strings.TrimPrefix(path, prefix), "/")
-		}
-	} else if before, after, ok := strings.Cut(trimmed, ":"); ok && !strings.Contains(before, "/") {
+		return remote{web: u.Scheme == "http" || u.Scheme == "https", at: u, path: clean(u.Path)}, nil
+	}
+	if before, after, ok := strings.Cut(address, ":"); ok && !strings.Contains(before, "/") {
 		// git@host:owner/project.git 같은 scp 스타일 SSH URL. 서버가 이름의 한글을 %로 적어 준다.
 		if decoded, err := url.PathUnescape(after); err == nil {
 			after = decoded
 		}
-		path, shown = strings.Trim(after, "/"), trimmed
-		known = base.Host != "" && strings.EqualFold(base.Hostname(), before[strings.LastIndex(before, "@")+1:])
-	} else {
-		path, shown = strings.Trim(trimmed, "/"), trimmed
+		return remote{at: &url.URL{Scheme: "ssh", Host: before[strings.LastIndex(before, "@")+1:]}, path: clean(after)}, nil
 	}
+	return remote{at: &url.URL{}, path: clean(address)}, nil
+}
 
-	segments := strings.Split(strings.TrimSuffix(path, ".git"), "/")
+// under는 server의 저장소이면 소유자와 프로젝트의 경로를 돌려준다. HTTP 주소에는 서버의 하위 경로가 붙으므로 떼고,
+// SSH 주소에는 붙지 않으므로 그대로 둔다.
+func (r remote) under(server string) (path string, ok bool) {
+	base, err := url.Parse(server)
+	if err != nil || base.Host == "" || r.at.Host == "" || !api.SameHost(base, r.at) {
+		return "", false
+	}
+	if !r.web {
+		return r.path, true
+	}
+	prefix := strings.Trim(base.Path, "/")
+	if !samePort(base, r.at) || prefix != "" && !strings.HasPrefix(r.path, prefix+"/") {
+		return "", false
+	}
+	return strings.TrimPrefix(strings.TrimPrefix(r.path, prefix), "/"), true
+}
+
+// ParseOwnerProject는 yona clone URL(TemplateHelper.getCloneUrl() 참고, 형식
+// "scheme://[user@]host[:port]/{owner}/{project}[.git]")과, git@host:owner/project.git 같은
+// scp 스타일 SSH URL을 모두 지원해 owner/project를 뽑아낸다. server(로그인한 서버의 주소)의 저장소이면 마지막
+// 조각을 프로젝트, 앞의 모두를 소유자로 본다. 서브 조직의 저장소는 `조직/서브조직/프로젝트`이기 때문이다. 다른 서버의
+// 저장소이거나 server가 비어 있으면 마지막 두 조각만 본다. 오류에는 주소에 든 토큰을 적지 않는다.
+func ParseOwnerProject(remoteURL, server string) (owner string, project string, err error) {
+	if strings.TrimSpace(remoteURL) == "" {
+		return "", "", fmt.Errorf("빈 remote URL입니다")
+	}
+	r, err := parseRemote(remoteURL)
+	if err != nil {
+		return "", "", err
+	}
+	path, known := r.under(server)
+	if !known {
+		path = r.path
+	}
+	segments := strings.Split(path, "/")
 	if n := len(segments); !known && n > 2 {
 		segments = segments[n-2:]
 	}
 	if len(segments) < 2 || slices.Contains(segments, "") {
-		return "", "", fmt.Errorf("remote URL에서 owner/project를 알아낼 수 없습니다: %q", shown)
+		return "", "", fmt.Errorf("remote URL에서 owner/project를 알아낼 수 없습니다 (호스트 %q, 경로 %q)", r.at.Host, r.path)
 	}
 	last := len(segments) - 1
 	return strings.Join(segments[:last], "/"), segments[last], nil
@@ -89,14 +110,32 @@ func samePort(a, b *url.URL) bool {
 	return api.Port(a) == api.Port(b) || standard(api.Port(a)) && standard(api.Port(b))
 }
 
-// DetectRepo는 현재 디렉터리의 git origin remote로부터 owner/project를 자동감지한다.
-// server는 로그인한 서버의 주소이고 비워도 된다([ParseOwnerProject]). --repo/-R이 없을 때 이 함수를 호출하고, 실패하면 호출자가 "--repo 필수" 오류로 폴백해야 한다.
-func DetectRepo(ctx context.Context, server string) (owner string, project string, err error) {
-	remote, err := RemoteOriginURL(ctx)
+// DetectRepo는 현재 디렉터리의 git origin remote로부터 owner/project를 자동감지한다. server는 요청을 보낼 서버의
+// 주소이고 비워도 된다([ParseOwnerProject]). --repo/-R이 없을 때 이 함수를 호출하고, 실패하면 호출자가 "--repo 필수"
+// 오류로 폴백해야 한다.
+//
+// 저장소가 다른 서버의 것이면 오류다. 그대로 두면 server에 있는 이름이 같은 다른 프로젝트를 다룬다. SSH 주소는 별칭이나
+// 다른 이름으로 접속하기도 하므로 others(로그인한 서버들) 가운데 다른 서버의 것이 분명할 때만 멈춘다.
+func DetectRepo(ctx context.Context, server string, others []string) (owner string, project string, err error) {
+	address, err := RemoteOriginURL(ctx)
 	if err != nil {
 		return "", "", err
 	}
-	return ParseOwnerProject(remote, server)
+	r, err := parseRemote(address)
+	if err != nil {
+		return "", "", err
+	}
+	if _, known := r.under(server); server != "" && !known {
+		for _, other := range others {
+			if _, belongs := r.under(other); belongs {
+				return "", "", fmt.Errorf("이 저장소는 %s의 것인데 지금 서버는 %s입니다. --server %s를 주거나 yona server use로 바꾸세요", other, server, other)
+			}
+		}
+		if r.web {
+			return "", "", fmt.Errorf("이 저장소(%s)는 지금 서버(%s)의 것이 아닙니다", r.at.Host, server)
+		}
+	}
+	return ParseOwnerProject(address, server)
 }
 
 // FetchBranch는 "git fetch <remoteURL> <branch>"를 현재 디렉터리에서 실행한다("yona pr checkout"의

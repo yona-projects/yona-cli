@@ -106,7 +106,7 @@ func describeDeviceError(path string, status int, data []byte) error {
 
 // PollDeviceToken은 사용자가 승인할 때까지 기기 코드를 토큰으로 바꿔 보며 기다린다(RFC 8628 3.5).
 // 서버가 알려 준 간격(code.Interval, 기본 5초)마다 부르고, slow_down을 받으면 간격을 5초 늘린다.
-// 거절은 ErrDeviceAccessDenied, 만료는 ErrDeviceExpired다. 기다린 시간이 ExpiresIn을 넘기거나 ctx가 끝나도 멈춘다.
+// 거절은 ErrDeviceAccessDenied, 만료는 ErrDeviceExpired다. 기다린 시간이 ExpiresIn을 넘기거나 ctx가 끝나도 멈춘다. 연결이 끊긴 것은 만료될 때까지 다시 시도한다.
 // sleep은 대기를 바꿔 끼우는 자리다(nil이면 time.Sleep).
 func PollDeviceToken(ctx context.Context, baseURL string, code *DeviceCode, sleep func(time.Duration)) (*DeviceToken, error) {
 	if sleep == nil {
@@ -129,7 +129,13 @@ func PollDeviceToken(ctx context.Context, baseURL string, code *DeviceCode, slee
 		}
 		status, data, err := postDeviceForm(ctx, baseURL, deviceTokenPath, url.Values{"grant_type": {deviceGrantType}, "device_code": {code.DeviceCode}})
 		if err != nil {
-			return nil, err
+			// 승인을 기다리는 동안 연결이 잠깐 끊겨도 코드는 그대로 쓸 수 있다. 만료될 때까지 간격을 늘려 다시 묻는다.
+			var refused *RedirectError
+			if ctx.Err() != nil || limit <= 0 || errors.As(err, &refused) {
+				return nil, err
+			}
+			interval += 5 * time.Second
+			continue
 		}
 		if status == http.StatusOK {
 			var out DeviceToken

@@ -3,6 +3,7 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -51,10 +52,14 @@ func resolveRepo(cmd *cobra.Command, repo string) (owner string, project string,
 		option = flag.Value.String()
 	}
 	server, _ := config.ResolveServer(option)
-	owner, project, err = gitutil.DetectRepo(cmd.Context(), server)
+	var loggedIn []string
+	if cfg, err := config.Load(); err == nil {
+		loggedIn = slices.Sorted(maps.Keys(cfg.Hosts))
+	}
+	owner, project, err = gitutil.DetectRepo(cmd.Context(), server, loggedIn)
 	if err != nil {
 		return "", "", fmt.Errorf("--repo(-R) 값이 필요합니다 — 현재 디렉터리에서 대상 프로젝트를 자동감지할 수 없습니다"+
-			"(git 저장소가 아니거나 origin remote가 없음): %w", err)
+			": %w", err)
 	}
 	return owner, project, nil
 }

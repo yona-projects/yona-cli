@@ -70,6 +70,11 @@ func newAuthLoginCmd(ctx *cmdContext) *cobra.Command {
 			if server = config.CleanAddress(server); server == "" {
 				return config.ErrBlankAddress
 			}
+			// 설정 파일을 읽을 수 없으면 토큰을 발급받아도 저장하지 못하므로 먼저 읽는다.
+			cfg, err := config.Load()
+			if err != nil {
+				return err
+			}
 			out := cmd.OutOrStdout()
 
 			token := strings.TrimSpace(tokenFlag)
@@ -101,10 +106,6 @@ func newAuthLoginCmd(ctx *cmdContext) *cobra.Command {
 				return fmt.Errorf("토큰 주인을 확인할 수 없습니다: %w", err)
 			}
 
-			cfg, err := config.Load()
-			if err != nil {
-				return err
-			}
 			cfg.SetHostUser(server, token, user.LoginID)
 			if err := config.Save(cfg); err != nil {
 				return err

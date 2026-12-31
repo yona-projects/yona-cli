@@ -188,7 +188,7 @@ func newIssueCreateCmd(ctx *cmdContext) *cobra.Command {
 					return fmt.Errorf("이슈 #%d은(는) 만들었지만 담당자나 라벨을 붙이지 못했습니다: %w", number, err)
 				}
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "이슈 #%d 생성됨: %s\n", number, title)
+			fmt.Fprintf(cmd.OutOrStdout(), "이슈 #%d 생성됨: %s\n", number, oneLine(title))
 			return nil
 		},
 	}

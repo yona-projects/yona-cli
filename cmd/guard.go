@@ -58,7 +58,7 @@ func guard(root *cobra.Command) {
 	}
 	// 묶음이 모르는 옵션을 만났을 때 앞에 이름이 있으면 그 이름이 틀린 것이다(`team delte acme/ux --yes`).
 	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
-		if names := cmd.Flags().Args(); len(cmd.Commands()) > 0 && len(names) > 0 {
+		if names := cmd.Flags().Args(); len(cmd.Commands()) > 0 && len(names) > 0 && names[0] != "help" {
 			return unknownCommand(cmd, names[0])
 		}
 		return err
@@ -214,8 +214,12 @@ func rejectBlankFlags(cmd *cobra.Command) error {
 			return
 		}
 		for _, value := range values {
-			if strings.TrimSpace(value) == "" || (commaSeparated[f.Name] && len(splitList([]string{value})) == 0) {
-				found = fmt.Errorf("--%s 값이 비어 있습니다", f.Name)
+			parts := []string{value}
+			if commaSeparated[f.Name] {
+				parts = strings.Split(value, ",")
+			}
+			if slices.ContainsFunc(parts, func(part string) bool { return strings.TrimSpace(part) == "" }) {
+				found = fmt.Errorf("--%s 값이 비어 있습니다 (입력값: %q)", f.Name, value)
 			}
 		}
 	})

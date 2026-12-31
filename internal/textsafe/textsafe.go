@@ -65,12 +65,12 @@ func hidden(runes []rune, i int) bool {
 		return false
 	case r == '\r':
 		return i+1 < len(runes) && at(i+1) != '\n'
-	case r == 0xFE0F: // 앞 글자를 그림으로 보이게 한다
+	case r == 0xFE0F, r == 0xFE0E: // 앞 글자를 그림이나 글자 모양으로 보이게 한다
 		return !pictured(at(i-1)) && !strings.ContainsRune("0123456789#*‼⁉ℹ〰", at(i-1))
 	case r == 0x200D: // 그림 문자 둘을 하나로 잇는다
 		before := at(i-1) == 0xFE0F && pictured(at(i-2)) || skinTone(at(i-1)) || unicode.Is(unicode.So, at(i-1))
-		return !before || !unicode.Is(unicode.So, at(i+1))
-	case r == 0x200C, r >= 0xFE00 && r < 0xFE0F:
+		return !before || !pictured(at(i+1))
+	case r == 0x200C, r >= 0xFE00 && r < 0xFE0E:
 		return true
 	default:
 		return unicode.IsControl(r) || misleading(r)

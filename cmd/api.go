@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/yona-projects/yona-cli/internal/api"
 )
 
 // yona-wiki P3-02 Step10 — gh api와 동일한 컨셉의 저수준 원시 HTTP 호출 명령. 아직 CLI가 감싸지
@@ -63,7 +64,7 @@ func newAPICmd(ctx *cmdContext) *cobra.Command {
 			}
 
 			fmt.Fprintln(cmd.OutOrStdout(), verbatim(cmd, string(data)))
-			if resp.StatusCode >= 400 {
+			if api.Failed(resp.StatusCode) {
 				return fmt.Errorf("HTTP %d", resp.StatusCode)
 			}
 			return nil
