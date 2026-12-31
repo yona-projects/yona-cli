@@ -184,5 +184,5 @@ func pathOnServer(full *url.URL, server string) (string, error) {
 			return "/" + rest, nil
 		}
 	}
-	return "", fmt.Errorf("주소가 아니라 /-_-api/v1/user 같은 경로만 받습니다. 다른 서버이면 --server로 정하세요 (지금 서버: %s)", server)
+	return "", fmt.Errorf("%s://%s은(는) 지금 서버(%s)의 주소가 아닙니다. 다른 서버이면 --server로 정하거나 /-_-api/v1/user 같은 경로만 주세요", full.Scheme, full.Host, server)
 }

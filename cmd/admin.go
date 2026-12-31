@@ -102,7 +102,7 @@ func newAdminBackupImportCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			result, err := client.ImportBackup(cmd.Context(), args[0], file)
+			result, err := client.ImportBackup(cmd.Context(), "backup.json", file)
 			if err != nil {
 				var apiErr *api.APIError
 				if errors.As(err, &apiErr) && apiErr.StatusCode < 500 {

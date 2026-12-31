@@ -49,7 +49,7 @@ func TestAPI_AcceptsFullAddressOfSameServer(t *testing.T) {
 	assert.Equal(t, "/-_-api/v1/user", path)
 	path = ""
 	_, err = runCLI(t, "", "api", "https://other.example.com/-_-api/v1/user", "--server", server.URL, "--token", "t")
-	assert.ErrorContains(t, err, "경로만")
+	assert.ErrorContains(t, err, "주소가 아닙니다")
 	assert.Empty(t, path)
 }
 

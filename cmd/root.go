@@ -177,14 +177,15 @@ func arrange(args []string, root *cobra.Command, completing bool) ([]string, err
 			}
 			continue
 		}
+		if cmd == root && arg == "completion" {
+			return args[at:], nil // 셸의 스크립트를 내는 명령은 앞의 옵션을 쓰지 않는다
+		}
 		next, rest := descend(cmd, []string{arg})
 		switch {
 		case len(rest) > 0 && first == "":
 			return args, nil
 		case len(rest) > 0 && arg == "help":
 			return slices.Concat(names, args[at:]), nil
-		case len(rest) > 0 && cmd == root && arg == "completion":
-			return args[at:], nil
 		case len(rest) > 0:
 			return nil, unknownCommand(cmd, arg)
 		}
@@ -253,7 +254,11 @@ func replaceAlias(args []string, root *cobra.Command) ([]string, error) {
 	// 별칭에 든 옵션보다 사용자가 적은 옵션이 뒤에 와야 이긴다. 별칭이 정한 다른 프로젝트나 서버를 고치지 않게 한다
 	end := slices.Index(words, "--")
 	if end < 0 {
-		end = len(words)
+		if end = len(words); end > 0 && strings.HasPrefix(words[end-1], "-") {
+			if last, joined := leadingOption(root, words[end-1]); last != nil && !joined && last.NoOptDefVal == "" {
+				end-- // 별칭의 끝이 값을 기다리는 옵션이면 뒤에 적은 것이 그 값이다
+			}
+		}
 	}
 	return slices.Concat(words[:end], args[:at], words[end:], args[at+1:]), nil
 }
