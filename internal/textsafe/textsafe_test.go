@@ -25,6 +25,7 @@ func TestTextsafe(t *testing.T) {
 		{"화살표를 잇는 그림과 글자 모양", "🙂\u200d↔\ufe0f ↩\ufe0e a\ufe0e", "🙂\u200d↔\ufe0f ↩\ufe0e a\ufe0e", "🙂\u200d↔\ufe0f ↩\ufe0e a\ufe0e", "🙂\u200d↔\ufe0f ↩\ufe0e a<U+FE0E>"},
 		{"그 밖의 보이지 않는 문자", "a\u034fb\u17b4\u180b\u180f\u2800\ufff9\U0001d173\U000e0080", "ab ", "ab", "a<U+034F>b<U+17B4><U+180B><U+180F><U+2800><U+FFF9><U+1D173><U+E0080>"},
 		{"낱말을 가르는 문자", "a\u2028b\u2029c\rd\u2800e", "a\nb\nc\nd e", "a b c d e", "a<U+2028>b<U+2029>c<U+000D>d<U+2800>e"},
+		{"그 밖의 줄 나눔", "a\vb\fc\u0085d", "a\nb\nc\nd", "a b c d", "a<U+000B>b<U+000C>c<U+0085>d"},
 		{"노래 기호", "〽\ufe0f", "〽\ufe0f", "〽\ufe0f", "〽\ufe0f"},
 		{"그림 문자", "👨\u200d👩", "👨\u200d👩", "👨\u200d👩", "👨\u200d👩"},
 	} {

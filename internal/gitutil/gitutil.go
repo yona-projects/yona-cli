@@ -6,6 +6,7 @@ package gitutil
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"os/exec"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/yona-projects/yona-cli/internal/api"
 	"github.com/yona-projects/yona-cli/internal/config"
+	"github.com/yona-projects/yona-cli/internal/textsafe"
 )
 
 // RemoteOriginURL은 현재 작업 디렉터리에서 "git remote get-url origin"을 실행한다. git이 없거나
@@ -39,12 +41,12 @@ type remote struct {
 // userInfo는 주소의 `user:password@`이다. 비밀번호에 `%`나 `@`가 그대로 들어 있기도 해서 읽기 전에 뗀다.
 var userInfo = regexp.MustCompile(`^([a-zA-Z][a-zA-Z0-9+.-]*://)[^/]*@`)
 
+// bracketed는 대괄호를 쓴 scp 형식이다: `git@[::1]:경로`, `[git@host:2222]:경로`.
+var bracketed = regexp.MustCompile(`^(?:[^@/\[]*@)?\[([^/\]]+)\]:(.*)$`)
+
 func parseRemote(address string) (remote, error) {
 	address = userInfo.ReplaceAllString(strings.TrimSpace(address), "$1")
-	// 위키의 저장소는 `프로젝트.wiki.git`이다. 서버는 `.wiki`로 끝나는 프로젝트 이름을 받지 않는다
-	clean := func(path string) string {
-		return strings.TrimSuffix(strings.TrimSuffix(strings.Trim(path, "/"), ".git"), ".wiki")
-	}
+	clean := func(path string) string { return strings.TrimSuffix(strings.Trim(path, "/"), ".git") }
 	if strings.Contains(address, "://") {
 		u, err := url.Parse(address)
 		if err != nil {
@@ -53,9 +55,11 @@ func parseRemote(address string) (remote, error) {
 		return remote{web: u.Scheme == "http" || u.Scheme == "https", at: u, path: clean(u.Path)}, nil
 	}
 	before, after, ok := strings.Cut(address, ":")
-	if user, _, found := strings.Cut(address, "["); found && (user == "" || strings.HasSuffix(user, "@")) { // git@[::1]:owner/project.git
-		before, after, ok = strings.Cut(address, "]:")
-		before += "]"
+	if m := bracketed.FindStringSubmatch(address); m != nil {
+		before, after, ok = m[1][strings.LastIndex(m[1], "@")+1:], m[2], true
+		if net.ParseIP(before) != nil {
+			before = "[" + before + "]"
+		}
 	}
 	if ok && !strings.Contains(before, "/") {
 		// git@host:owner/project.git 같은 scp 스타일 SSH URL. 서버가 이름의 한글을 %로 적어 준다.
@@ -209,7 +213,12 @@ func DetectRepo(ctx context.Context, server string, others []string, explicit bo
 	if best != server {
 		return "", "", fmt.Errorf("이 저장소는 %s의 것인데 지금 서버는 %s입니다. --server %s를 주거나 yona server use로 바꾸세요", best, server, best)
 	}
-	return r.split(server)
+	owner, project, err = r.split(server)
+	if name, wiki := strings.CutSuffix(project, ".wiki"); err == nil && wiki {
+		// 위키의 저장소는 `프로젝트.wiki.git`이지만, v1.6에서 옮긴 사이트에는 그런 이름의 프로젝트도 있다
+		return "", "", fmt.Errorf("위키의 저장소인지 이름이 %q인 프로젝트인지 알 수 없습니다. -R %s/%s나 -R %s/%s로 정하세요", project, owner, name, owner, project)
+	}
+	return owner, project, err
 }
 
 // FetchBranch는 "git fetch <remoteURL> <branch>"를 현재 디렉터리에서 실행한다("yona pr checkout"의
@@ -220,7 +229,7 @@ func FetchBranch(ctx context.Context, stdout, stderr interface{ Write([]byte) (i
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("git fetch %s %s 실패: %w", remoteURL, branch, err)
+		return fmt.Errorf("git fetch %s %s 실패: %w", remoteURL, textsafe.VisibleName(branch), err)
 	}
 	return nil
 }
@@ -233,7 +242,7 @@ func CheckoutNewBranchFromFetchHead(ctx context.Context, stdout, stderr interfac
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("git checkout -B %s FETCH_HEAD 실패: %w", branchName, err)
+		return fmt.Errorf("git checkout -B %s FETCH_HEAD 실패: %w", textsafe.VisibleName(branchName), err)
 	}
 	return nil
 }

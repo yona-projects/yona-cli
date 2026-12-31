@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -369,4 +370,22 @@ func TestSave_KeepsOwner(t *testing.T) {
 	after, err := os.Stat(path)
 	require.NoError(t, err)
 	assert.Equal(t, reflect.ValueOf(before.Sys()).Elem().FieldByName("Gid").Uint(), reflect.ValueOf(after.Sys()).Elem().FieldByName("Gid").Uint())
+}
+
+// 디스크가 차서 새 파일을 만들지 못하면 있던 파일을 비우지 않는다. 옆에 만들 권한만 없으면 직접 쓴다.
+func TestSave_KeepsFileWhenDiskIsFull(t *testing.T) {
+	t.Setenv(ConfigDirEnvVar, t.TempDir())
+	require.NoError(t, Save(&Config{CurrentHost: "a"}))
+	t.Cleanup(func() { createTemp = os.CreateTemp })
+	for _, c := range []struct {
+		cause error
+		want  string
+	}{{syscall.ENOSPC, "a"}, {syscall.EACCES, "b"}} {
+		createTemp = func(string, string) (*os.File, error) { return nil, &os.PathError{Op: "open", Path: "x", Err: c.cause} }
+		err := Save(&Config{CurrentHost: "b"})
+		assert.Equal(t, c.want == "a", err != nil, c.cause)
+		loaded, err := Load()
+		require.NoError(t, err)
+		assert.Equal(t, c.want, loaded.CurrentHost, c.cause)
+	}
 }

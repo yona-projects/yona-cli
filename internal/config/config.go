@@ -1,16 +1,19 @@
-// Package config은 yona CLI의 로컬 설정 파일(~/.config/yona-cli/config.yml)을 읽고 쓴다.
+// Package config은 yona CLI의 로컬 설정 파일([Path])을 읽고 쓴다.
 // gh CLI의 ~/.config/gh/hosts.yml 패턴을 참고했다 — 서버(호스트) URL을 키로 삼아 여러 yona
 // 서버에 대한 인증 정보를 동시에 보관할 수 있게 한다.
 package config
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"gopkg.in/yaml.v3"
 )
@@ -38,7 +41,7 @@ type Config struct {
 	Aliases     map[string]string `yaml:"aliases,omitempty"`
 }
 
-// ConfigDirEnvVar를 설정하면 기본 설정 디렉터리(~/.config/yona-cli) 대신 이 값을 사용한다.
+// ConfigDirEnvVar를 설정하면 기본 설정 디렉터리(운영체제의 설정 폴더 아래 yona-cli) 대신 이 값을 사용한다.
 // 테스트에서 실제 홈 디렉터리를 건드리지 않기 위한 용도다.
 const ConfigDirEnvVar = "YONA_CLI_CONFIG_DIR"
 
@@ -174,6 +177,9 @@ func target(path string) string {
 	return path
 }
 
+// createTemp는 시험에서 바꿔 끼운다.
+var createTemp = os.CreateTemp
+
 // replaceFile은 옆에 새 파일을 다 쓴 뒤 이름을 바꾼다. 디스크가 차서 쓰지 못해도 있던 토큰이 남는다. 읽기 전용 파일은
 // 바꾸지 않고, 심볼릭 링크는 가리키는 파일을 바꾼다. 소유자와 그룹은 그대로 둔다. 옆에 파일을 만들 수 없는 곳(파일 하나만 붙인 컨테이너)에서는 직접 쓴다.
 func replaceFile(path string, data []byte) error {
@@ -184,9 +190,12 @@ func replaceFile(path string, data []byte) error {
 			return err
 		}
 	}
-	temp, err := os.CreateTemp(filepath.Dir(path), ".config-*.tmp") // 권한은 0600이다
-	if err != nil {
+	temp, err := createTemp(filepath.Dir(path), ".config-*.tmp") // 권한은 0600이다
+	if errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.EROFS) {
 		return os.WriteFile(path, data, 0o600)
+	}
+	if err != nil {
+		return err // 디스크가 찼을 때 직접 쓰면 있던 파일을 비운 채 실패한다
 	}
 	defer os.Remove(temp.Name())
 	_, err = temp.Write(data)

@@ -955,20 +955,24 @@ func TestAPI_HeaderNameIgnoresCase(t *testing.T) {
 func TestLabels_StopWhenNameIsAmbiguous(t *testing.T) {
 	isolateConfigDir(t)
 	server, calls := newTeamServer(t, map[string]string{
-		"GET /owners/a/projects/b/labels":     `{"labels":[{"id":1,"labelName":"high","category":"Priority"},{"id":2,"labelName":"high","category":"Severity"},{"id":3,"labelName":"a/b","category":"x"}]}`,
+		"GET /owners/a/projects/b/labels":     `{"labels":[{"id":1,"labelName":"high","category":"Priority"},{"id":2,"labelName":"high","category":"Severity"},{"id":3,"labelName":"a/b","category":"x"},{"id":4,"labelName":"b","category":"a"},{"id":5,"labelName":"c/d","category":"x"}]}`,
 		"PATCH /owners/a/projects/b/issues/5": `{"number":5}`,
 	})
 	edit := func(label string) error {
 		_, err := runCLI(t, "", "issue", "edit", "5", "-R", "a/b", "--label", label, "--server", server.URL, "--token", "t")
 		return err
 	}
-	err := edit("high")
-	assert.ErrorContains(t, err, "Priority/high")
-	assert.ErrorContains(t, err, "Severity/high")
-	require.NoError(t, edit("Severity/high"))
-	assert.Contains(t, (*calls)[len(*calls)-1].Body, "[2]")
-	require.NoError(t, edit("a/b"))
-	assert.Contains(t, (*calls)[len(*calls)-1].Body, "[3]")
+	for label, choices := range map[string][]string{"high": {"#1 Priority/high", "#2 Severity/high"}, "a/b": {"#3 x/a/b", "#4 a/b"}} {
+		err := edit(label)
+		for _, choice := range choices {
+			assert.ErrorContains(t, err, choice)
+		}
+	}
+	for label, id := range map[string]string{"Severity/high": "[2]", "c/d": "[5]", "b": "[4]", "#3": "[3]", "#4": "[4]"} {
+		require.NoError(t, edit(label), label)
+		assert.Contains(t, (*calls)[len(*calls)-1].Body, id, label)
+	}
+	assert.Error(t, edit("#99"))
 }
 
 // 같은 호스트의 로그인 화면으로 넘겨져도 그것을 백업이나 위키 파일로 저장하지 않는다.
@@ -984,7 +988,7 @@ func TestDownloads_RejectLoginPage(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	file := filepath.Join(t.TempDir(), "out")
-	for _, args := range [][]string{{"admin", "backup", "export", "-o", file}, {"wiki", "file", "a.png", "-R", "a/b"}} {
+	for _, args := range [][]string{{"admin", "backup", "export", "-o", file}, {"wiki", "file", "a.png", "-R", "a/b"}, {"api", "/-_-api/v1/admin/export"}} {
 		_, err := runCLI(t, "", append(args, "--server", server.URL, "--token", "t")...)
 		assert.Error(t, err, args)
 		assert.NoFileExists(t, file)
@@ -1037,4 +1041,36 @@ func TestIsTerminal_IsNotEveryDevice(t *testing.T) {
 	require.NoError(t, err)
 	defer file.Close()
 	assert.False(t, isTerminal(file))
+}
+
+// 파일이나 다른 명령으로 보내는 것은 서버가 준 바이트 그대로이다.
+func TestRawOutput_IsByteExact(t *testing.T) {
+	isolateConfigDir(t)
+	raw := "[1]"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(raw)) }))
+	t.Cleanup(server.Close)
+	original := isTerminal
+	t.Cleanup(func() { isTerminal = original })
+	for _, args := range [][]string{{"api", "/x"}, {"admin", "backup", "export"}} {
+		for terminal, want := range map[bool]string{false: raw, true: raw + "\n"} {
+			isTerminal = func(any) bool { return terminal }
+			out, err := runCLI(t, "", append(args, "--server", server.URL, "--token", "t")...)
+			require.NoError(t, err)
+			assert.Equal(t, want, out, args)
+		}
+	}
+}
+
+// 토큰 주인을 알려 주지 않는 답은 Yona의 것이 아니다. 저장하면 다음 명령이 그곳으로 토큰을 보낸다.
+func TestLogin_RejectsServerThatDoesNotNameOwner(t *testing.T) {
+	for _, body := range []string{"{}", ""} {
+		isolateConfigDir(t)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) }))
+		_, err := runCLI(t, "", "auth", "login", "--server", server.URL, "--token", "t")
+		assert.Error(t, err, body)
+		cfg, err := config.Load()
+		require.NoError(t, err)
+		assert.Empty(t, cfg.Hosts)
+		server.Close()
+	}
 }

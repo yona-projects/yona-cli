@@ -58,12 +58,20 @@ func newAPICmd(ctx *cmdContext) *cobra.Command {
 				}
 			}
 
-			resp, data, err := client.Patient().RawRequest(cmd.Context(), strings.ToUpper(method), path, body, reqHeaders)
+			method = strings.ToUpper(method)
+			client = client.Patient()
+			if method == http.MethodGet || method == http.MethodHead {
+				// 같은 호스트의 로그인 화면도 200으로 답한다. 따라가면 그것을 결과로 보이고 성공으로 끝난다
+				client = client.RefusingRedirects()
+			}
+			resp, data, err := client.RawRequest(cmd.Context(), method, path, body, reqHeaders)
 			if err != nil {
 				return err
 			}
 
-			fmt.Fprintln(cmd.OutOrStdout(), verbatim(cmd, string(data)))
+			if err := writeRaw(cmd, data); err != nil {
+				return err
+			}
 			if api.Failed(resp.StatusCode) {
 				return fmt.Errorf("HTTP %d", resp.StatusCode)
 			}

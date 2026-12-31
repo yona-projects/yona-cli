@@ -61,7 +61,7 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 
 1. `--server`/`--token` 플래그
 2. `YONA_HOST`/`YONA_TOKEN` 환경변수
-3. `~/.config/yona-cli/config.yml`에 저장된 값(`yona auth login`이 기록)
+3. 설정 파일에 저장된 값(`yona auth login`이 기록). 위치는 Linux에서 `~/.config/yona-cli/config.yml`, macOS에서 `~/Library/Application Support/yona-cli/config.yml`, Windows에서 `%AppData%\yona-cli\config.yml`이고, `YONA_CLI_CONFIG_DIR`로 폴더를 바꿀 수 있다
 
 ## 공통 플래그
 
@@ -110,7 +110,7 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 | `yona issue list [-R <owner/project>] [--state] [--assignee] [--label] [--author] [--created-since] [--created-until] [-L N] [--page] [--json fields] [--web]` | 목록. `--created-since`는 이상, `--created-until`은 미만(날짜만 쓰면 UTC 0시). `--json`에 `closedAt`, `authorFirstTime`을 쓸 수 있다 |
 | `yona issue view <number> [-R ...] [--json fields] [--web]` | 조회 |
 | `yona issue create -R <owner/project> --title <제목> [--body] [--assignee] [--label]` | 생성 |
-| `yona issue edit <number> [-R ...] [--title] [--body] [--assignee\|--remove-assignee] [--label]` | 수정(생략한 항목은 그대로). `--label`은 라벨 전체를 지정한 것으로 바꾼다. 이름이 같은 라벨이 여러 분류에 있으면 `분류/이름`으로 적는다 |
+| `yona issue edit <number> [-R ...] [--title] [--body] [--assignee\|--remove-assignee] [--label]` | 수정(생략한 항목은 그대로). `--label`은 라벨 전체를 지정한 것으로 바꾼다. 이름이 같은 라벨이 여러 분류에 있으면 `분류/이름`이나 `#번호`로 적는다 |
 | `yona issue comment <number> [-R ...] --body <내용>` | 댓글 작성 |
 | `yona issue close <number> [-R ...]` | 닫기 |
 | `yona issue reopen <number> [-R ...]` | 다시 열기 |
@@ -286,7 +286,7 @@ echo '{"title":"raw body"}' | yona api -X PATCH --input - /-_-api/v1/owners/acme
 ├── internal/gitutil/      # 로컬 git 연동
 ├── internal/weburl/       # 웹 UI 페이지 URL 계산
 ├── internal/textsafe/      # 단말기에 보일 글 다듬기
-└── internal/config/       # 설정 파일(~/.config/yona-cli/config.yml) 로드/저장
+└── internal/config/       # 설정 파일 로드/저장
 ```
 
 ```bash

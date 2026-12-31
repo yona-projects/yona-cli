@@ -217,5 +217,8 @@ func (c *Client) GetCurrentUser(ctx context.Context) (*CurrentUser, error) {
 	if err := c.DoJSON(ctx, http.MethodGet, "/-_-api/v1/user", nil, &out); err != nil {
 		return nil, err
 	}
+	if out.LoginID == "" {
+		return nil, fmt.Errorf("서버가 토큰 주인을 알려 주지 않았습니다. Yona 서버의 주소가 맞는지 확인하세요")
+	}
 	return &out, nil
 }

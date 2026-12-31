@@ -192,7 +192,8 @@ func TestDetectRepo_StopsForOtherServer(t *testing.T) {
 		explicit       bool
 		want           string
 	}{
-		{"https://x.example.com/acme/backend/web", x, false, "acme/backend/web"}, {"https://x.example.com/acme/web.wiki.git", x, false, "acme/web"}, {"git@x.example.com:acme/web.wiki.git", x, false, "acme/web"}, {"git@x.example.com:acme/web.git", x, false, "acme/web"}, {"git@work:acme/web.git", x, false, "acme/web"},
+		{"https://x.example.com/acme/backend/web", x, false, "acme/backend/web"}, {"https://x.example.com/acme/web.wiki.git", x, false, "!-R acme/web"}, {"git@x.example.com:acme/web.wiki.git", x, false, "!-R acme/web"},
+		{"[git@x.example.com:2222]:acme/web.git", x, false, "acme/web"}, {"[x.example.com:2222]:acme/web.git", x, false, "acme/web"}, {"git@[x.example.com]:acme/web.git", x, false, "acme/web"}, {"git@x.example.com:acme/web.git", x, false, "acme/web"}, {"git@work:acme/web.git", x, false, "acme/web"},
 		{"https://y.example.com/yona/acme/web", x, false, "!" + y}, {"git@github.com:acme/web.git", x, false, "!github.com"}, {"git@home:acme/web.git", x, false, "!home"}, {"https://bot:SECRET@github.com/acme/web", x, true, "!github.com"},
 		{"https://y.example.com/yona/acme/web", root, false, "!" + y}, {"https://y.example.com/yona2/acme/web", y2, false, "acme/web"}, {"https://y.example.com/acme/web", root, false, "acme/web"},
 		{"http://x.example.com/acme/web", "http://x.example.com", false, "acme/web"}, {"https://x.example.com:443/acme/web", x, false, "acme/web"}, {"git@x.example.com:acme/web.git", "http://x.example.com/", false, "acme/web"}, {"/srv/mirror/acme/web.git", x, false, "!srv/mirror/acme/web"},
@@ -210,4 +211,14 @@ func TestDetectRepo_StopsForOtherServer(t *testing.T) {
 		require.NoError(t, err, c.origin)
 		assert.Equal(t, c.want, owner+"/"+project)
 	}
+}
+
+// 다른 사람이 정한 브랜치의 이름에 든 숨은 문자가 오류의 글을 뒤집지 않는다.
+func TestCheckoutErrors_ShowHiddenCharacters(t *testing.T) {
+	t.Chdir(t.TempDir())
+	require.NoError(t, exec.Command("git", "init", "-q").Run())
+	err := FetchBranch(context.Background(), io.Discard, io.Discard, ".", "x\u202ey")
+	assert.ErrorContains(t, err, "x<U+202E>y")
+	err = CheckoutNewBranchFromFetchHead(context.Background(), io.Discard, io.Discard, "x\u202ey")
+	assert.ErrorContains(t, err, "x<U+202E>y")
 }

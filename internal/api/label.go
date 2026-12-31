@@ -109,8 +109,8 @@ func (c *Client) DeleteLabel(ctx context.Context, owner, project string, id int6
 
 // ResolveLabelIDs는 라벨 이름들을 프로젝트의 라벨 번호로 바꾼다(목록은 한 번만 읽는다). 서버는
 // 이슈와 풀 리퀘스트의 라벨을 번호(`labels`, `labelIds`, `attachingLabelIds`)로만 받으므로,
-// 사람이 입력하는 이름을 번호로 바꿀 때 쓴다. 분류가 달라 이름이 같은 라벨이 여럿이면 `분류/이름`으로 정하게
-// 한다. 먼저 나오는 것을 고르면 붙어 있지 않은 라벨을 떼고 성공한 것으로 끝난다. 없는 이름이 하나라도 있으면 오류다.
+// 사람이 입력하는 이름을 번호로 바꿀 때 쓴다. 분류가 달라 이름이 같은 라벨이 여럿이면 `분류/이름`이나
+// `#번호`로 정하게 한다. `a/b`라는 이름과 분류 a의 b처럼 읽는 방법에 따라 다른 라벨이어도 멈춘다. 먼저 나오는 것을 고르면 붙어 있지 않은 라벨을 떼고 성공한 것으로 끝난다. 없는 이름이 하나라도 있으면 오류다.
 func (c *Client) ResolveLabelIDs(ctx context.Context, owner, project string, names []string) ([]int64, error) {
 	labels, err := c.ListLabels(ctx, owner, project)
 	if err != nil {
@@ -118,29 +118,20 @@ func (c *Client) ResolveLabelIDs(ctx context.Context, owner, project string, nam
 	}
 	ids := make([]int64, 0, len(names))
 	for _, name := range names {
-		var named, qualified []Label
+		var matched []string
 		for _, l := range labels {
-			if l.Name == name {
-				named = append(named, l)
-			}
-			if l.CategoryName()+"/"+l.Name == name {
-				qualified = append(qualified, l)
+			qualified := l.CategoryName() + "/" + l.Name
+			number := "#" + strconv.FormatInt(l.ID, 10)
+			if name == l.Name || name == qualified || name == number {
+				ids = append(ids, l.ID)
+				matched = append(matched, number+" "+qualified)
 			}
 		}
-		if len(named) == 0 {
-			named = qualified
-		}
-		switch len(named) {
-		case 0:
+		if len(matched) == 0 {
 			return nil, fmt.Errorf("라벨 %q를 찾을 수 없습니다(프로젝트에 먼저 `yona label create`로 만들어야 합니다)", name)
-		case 1:
-			ids = append(ids, named[0].ID)
-		default:
-			choices := make([]string, len(named))
-			for i, l := range named {
-				choices[i] = l.CategoryName() + "/" + l.Name
-			}
-			return nil, fmt.Errorf("이름이 %q인 라벨이 여럿입니다. `분류/이름`으로 적으세요: %s", name, textsafe.VisibleName(strings.Join(choices, ", ")))
+		}
+		if len(matched) > 1 {
+			return nil, fmt.Errorf("%q에 맞는 라벨이 여럿입니다. `분류/이름`이나 `#번호`로 적으세요: %s", name, textsafe.VisibleName(strings.Join(matched, ", ")))
 		}
 	}
 	return ids, nil
