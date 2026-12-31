@@ -149,6 +149,11 @@ func maskTokens(err error, args []string) error {
 			tokens = append(tokens, host.Token)
 		}
 	}
+	for _, arg := range args {
+		if words, splitErr := textsafe.SplitWords(arg); splitErr == nil && len(words) > 1 { // 별칭의 내용은 인자 하나에 명령이 모두 들어 있다
+			args = append(slices.Clone(args), words...)
+		}
+	}
 	for at, arg := range args {
 		if value, joined := strings.CutPrefix(arg, "--token="); joined {
 			tokens = append(tokens, value)
@@ -166,6 +171,12 @@ func maskTokens(err error, args []string) error {
 	}
 	return errors.New(masked)
 }
+
+// tokenOption은 명령에 적은 --token과 그 값이다.
+var tokenOption = regexp.MustCompile(`(--token(?:=|\s+))("[^"]*"|'[^']*'|\S+)`)
+
+// hideToken은 별칭의 내용을 보일 때 --token의 값을 가린다.
+func hideToken(expansion string) string { return tokenOption.ReplaceAllString(expansion, "$1***") }
 
 // withTokenHint는 토큰을 --with-token의 값으로 적었을 때의 안내다. 적은 값은 토큰이므로 보이지 않는다.
 const withTokenHint = "--with-token은 값을 받지 않고 표준입력에서 토큰을 읽습니다. 직접 주려면 --token <값>을 쓰세요"
@@ -255,7 +266,11 @@ func guardGroups(cmd *cobra.Command) {
 				if err := spacedSwitch(cmd, args); err != nil {
 					return err
 				}
-				return fmt.Errorf("인자의 수가 맞지 않습니다(준 것: %d개, 사용법: %s)", len(args), cmd.UseLine())
+				hint := ""
+				if len(args) > 0 && check(cmd, args[:len(args)-1]) == nil {
+					hint = switchHint(cmd)
+				}
+				return fmt.Errorf("인자의 수가 맞지 않습니다(준 것: %d개, 사용법: %s)%s", len(args), cmd.UseLine(), hint)
 			}
 			return nil
 		}
@@ -315,6 +330,24 @@ func spacedSwitch(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
+// switchHint는 인자가 남을 때 덧붙이는 안내다. `--comment "글"`처럼 켜고 끄는 옵션에 값을 적으면 그 값이 인자가 된다. 그런 옵션을 주지 않았으면 비어 있다.
+func switchHint(cmd *cobra.Command) string {
+	given := []string{}
+	cmd.Flags().Visit(func(f *pflag.Flag) {
+		if f.Value.Type() == "bool" {
+			given = append(given, "--"+f.Name)
+		}
+	})
+	if len(given) == 0 {
+		return ""
+	}
+	hint := ". " + strings.Join(given, ", ") + "은(는) 값을 받지 않습니다"
+	if cmd.Name() == "review" {
+		hint += ". 글은 --body로 주세요"
+	}
+	return hint
+}
+
 // noArguments는 인자를 받지 않는 명령의 확인이다. cobra.NoArgs는 남는 인자를 모르는 명령이라고 알린다.
 func noArguments(cmd *cobra.Command, args []string) error {
 	if len(args) > 0 {
@@ -330,7 +363,7 @@ func noArguments(cmd *cobra.Command, args []string) error {
 	}
 	if len(args) > 0 {
 		// `--token`을 빠뜨린 토큰일 수 있어 적은 것을 보이지 않는다
-		return fmt.Errorf("%s은(는) 인자를 받지 않습니다 (사용법: %s)", cmd.CommandPath(), cmd.UseLine())
+		return fmt.Errorf("%s은(는) 인자를 받지 않습니다 (사용법: %s)%s", cmd.CommandPath(), cmd.UseLine(), switchHint(cmd))
 	}
 	return nil
 }

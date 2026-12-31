@@ -65,7 +65,7 @@ func newAliasSetCmd() *cobra.Command {
 			if err := config.Save(cfg); err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", name, expansion)
+			fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", name, hideToken(expansion))
 			return nil
 		},
 	}
@@ -90,7 +90,7 @@ func newAliasListCmd() *cobra.Command {
 			}
 			sort.Strings(names)
 			for _, name := range names {
-				fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", name, cfg.Aliases[name])
+				fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", name, hideToken(cfg.Aliases[name]))
 			}
 			return nil
 		},
