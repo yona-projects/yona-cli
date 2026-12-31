@@ -112,7 +112,7 @@ func newPRListCmd(ctx *cmdContext) *cobra.Command {
 	cmd.Flags().StringArrayVar(&labels, "label", nil, "라벨 이름으로 필터링 (반복 지정하면 모두 가진 풀 리퀘스트만)")
 	cmd.Flags().IntVarP(&limit, "limit", "L", 0, "한 쪽의 개수 (서버 pageSize, 1에서 100, 생략 시 서버 기본값)")
 	cmd.Flags().IntVar(&page, "page", 0, "쪽 번호 (1부터, 생략 시 1)")
-	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json number,title,state)")
+	jsonFlag(cmd, &jsonFields, "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json number,title,state)")
 	jsonNames(cmd, api.PullRequest{})
 	cmd.Flags().BoolVar(&web, "web", false, "API 호출 대신 풀 리퀘스트 목록 웹 페이지를 브라우저로 연다")
 	allowBlank(cmd, "state", "created-since", "created-until", "updated-before", "merged-since", "merged-until", "sort", "author", "assignee", "review-requested", "search", "label")
@@ -163,7 +163,7 @@ func newPRViewCmd(ctx *cmdContext) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (생략 시 현재 디렉터리의 git origin remote로 자동감지)`)
-	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json number,title,state)")
+	jsonFlag(cmd, &jsonFields, "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json number,title,state)")
 	jsonNames(cmd, api.PullRequest{}, "authorFirstTime")
 	cmd.Flags().BoolVar(&web, "web", false, "API 호출 대신 풀 리퀘스트 웹 페이지를 브라우저로 연다")
 	return cmd
@@ -420,7 +420,7 @@ func newPRMergeCmd(ctx *cmdContext) *cobra.Command {
 	cmd.Flags().StringVar(&method, "method", "", "병합 방식 (merge, squash, rebase. 생략하면 프로젝트의 기본 방식)")
 	cmd.Flags().StringVar(&commitTitle, "commit-title", "", "병합 커밋(스쿼시)의 제목")
 	cmd.Flags().StringVar(&commitMessage, "commit-message", "", "병합 커밋(스쿼시)의 본문")
-	cmd.Flags().StringVar(&jsonFields, "json", "", "병합한 풀 리퀘스트에서 콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json state,mergeMethod,mergedCommitIdTo)")
+	jsonFlag(cmd, &jsonFields, "병합한 풀 리퀘스트에서 콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json state,mergeMethod,mergedCommitIdTo)")
 	jsonNames(cmd, api.PullRequest{}, "authorFirstTime")
 	return cmd
 }
@@ -552,7 +552,7 @@ func newPRDiffCmd(ctx *cmdContext) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (생략 시 현재 디렉터리의 git origin remote로 자동감지)`)
-	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json path,oldPath,status,patch)")
+	jsonFlag(cmd, &jsonFields, "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json path,oldPath,status,patch)")
 	jsonNames(cmd, api.PullRequestFile{})
 	return cmd
 }

@@ -63,7 +63,7 @@ func newStatusCmd(ctx *cmdContext) *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json assignedIssues,reviewRequests)")
+	jsonFlag(cmd, &jsonFields, "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json assignedIssues,reviewRequests)")
 	jsonNames(cmd, api.UserStatus{})
 	return cmd
 }

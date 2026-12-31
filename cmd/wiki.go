@@ -95,7 +95,7 @@ func newWikiListCmd(ctx *cmdContext) *cobra.Command {
 	}
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (생략 시 현재 디렉터리의 git origin remote로 자동감지)`)
 	cmd.Flags().StringVar(&query, "query", "", "제목 부분일치 검색어(생략하면 전체 목록)")
-	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json name,title)")
+	jsonFlag(cmd, &jsonFields, "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json name,title)")
 	jsonNames(cmd, api.WikiPageRef{})
 	allowBlank(cmd, "query")
 	return cmd
@@ -128,7 +128,7 @@ func newWikiViewCmd(ctx *cmdContext) *cobra.Command {
 	}
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (생략 시 현재 디렉터리의 git origin remote로 자동감지)`)
 	cmd.Flags().StringVar(&revision, "revision", "", "읽을 시점의 커밋 번호(앞부분만 가능, 생략하면 최신)")
-	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json name,title,content,lastCommit)")
+	jsonFlag(cmd, &jsonFields, "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json name,title,content,lastCommit)")
 	jsonNames(cmd, api.WikiPage{})
 	return cmd
 }
@@ -292,7 +292,7 @@ func newWikiHistoryCmd(ctx *cmdContext) *cobra.Command {
 	cmd.Flags().IntVar(&pageNum, "page", 0, "0부터 시작하는 페이지 번호")
 	_ = cmd.Flags().SetAnnotation("page", zeroBasedAnnotation, []string{"true"})
 	cmd.Flags().IntVar(&pageSize, "page-size", 30, "페이지당 리비전 개수(최대 100)")
-	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json id,message,author)")
+	jsonFlag(cmd, &jsonFields, "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json id,message,author)")
 	jsonNames(cmd, api.WikiCommit{})
 	return cmd
 }

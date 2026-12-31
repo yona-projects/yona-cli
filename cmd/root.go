@@ -124,48 +124,75 @@ func wrongPlace(root *cobra.Command, arg string) error {
 // 내장 명령 이름과의 충돌을 막지만, 이후 새 내장 명령이 추가돼 이름이 겹치게 될 가능성까지
 // 방어하기 위해 여기서도 다시 확인한다.
 func expandAlias(args []string, root *cobra.Command) ([]string, error) {
+	if len(args) > 1 && (args[0] == cobra.ShellCompRequestCmd || args[0] == cobra.ShellCompNoDescRequestCmd) {
+		// 마지막은 적고 있는 낱말이라 손대지 않는다. 읽을 수 없으면 Cobra에 맡긴다
+		typed := len(args) - 1
+		if words, err := replaceAlias(args[1:typed], root); err == nil {
+			if words, err = arrange(words, root, true); err == nil {
+				return slices.Concat(args[:1], words, args[typed:]), nil
+			}
+		}
+		return args, nil
+	}
 	args, err := replaceAlias(args, root)
 	if err != nil {
 		return nil, err
 	}
-	return checkNames(args, root)
+	return arrange(args, root, false)
 }
 
-// checkNames는 옵션 뒤에 온 하위 명령의 이름을 본다. 묶음은 첫 옵션에서 읽기를 그만두므로 `-R a/b issue lst`의 `lst`가 틀린 것을 모른다.
-// 이름이 틀렸거나 빠졌으면 오류이고, 묶음의 도움말을 물었으면 앞의 옵션을 뗀 인자를 돌려준다. 옵션이 앞에 없으면 Cobra에 맡긴다.
-func checkNames(args []string, root *cobra.Command) ([]string, error) {
-	cmd, skipped := root, ""
+// arrange는 명령의 이름보다 앞에 적은 옵션을 이름 뒤로 옮긴다. gh처럼 `-R owner/project issue list`나 `issue -R owner/project list`로
+// 적을 수 있다. Cobra는 묶음의 첫 옵션에서 읽기를 그만두어, 그대로 두면 뒤의 이름이 틀렸는지도 모른다. 이름이 틀렸거나 빠졌거나, 그 자리에 쓸 수
+// 없는 옵션이면 오류이다. 앞에 옵션이 없으면 그대로 돌려준다. completing은 셸이 자동 완성을 물은 것이라 이름이 빠져도 된다.
+func arrange(args []string, root *cobra.Command, completing bool) ([]string, error) {
+	cmd, names, options, first := root, []string{}, []string{}, ""
 	for at := 0; at < len(args); at++ {
 		arg := args[at]
-		if len(arg) > 1 && strings.HasPrefix(arg, "-") && arg != "--" {
+		if arg == "--" {
+			return args, nil
+		}
+		if len(arg) > 1 && strings.HasPrefix(arg, "-") {
 			known, joined := leadingOption(root, arg)
-			if known == nil || known.Name == "help" || known.Name == "version" {
-				if skipped != "" && known != nil && known.Name == "help" && cmd != root && cmd.HasSubCommands() {
-					return append(strings.Fields(cmd.CommandPath())[1:], "--help"), nil
-				}
+			global := known != nil && root.PersistentFlags().Lookup(known.Name) != nil
+			switch {
+			case known != nil && known.Name == "version":
 				return args, nil
+			case known != nil && known.Name == "help":
+				return slices.Concat(names, args[at:]), nil // 도움말은 이름만 본다
+			case known == nil || known.NoOptDefVal != "" && !global:
+				return nil, wrongPlace(root, arg)
 			}
-			if root.PersistentFlags().Lookup(known.Name) == nil {
-				skipped, _, _ = strings.Cut(arg, "=")
+			if !global && first == "" {
+				first, _, _ = strings.Cut(arg, "=")
 			}
+			options = append(options, arg)
 			if !joined && known.NoOptDefVal == "" {
-				at++ // 값
+				if at++; at == len(args) {
+					return args, nil // 값이 없다고 Cobra가 알린다
+				}
+				options = append(options, args[at])
 			}
 			continue
 		}
 		next, rest := descend(cmd, []string{arg})
-		if len(rest) > 0 {
-			if skipped != "" && !slices.Contains([]string{"help", "completion"}, arg) {
-				return nil, unknownCommand(cmd, arg)
-			}
+		switch {
+		case len(rest) > 0 && first == "":
 			return args, nil
+		case len(rest) > 0 && cmd == root && (arg == "help" || arg == "completion"):
+			return args[at:], nil
+		case len(rest) > 0:
+			return nil, unknownCommand(cmd, arg)
 		}
+		names = append(names, arg)
 		if cmd = next; !cmd.HasSubCommands() {
-			return args, nil
+			return slices.Concat(names, options, args[at+1:]), nil
 		}
 	}
-	if skipped != "" && cmd != root {
-		return nil, fmt.Errorf("%s 뒤에 하위 명령을 적으세요(적은 옵션: %s). %s --help로 쓸 수 있는 명령을 볼 수 있습니다", cmd.CommandPath(), skipped, cmd.CommandPath())
+	if completing {
+		return names, nil
+	}
+	if first != "" && cmd != root {
+		return nil, fmt.Errorf("%s 뒤에 하위 명령을 적으세요(적은 옵션: %s). %s --help로 쓸 수 있는 명령을 볼 수 있습니다", cmd.CommandPath(), first, cmd.CommandPath())
 	}
 	return args, nil
 }

@@ -257,7 +257,7 @@ func newAdminWebhookListCmd(ctx *cmdContext) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (필수)`)
-	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json id,payloadUrl)")
+	jsonFlag(cmd, &jsonFields, "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json id,payloadUrl)")
 	jsonNames(cmd, api.Webhook{})
 	_ = cmd.MarkFlagRequired("repo")
 	return cmd
@@ -413,7 +413,7 @@ func newAdminPermissionListCmd(ctx *cmdContext) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (필수)`)
-	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json loginId,role)")
+	jsonFlag(cmd, &jsonFields, "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json loginId,role)")
 	jsonNames(cmd, api.ProjectMember{})
 	_ = cmd.MarkFlagRequired("repo")
 	return cmd

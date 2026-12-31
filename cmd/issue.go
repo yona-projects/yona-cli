@@ -97,7 +97,7 @@ func newIssueListCmd(ctx *cmdContext) *cobra.Command {
 	cmd.Flags().StringVar(&createdUntil, "created-until", "", "이 시각 미만에 만든 이슈만 (2026-03-01은 UTC 0시, 또는 ISO-8601)")
 	cmd.Flags().IntVarP(&limit, "limit", "L", 0, "한 쪽의 개수 (서버 pageSize, 1에서 100, 생략 시 서버 기본값)")
 	cmd.Flags().IntVar(&page, "page", 0, "쪽 번호 (1부터, 생략 시 1)")
-	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json number,title,state,closedAt,authorFirstTime)")
+	jsonFlag(cmd, &jsonFields, "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json number,title,state,closedAt,authorFirstTime)")
 	jsonNames(cmd, api.IssueSummary{})
 	cmd.Flags().BoolVar(&web, "web", false, "API 호출 대신 이슈 목록 웹 페이지를 브라우저로 연다")
 	allowBlank(cmd, "state", "assignee", "label", "author", "created-since", "created-until")
@@ -147,7 +147,7 @@ func newIssueViewCmd(ctx *cmdContext) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (생략 시 현재 디렉터리의 git origin remote로 자동감지)`)
-	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json number,title,state)")
+	jsonFlag(cmd, &jsonFields, "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json number,title,state)")
 	jsonNames(cmd, api.IssueDetail{})
 	cmd.Flags().BoolVar(&web, "web", false, "API 호출 대신 이슈 웹 페이지를 브라우저로 연다")
 	return cmd
@@ -530,7 +530,7 @@ func newIssueStatusCmd(ctx *cmdContext) *cobra.Command {
 	cmd.Flags().StringVar(&state, "state", "", "상태로 거름 (open, closed, all, 생략 시 open)")
 	cmd.Flags().StringVar(&filter, "filter", "", "한 구분만 본다 (assigned, created, commented, mentioned, favorite, shared, all. all은 댓글단 이슈와 공유받은 이슈를 뺀다)")
 	cmd.Flags().IntVar(&page, "page", 0, "이 쪽만 본다 (1부터 시작, 한 쪽은 10건. 생략하면 모두 읽는다)")
-	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 구분 이름만 뽑아 JSON으로 출력 (예: --json assigned,mentioned)")
+	jsonFlag(cmd, &jsonFields, "콤마로 구분한 구분 이름만 뽑아 JSON으로 출력 (예: --json assigned,mentioned)")
 	names := []string{}
 	for _, section := range issueStatusSections {
 		names = append(names, section.Filter)

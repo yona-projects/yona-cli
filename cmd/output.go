@@ -120,6 +120,31 @@ func escapeInvisible(encoded string) string {
 	return b.String()
 }
 
+// joinedNames는 되풀이해서 준 값을 콤마로 잇는 문자열 옵션이다.
+type joinedNames struct{ names *string }
+
+func (j joinedNames) String() string {
+	if j.names == nil {
+		return ""
+	}
+	return *j.names
+}
+
+func (j joinedNames) Set(value string) error {
+	if *j.names != "" {
+		value = *j.names + "," + value
+	}
+	*j.names = value
+	return nil
+}
+
+func (joinedNames) Type() string { return "string" }
+
+// jsonFlag는 `--json`을 더한다. gh처럼 `--json number --json title`로 나누어 적을 수 있다.
+func jsonFlag(cmd *cobra.Command, names *string, usage string) {
+	cmd.Flags().Var(joinedNames{names}, "json", usage)
+}
+
 // jsonNamesAnnotation은 `--json`이 받는 항목의 이름을 적어 두는 표시이다.
 const jsonNamesAnnotation = "yona_json_names"
 

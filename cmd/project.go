@@ -65,7 +65,7 @@ func newProjectListCmd(ctx *cmdContext) *cobra.Command {
 		},
 	}
 	cmd.Flags().IntVarP(&limit, "limit", "L", 0, "가져올 최대 개수 (클라이언트 사이드 슬라이싱, 생략 시 전체)")
-	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json owner,name,scope)")
+	jsonFlag(cmd, &jsonFields, "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json owner,name,scope)")
 	jsonNames(cmd, api.Project{})
 	return cmd
 }
@@ -110,7 +110,7 @@ func newProjectViewCmd(ctx *cmdContext) *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json owner,name,scope)")
+	jsonFlag(cmd, &jsonFields, "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json owner,name,scope)")
 	jsonNames(cmd, api.Project{})
 	cmd.Flags().BoolVar(&web, "web", false, "API 호출 대신 프로젝트 홈 웹 페이지를 브라우저로 연다")
 	return cmd

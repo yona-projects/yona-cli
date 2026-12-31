@@ -76,7 +76,7 @@ func newTeamListCmd(ctx *cmdContext) *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json path,memberCount,allProjectsPermission)")
+	jsonFlag(cmd, &jsonFields, "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json path,memberCount,allProjectsPermission)")
 	jsonNames(cmd, api.Team{})
 	return cmd
 }
@@ -137,17 +137,23 @@ func newTeamViewCmd(ctx *cmdContext) *cobra.Command {
 				fmt.Fprintf(out, "내 역할: %s\n", role)
 			}
 			fmt.Fprintln(out, "\n구성원:")
+			if len(members) == 0 {
+				fmt.Fprintln(out, "  (없음)")
+			}
 			for _, m := range members {
 				fmt.Fprintf(out, "  %s\t%s\t%s\n", m.LoginID, m.Role, oneLine(text(m.Name)))
 			}
 			fmt.Fprintln(out, "\n프로젝트:")
+			if len(projects) == 0 {
+				fmt.Fprintln(out, "  (없음)")
+			}
 			for _, p := range projects {
 				fmt.Fprintf(out, "  %s/%s\t%s\n", p.Owner, p.Name, p.Permission)
 			}
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json path,members,projects)")
+	jsonFlag(cmd, &jsonFields, "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json path,members,projects)")
 	jsonNames(cmd, teamDetail{})
 	return cmd
 }
@@ -183,7 +189,7 @@ func newTeamCreateCmd(ctx *cmdContext) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&description, "description", "", "팀 설명")
-	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json path,role)")
+	jsonFlag(cmd, &jsonFields, "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json path,role)")
 	jsonNames(cmd, api.Team{})
 	return cmd
 }
@@ -248,7 +254,7 @@ func newTeamEditCmd(ctx *cmdContext) *cobra.Command {
 	cmd.Flags().StringVar(&description, "description", "", "새 설명 (빈 값을 주면 설명을 비운다)")
 	cmd.Flags().BoolVar(&notifications, "notifications", true, "팀을 멘션하면 구성원에게 알릴지 (끄려면 --notifications=false)")
 	cmd.Flags().StringVar(&everywhere, "all-projects", "", "조직의 모든 프로젝트에 가질 권한: read, write, admin, none")
-	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json path,allProjectsPermission)")
+	jsonFlag(cmd, &jsonFields, "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json path,allProjectsPermission)")
 	jsonNames(cmd, api.Team{})
 	return cmd
 }
