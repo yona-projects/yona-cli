@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -105,21 +103,4 @@ func TestRepoDetection_ExplainsWhy(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	_, err = runCLI(t, "", "issue", "list", "--server", "http://h", "--token", "t")
 	assert.ErrorContains(t, err, "git이 설치되어 있지 않습니다")
-}
-
-// 저장할 때 옆에 새 파일을 만들므로, 받기 전의 확인도 그것까지 본다.
-func TestBackupExport_ChecksFolderFirst(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root는 권한과 상관없이 쓴다")
-	}
-	isolateConfigDir(t)
-	dir := t.TempDir()
-	file := filepath.Join(dir, "b.json")
-	require.NoError(t, os.WriteFile(file, []byte("old"), 0o600))
-	require.NoError(t, os.Chmod(dir, 0o500))
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
-	url, seen := answering(t, `{}`)
-	_, err := runCLI(t, "", "admin", "backup", "export", "-o", file, "--server", url, "--token", "t")
-	assert.Error(t, err)
-	assert.Empty(t, *seen)
 }

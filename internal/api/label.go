@@ -17,8 +17,8 @@ type Label struct {
 	ID          int64   `json:"id"`
 	Name        string  `json:"labelName"`
 	Color       string  `json:"labelColor"`
-	Category    *string `json:"category,omitempty"`
-	CategoryID  *int64  `json:"categoryId,omitempty"`
+	Category    *string `json:"category"`
+	CategoryID  *int64  `json:"categoryId"`
 	IsExclusive bool    `json:"isExclusive"`
 }
 

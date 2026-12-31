@@ -225,3 +225,9 @@ func pickFields(v interface{}, fields []string) interface{} {
 		return v
 	}
 }
+
+// openWeb은 주소를 보인 뒤 브라우저로 연다. 브라우저가 시작된 뒤에 열지 못하면 알 수 없으므로 주소는 언제나 보인다.
+func openWeb(cmd *cobra.Command, address string) error {
+	fmt.Fprintln(cmd.OutOrStdout(), address)
+	return gitutil.OpenInBrowser(address)
+}

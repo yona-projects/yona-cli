@@ -5,7 +5,6 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/yona-projects/yona-cli/internal/config"
-	"github.com/yona-projects/yona-cli/internal/gitutil"
 	"github.com/yona-projects/yona-cli/internal/weburl"
 )
 
@@ -46,11 +45,7 @@ func newBrowseCmd(ctx *cmdContext) *cobra.Command {
 				}
 			}
 
-			if err := gitutil.OpenInBrowser(target); err != nil {
-				return err
-			}
-			fmt.Fprintln(cmd.OutOrStdout(), target)
-			return nil
+			return openWeb(cmd, target)
 		},
 	}
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (생략 시 현재 디렉터리의 git origin remote로 자동감지)`)

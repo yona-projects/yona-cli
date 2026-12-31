@@ -10,7 +10,6 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/yona-projects/yona-cli/internal/api"
 	"github.com/yona-projects/yona-cli/internal/config"
-	"github.com/yona-projects/yona-cli/internal/gitutil"
 	"github.com/yona-projects/yona-cli/internal/weburl"
 )
 
@@ -54,7 +53,7 @@ func newIssueListCmd(ctx *cmdContext) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				return gitutil.OpenInBrowser(weburl.IssueList(server, owner, project))
+				return openWeb(cmd, weburl.IssueList(server, owner, project))
 			}
 
 			client, err := ctx.newClient()
@@ -129,7 +128,7 @@ func newIssueViewCmd(ctx *cmdContext) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				return gitutil.OpenInBrowser(weburl.Issue(server, owner, project, number))
+				return openWeb(cmd, weburl.Issue(server, owner, project, number))
 			}
 
 			client, err := ctx.newClient()

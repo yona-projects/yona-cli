@@ -7,7 +7,6 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/yona-projects/yona-cli/internal/api"
 	"github.com/yona-projects/yona-cli/internal/config"
-	"github.com/yona-projects/yona-cli/internal/gitutil"
 	"github.com/yona-projects/yona-cli/internal/weburl"
 )
 
@@ -92,7 +91,7 @@ func newProjectViewCmd(ctx *cmdContext) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				return gitutil.OpenInBrowser(weburl.Project(server, owner, project))
+				return openWeb(cmd, weburl.Project(server, owner, project))
 			}
 
 			client, err := ctx.newClient()

@@ -58,7 +58,7 @@ func newPRListCmd(ctx *cmdContext) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				return gitutil.OpenInBrowser(weburl.PullRequestList(server, owner, project))
+				return openWeb(cmd, weburl.PullRequestList(server, owner, project))
 			}
 
 			client, err := ctx.newClient()
@@ -143,7 +143,7 @@ func newPRViewCmd(ctx *cmdContext) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				return gitutil.OpenInBrowser(weburl.PullRequest(server, owner, project, number))
+				return openWeb(cmd, weburl.PullRequest(server, owner, project, number))
 			}
 
 			client, err := ctx.newClient()
@@ -533,7 +533,7 @@ func newPRDiffCmd(ctx *cmdContext) *cobra.Command {
 				return nil
 			}
 			for _, f := range files {
-				oldPath := f.OldPath
+				oldPath := text(f.OldPath)
 				if oldPath == "" {
 					oldPath = f.Path
 				}
@@ -541,8 +541,8 @@ func newPRDiffCmd(ctx *cmdContext) *cobra.Command {
 				if f.Binary {
 					fmt.Fprintln(cmd.OutOrStdout(), "(이진 파일)")
 				}
-				if f.Patch != "" {
-					fmt.Fprintln(cmd.OutOrStdout(), verbatim(cmd, f.Patch))
+				if patch := text(f.Patch); patch != "" {
+					fmt.Fprintln(cmd.OutOrStdout(), verbatim(cmd, patch))
 				}
 				if f.Truncated {
 					fmt.Fprintln(cmd.OutOrStdout(), "(변경이 너무 커서 보여 줄 수 없습니다. 줄 수도 정확하지 않을 수 있습니다. pr checkout으로 받아 git으로 보세요)")

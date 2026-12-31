@@ -22,7 +22,7 @@ type UserBrief struct {
 type LabelBrief struct {
 	Name     string  `json:"labelName"`
 	Color    string  `json:"labelColor"`
-	Category *string `json:"category,omitempty"`
+	Category *string `json:"category"`
 }
 
 // CommentNode는 서버의 `CommentNode`(댓글)다. 한 줄 댓글은 부모 댓글의 ChildComments에 묶인다.
@@ -86,7 +86,7 @@ type IssueSummary struct {
 	Milestone     *MilestoneRef  `json:"milestone"`
 	CreatedAt     string         `json:"createdAt"`
 	UpdatedAt     string         `json:"updatedAt"`
-	DueDate       string         `json:"dueDate,omitempty"`
+	DueDate       *string        `json:"dueDate"`
 	NumOfComments int            `json:"numOfComments"`
 	URL           string         `json:"url"`
 	// ClosedAt은 이슈를 닫은 시각(UTC)이다. 목록 조회에서만 오며 열린 이슈는 nil이다(서버의 Magpie 연동, X-23).

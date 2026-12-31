@@ -160,10 +160,10 @@ func TestGetPullRequestFiles_DecodesFilesWrapper(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, files, 2)
 	assert.Equal(t, "renamed", files[0].Status)
-	assert.Equal(t, "a.txt", files[0].OldPath)
-	assert.Contains(t, files[0].Patch, "+y")
+	assert.Equal(t, "a.txt", *files[0].OldPath)
+	assert.Contains(t, *files[0].Patch, "+y")
 	assert.True(t, files[1].Binary)
-	assert.Equal(t, "", files[1].Patch)
+	assert.Nil(t, files[1].Patch)
 }
 
 func TestAddPullRequestComment_PostsBodyAndDecodesThread(t *testing.T) {

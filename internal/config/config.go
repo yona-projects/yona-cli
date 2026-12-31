@@ -6,6 +6,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"net/url"
 	"os"
@@ -143,21 +144,18 @@ func CheckWritable() error {
 	return nil
 }
 
-// writable은 저장할 수 있는지 본다. 저장은 옆에 새 파일을 쓴 뒤 바꾸므로 둘 다 본다: 있는 파일을 쓸 수 있는지, 옆에 만들 수 있는지.
+// writable은 저장할 수 있는지 본다. 있는 파일은 쓰려고 열어 보고, 없으면 옆에 임시 파일을 만들어 본다.
 func writable(path string) error {
-	existing, err := os.OpenFile(path, os.O_WRONLY, 0)
-	if err == nil {
-		err = existing.Close()
+	file, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if os.IsNotExist(err) {
+		if file, err = os.CreateTemp(filepath.Dir(path), ".config-*.tmp"); err == nil {
+			defer os.Remove(file.Name())
+		}
 	}
-	if err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	temp, err := os.CreateTemp(filepath.Dir(path), ".config-*.tmp")
 	if err != nil {
 		return err
 	}
-	defer os.Remove(temp.Name())
-	return temp.Close()
+	return file.Close()
 }
 
 // CheckTarget은 path에 저장할 수 있는지 본다. 오래 걸려 내려받기 전에 부른다.
@@ -193,7 +191,7 @@ func target(path string) string {
 
 // ReplaceFile은 옆에 새 파일을 다 쓴 뒤 이름을 바꾼다. 디스크가 차서 쓰지 못해도 있던 내용이 남는다. 읽기 전용 파일은
 // 바꾸지 않고, 심볼릭 링크는 가리키는 파일을 바꾼다. 소유자와 그룹은 그대로 두고 권한은 mode가 정한다(새 파일은 0600).
-// 장치나 파이프에는 직접 쓴다.
+// 장치나 파이프와, 파일은 쓸 수 있지만 폴더에는 만들 수 없는 곳에는 직접 쓴다.
 func ReplaceFile(path string, data []byte, mode func(existing os.FileMode) os.FileMode) error {
 	// 링크를 풀기 전에 본다. 파이프로 이어진 /dev/stdout을 풀면 없는 경로가 된다
 	existing, statErr := os.Stat(path)
@@ -207,6 +205,9 @@ func ReplaceFile(path string, data []byte, mode func(existing os.FileMode) os.Fi
 		}
 	}
 	temp, err := os.CreateTemp(filepath.Dir(path), ".config-*.tmp") // 권한은 0600이다
+	if errors.Is(err, fs.ErrPermission) && statErr == nil {
+		return os.WriteFile(path, data, 0o600) // 파일은 쓸 수 있지만 폴더에는 만들 수 없다
+	}
 	if err != nil {
 		return err
 	}

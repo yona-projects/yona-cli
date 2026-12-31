@@ -24,7 +24,7 @@ type LabelSummary struct {
 	ID       int64   `json:"id"`
 	Name     string  `json:"labelName"`
 	Color    string  `json:"labelColor"`
-	Category *string `json:"category,omitempty"`
+	Category *string `json:"category"`
 }
 
 // ProjectRef는 서버의 `ProjectRef`(소유자와 이름)다. 풀 리퀘스트를 만들 때 보내는 프로젝트를
@@ -296,14 +296,14 @@ func (c *Client) ReopenPullRequest(ctx context.Context, owner, project string, n
 // `renamed`, `copied`, `modified` 중 하나이고, Patch는 헝크를 이은 통합 diff이다(이진 파일이거나
 // 너무 크면 비어 있다).
 type PullRequestFile struct {
-	Path      string `json:"path"`
-	OldPath   string `json:"oldPath,omitempty"`
-	Status    string `json:"status"`
-	Additions int    `json:"additions"`
-	Deletions int    `json:"deletions"`
-	Binary    bool   `json:"binary"`
-	Patch     string `json:"patch,omitempty"`
-	Truncated bool   `json:"truncated"`
+	Path      string  `json:"path"`
+	OldPath   *string `json:"oldPath"`
+	Status    string  `json:"status"`
+	Additions int     `json:"additions"`
+	Deletions int     `json:"deletions"`
+	Binary    bool    `json:"binary"`
+	Patch     *string `json:"patch"`
+	Truncated bool    `json:"truncated"`
 }
 
 // GetPullRequestFiles는 `GET $P/pullrequests/{number}/files`를 호출한다. 병합할 수 없어 변경을 알
