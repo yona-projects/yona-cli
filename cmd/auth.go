@@ -269,9 +269,11 @@ func newAuthStatusCmd(ctx *cmdContext) *cobra.Command {
 // tellEnvironment는 저장된 로그인보다 먼저 쓰는 환경 변수가 있으면 알린다.
 func tellEnvironment(cmd *cobra.Command) {
 	for _, name := range []string{config.TokenEnvVar, config.ServerEnvVar} {
-		overridden := name == config.ServerEnvVar && cmd.Flag("server").Changed // 옵션이 환경 변수보다 먼저다
+		option := map[string]string{config.TokenEnvVar: "token", config.ServerEnvVar: "server"}[name]
+		// 전역 옵션이 환경 변수보다 먼저다. `auth login --token`은 저장할 토큰이라 여기에 들지 않는다
+		overridden := cmd.InheritedFlags().Changed(option)
 		if os.Getenv(name) != "" && !overridden {
-			fmt.Fprintf(cmd.ErrOrStderr(), "! %s가 있어 저장된 로그인보다 먼저 씁니다.\n", name)
+			fmt.Fprintf(cmd.ErrOrStderr(), "! 환경 변수 %s의 값을 저장된 로그인보다 먼저 씁니다.\n", name)
 		}
 	}
 }

@@ -529,7 +529,7 @@ func newPRDiffCmd(ctx *cmdContext) *cobra.Command {
 				return printJSON(cmd, files, jsonFields)
 			}
 			if len(files) == 0 {
-				fmt.Fprintln(cmd.OutOrStdout(), "서버가 돌려준 변경 파일이 없습니다. 병합할 수 있는지 확인하지 못한 풀 리퀘스트도 이렇게 나옵니다.")
+				fmt.Fprintln(cmd.OutOrStdout(), "변경된 파일이 없습니다.")
 				return nil
 			}
 			for _, f := range files {

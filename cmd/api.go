@@ -73,8 +73,9 @@ func newAPICmd(ctx *cmdContext) *cobra.Command {
 				// 같은 호스트의 로그인 화면도 200으로 답한다. 따라가면 그것을 결과로 보이고 성공으로 끝난다
 				client = client.RefusingRedirects()
 			}
-			if name, query, ok := strings.Cut(path, "?"); ok {
-				path = name + "?" + encodeRest(query)
+			name, query, asked := strings.Cut(path, "?")
+			if path = encodeRest(name); asked {
+				path += "?" + encodeRest(query)
 			}
 			resp, data, err := client.RawRequest(cmd.Context(), method, path, body, reqHeaders)
 			if err != nil {
@@ -98,11 +99,11 @@ func newAPICmd(ctx *cmdContext) *cobra.Command {
 	return cmd
 }
 
-// encodeRest는 물음표 뒤의 공백과 ASCII가 아닌 글자를 %로 적는다. 서버가 받지 않는 글자이다. 이미 적은 %와 구분 기호는 그대로 둔다.
+// encodeRest는 서버(Tomcat)가 주소에서 받지 않는 글자를 %로 적는다. 이미 적은 %와 구분 기호는 그대로 둔다.
 func encodeRest(query string) string {
 	var b strings.Builder
 	for i := 0; i < len(query); i++ {
-		if c := query[i]; c <= ' ' || c >= 0x7f {
+		if c := query[i]; c <= ' ' || c >= 0x7f || strings.IndexByte("\"<>[]\\^`{|}", c) >= 0 {
 			fmt.Fprintf(&b, "%%%02X", c)
 		} else {
 			b.WriteByte(c)

@@ -19,12 +19,12 @@ import (
 	"github.com/yona-projects/yona-cli/internal/config"
 )
 
-// newAuthTokenCmd는 "gh auth token" 대응 — 저장된 토큰(--server, YONA_HOST, current host 순으로 고른 서버)을
+// newAuthTokenCmd는 "gh auth token" 대응 — 명령이 실제로 쓸 토큰(--server, YONA_HOST, current host 순으로 고른 서버)을
 // 표준출력에 그대로 쓴다. 다른 도구에 토큰을 넘길 때 쓴다.
 func newAuthTokenCmd(ctx *cmdContext) *cobra.Command {
 	return &cobra.Command{
 		Use:   "token",
-		Short: "저장된 토큰을 출력한다",
+		Short: "명령이 실제로 쓸 토큰(--token, YONA_TOKEN, 저장된 것의 순서)을 출력한다",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			_, token, err := config.ResolveToken(*ctx.server, *ctx.token)
 			if err != nil {

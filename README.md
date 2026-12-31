@@ -83,7 +83,7 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 | `yona auth login [--server <URL>] [--with-token\|--token <값>] [--scopes <범위>] [--no-browser] [--no-git-setup]` | 브라우저에서 승인해 로그인. `--server`를 생략하면 지금 서버이다. Git 자격 증명 도우미도 설정한다(`--no-git-setup`으로 생략) |
 | `yona auth logout` | 로그인 정보와 그 서버의 Git 자격 증명 도우미 설정 삭제 |
 | `yona auth status` | 로그인 상태 표시(토큰은 마스킹) |
-| `yona auth token` | 저장된 토큰 출력 |
+| `yona auth token` | 명령이 실제로 쓸 토큰 출력 |
 | `yona auth setup-git` | git clone/push가 저장된 토큰을 쓰도록 Git 자격 증명 도우미 설정. 호스트 이름에 밑줄이 있는 서버는 git이 지원하지 않으므로 밑줄이 없는 이름이나 IP 주소로 로그인한다 |
 
 ### `yona server`
@@ -111,7 +111,7 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 | `yona issue view <number> [-R ...] [--json fields] [--web]` | 조회 |
 | `yona issue create [-R <owner/project>] --title <제목> [--body] [--assignee] [--label]` | 생성 |
 | `yona issue edit <number> [-R ...] [--title] [--body] [--assignee\|--remove-assignee] [--label]` | 수정(생략한 항목은 그대로). `--label`은 라벨 전체를 지정한 것으로 바꾼다. 이름이 같은 라벨이 여러 분류에 있으면 `분류/이름`이나 따옴표로 감싼 번호(`'#12'`)로 적는다 |
-| `yona issue comment <number> [-R ...] --body <내용>` | 댓글 작성. 서버는 이 명령과 `close`, `reopen`으로는 아무에게도 알리지 않는다(`create`와 `edit`은 알린다) |
+| `yona issue comment <number> [-R ...] --body <내용>` | 댓글 작성. 서버는 이 명령과 `close`, `reopen`으로는 아무에게도 알리지 않는다(`create`는 알리고, `edit`은 담당자나 본문이 바뀔 때만 알린다) |
 | `yona issue close <number> [-R ...]` | 닫기 |
 | `yona issue reopen <number> [-R ...]` | 다시 열기 |
 | `yona issue transfer <number> [-R ...] --to <owner/project>` | 다른 프로젝트로 이동 |
