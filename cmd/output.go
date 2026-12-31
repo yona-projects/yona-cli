@@ -225,13 +225,3 @@ func pickFields(v interface{}, fields []string) interface{} {
 		return v
 	}
 }
-
-// str/num은 JPA 엔티티 직접 직렬화 응답(map[string]interface{})에서 흔한 키를 방어적으로
-// 꺼낸다 — 키가 없거나 타입이 다르면 자리표시자를 돌려줄 뿐 패닉하지 않는다(서버 응답 스키마가
-// CLI 배포와 독립적으로 바뀔 수 있음을 전제).
-func str(m map[string]interface{}, key string) string {
-	if v, ok := m[key]; ok && v != nil {
-		return fmt.Sprintf("%v", v)
-	}
-	return "-"
-}
