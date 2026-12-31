@@ -4,10 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"unicode"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+	"github.com/yona-projects/yona-cli/internal/textsafe"
 )
 
 // blankable은 어느 명령에서나 비울 수 있는 글과, 값의 모양을 스스로 확인하는 --field와 --header다. 그 밖의
@@ -55,6 +55,13 @@ func guard(root *cobra.Command) {
 		}
 		return rejectBlankFlags(cmd)
 	}
+	// 묶음이 모르는 옵션을 만났을 때 앞에 이름이 있으면 그 이름이 틀린 것이다(`team delte acme/ux --yes`).
+	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
+		if names := cmd.Flags().Args(); len(cmd.Commands()) > 0 && len(names) > 0 {
+			return unknownCommand(cmd, names[0])
+		}
+		return err
+	})
 	guardGroups(root)
 }
 
@@ -73,18 +80,20 @@ func guardGroups(cmd *cobra.Command) {
 		if cmd.HasParent() {
 			cmd.Args = cobra.ArbitraryArgs
 		}
-		// 하위 명령에만 있는 옵션이 뒤따라도 옵션이 아니라 명령이 틀렸다고 알린다.
-		cmd.FParseErrWhitelist.UnknownFlags = true
 		cmd.RunE = func(cmd *cobra.Command, args []string) error {
-			if len(args) > 0 {
-				return fmt.Errorf("%q은(는) %s에 없는 명령입니다. %s --help로 쓸 수 있는 명령을 볼 수 있습니다", args[0], cmd.CommandPath(), cmd.CommandPath())
+			if len(args) == 0 || (len(args) == 1 && args[0] == "help") {
+				return cmd.Help()
 			}
-			return cmd.Help()
+			return unknownCommand(cmd, args[0])
 		}
 	}
 	for _, child := range cmd.Commands() {
 		guardGroups(child)
 	}
+}
+
+func unknownCommand(cmd *cobra.Command, name string) error {
+	return fmt.Errorf("%q은(는) %s에 없는 명령입니다. %s --help로 쓸 수 있는 명령을 볼 수 있습니다", name, cmd.CommandPath(), cmd.CommandPath())
 }
 
 // noArguments는 인자를 받지 않는 명령의 확인이다. cobra.NoArgs는 남는 인자를 모르는 명령이라고 알린다.
@@ -135,16 +144,16 @@ func rejectBlankFlags(cmd *cobra.Command) error {
 
 var errNoJSONFields = errors.New(`--json 플래그는 콤마로 구분한 필드 목록이 필요합니다 (예: --json number,title,state)`)
 
-// oneLine은 줄바꿈과 탭, 제어 문자를 공백 하나로 바꾼다. 한 줄에 한 건씩 탭으로 나눠 출력하는 목록에서 쓴다.
-func oneLine(s string) string { return strings.Join(strings.Fields(printable(s)), " ") }
+// oneLine은 목록의 한 줄에, printable은 여러 줄인 글에 쓴다([textsafe]).
+func oneLine(s string) string { return textsafe.OneLine(s) }
 
-// printable은 줄바꿈과 탭을 뺀 제어 문자를 지운다. 다른 사람이 쓴 제목이나 본문에 든 제어 문자가 읽는
-// 사람의 단말기를 움직이거나 앞의 출력을 지우지 못하게 한다.
-func printable(s string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) && r != '\n' && r != '\t' {
-			return -1
-		}
-		return r
-	}, s)
+func printable(s string) string { return textsafe.Printable(s) }
+
+// verbatim은 위키 원문이나 diff처럼 그대로 옮겨야 하는 글이다. 단말기에 보일 때만 제어 문자를 지우고, 파일이나 다른
+// 명령으로 보낼 때는 원문 그대로 둔다.
+func verbatim(cmd *cobra.Command, s string) string {
+	if isTerminal(cmd.OutOrStdout()) {
+		return printable(s)
+	}
+	return s
 }

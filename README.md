@@ -285,6 +285,7 @@ echo '{"title":"raw body"}' | yona api -X PATCH --input - /-_-api/v1/owners/acme
 ├── internal/api/          # yona REST API HTTP 클라이언트
 ├── internal/gitutil/      # 로컬 git 연동
 ├── internal/weburl/       # 웹 UI 페이지 URL 계산
+├── internal/textsafe/      # 단말기에 보일 글 다듬기
 └── internal/config/       # 설정 파일(~/.config/yona-cli/config.yml) 로드/저장
 ```
 

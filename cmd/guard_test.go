@@ -39,6 +39,9 @@ func TestCommandGroups_RejectUnknownSubcommand(t *testing.T) {
 		out, err := runCLI(t, "", path...)
 		assert.NoError(t, err, path)
 		assert.Contains(t, out, "Available Commands", path)
+		help, err := runCLI(t, "", append(append([]string{}, path...), "help")...)
+		assert.NoError(t, err, path)
+		assert.Equal(t, out, help, path)
 	}
 }
 
@@ -97,14 +100,14 @@ func TestLists_KeepOneLinePerRow(t *testing.T) {
 	server, _ := newTeamServer(t, map[string]string{
 		"GET /orgs/acme/teams":            `{"result":[{"name":"ux","path":"acme/ux","description":"UI\r\nand\tUX","memberCount":1,"projectCount":0}]}`,
 		"GET /owners/a/projects/b/issues": `{"items":[{"number":1,"state":"open","title":"첫\n#99\topen"}]}`, "GET /owners/a/projects/b/pullrequests": `{"items":[{"number":2,"state":"open","title":"둘\n#99"}]}`,
-		"GET /orgs/esc/teams":     `{"result":[{"name":"esc","path":"acme/esc","description":"\u001b[1A\u001b[2K가짜"}]}`,
+		"GET /orgs/esc/teams":     `{"result":[{"name":"esc","path":"acme/esc","description":"\u001b[1A\u001b[2K가짜 UI\rUX \u202e뒤집기\u2066\u200b 👨\u200d👩"}]}`,
 		"GET /user/organizations": `{"result":[{"name":"acme","role":"admin","description":"첫 줄\n둘째 줄"}]}`,
 	})
 	for _, c := range []struct {
 		args []string
 		want string
 	}{{[]string{"team", "list", "acme"}, "acme/ux\t구성원 1\t프로젝트 0\t-\tUI and UX\n"}, {[]string{"org", "list"}, "acme\tadmin\t첫 줄 둘째 줄\n"},
-		{[]string{"team", "list", "esc"}, "acme/esc\t구성원 0\t프로젝트 0\t-\t[1A[2K가짜\n"}, {[]string{"issue", "list", "-R", "a/b"}, "#1\topen\t첫 #99 open\n"}, {[]string{"pr", "list", "-R", "a/b"}, "#2\topen\t둘 #99\n"}} {
+		{[]string{"team", "list", "esc"}, "acme/esc\t구성원 0\t프로젝트 0\t-\t[1A [2K가짜 UI UX 뒤집기 👨\u200d👩\n"}, {[]string{"issue", "list", "-R", "a/b"}, "#1\topen\t첫 #99 open\n"}, {[]string{"pr", "list", "-R", "a/b"}, "#2\topen\t둘 #99\n"}} {
 		out, err := runCLI(t, "", append(c.args, "--server", server.URL, "--token", "t")...)
 		require.NoError(t, err)
 		assert.Equal(t, c.want, out)
@@ -207,12 +210,12 @@ func TestCompletion_AcceptsBlankLastArgument(t *testing.T) {
 
 func TestConfigSet_EmptyValueRestoresDefault(t *testing.T) {
 	isolateConfigDir(t)
-	for _, value := range []string{"chromium", ""} {
+	for _, value := range []string{"chromium", "", "firefox", " "} {
 		_, err := runCLI(t, "", "config", "set", "browser", value)
 		require.NoError(t, err)
 		out, err := runCLI(t, "", "config", "get", "browser")
 		require.NoError(t, err)
-		assert.Equal(t, value, strings.TrimSpace(out))
+		assert.Equal(t, strings.TrimSpace(value)+"\n", out)
 	}
 	_, err := runCLI(t, "", "config", "set", "", "x")
 	assert.Error(t, err)
@@ -278,10 +281,13 @@ func TestPREdit_ResolvesLabelsBeforeChangingAnything(t *testing.T) {
 
 func TestStatus_NamesTheProjectOfEachIssue(t *testing.T) {
 	isolateConfigDir(t)
-	server, _ := newTeamServer(t, map[string]string{"GET /user/status": `{"assignedIssues":{"items":[{"number":3,"title":"고칠 것","url":"/yona/acme/%EC%9B%B9/issue/3"},{"number":4,"title":"주소 없음"}]}}`})
-	out, err := runCLI(t, "", "status", "--server", server.URL, "--token", "t")
+	api, _ := newTeamServer(t, map[string]string{"GET /user/status": `{"assignedIssues":{"items":[{"number":3,"title":"고칠 것","url":"/yona/acme/%EC%9B%B9/issue/3"},{"number":4,"title":"주소 없음"},{"number":5,"title":"하위 조직","url":"/yona/acme/backend/web/issue/5"}]}}`})
+	server := httptest.NewServer(http.StripPrefix("/yona", api.Config.Handler)) // 하위 경로에 설치한 서버
+	t.Cleanup(server.Close)
+	out, err := runCLI(t, "", "status", "--server", server.URL+"/yona", "--token", "t")
 	require.NoError(t, err)
 	assert.Contains(t, out, "acme/웹#3\t고칠 것")
+	assert.Contains(t, out, "acme/backend/web#5\t하위 조직")
 	assert.Contains(t, out, "#4\t주소 없음")
 }
 
@@ -299,6 +305,10 @@ func TestBlankFilterAndMistypedCommandWithFlag(t *testing.T) {
 	assert.Empty(t, query)
 	_, err = runCLI(t, "", "team", "delte", "acme/ux", "--yes")
 	assert.ErrorContains(t, err, "delte")
+	for args, want := range map[string]string{"issue --repo a/b": "--repo", "pr --state open": "--state", "--verison": "--verison", "team --yes delete acme/ux": "--yes", "team member --role member": "--role"} {
+		_, err := runCLI(t, "", strings.Fields(args)...)
+		assert.ErrorContains(t, err, want, args)
+	}
 }
 
 // 사람이 읽는 화면의 글에 든 제어 문자는 단말기를 움직이지 않게 지운다. 줄바꿈은 남긴다.
@@ -315,4 +325,78 @@ func TestViews_DropControlCharacters(t *testing.T) {
 		assert.NotContains(t, out, "\u001b", args)
 		assert.Contains(t, out, "[2K", args)
 	}
+}
+
+// 서버 주소 끝의 슬래시는 저장할 때처럼 떼고 찾는다. 로그인도 다른 명령과 같은 규칙으로 환경 변수를 읽는다.
+func TestServerAddress_TrailingSlashAndEnvironment(t *testing.T) {
+	isolateConfigDir(t)
+	server := newFakeYona(t)
+	defer server.Close()
+	_, err := runCLI(t, "", "auth", "login", "--server", server.URL+"/", "--token", server.ValidToken)
+	require.NoError(t, err)
+	_, err = runCLI(t, "", "auth", "status", "--server", server.URL+"/")
+	assert.NoError(t, err)
+	t.Setenv(config.ServerEnvVar, " "+server.URL+"/ ")
+	_, err = runCLI(t, "", "auth", "login", "--token", server.ValidToken)
+	assert.NoError(t, err)
+	_, err = runCLI(t, "", "auth", "logout")
+	assert.NoError(t, err)
+	t.Setenv(config.ServerEnvVar, " ")
+	_, err = runCLI(t, "", "auth", "login", "--token", server.ValidToken)
+	assert.ErrorContains(t, err, config.ServerEnvVar)
+}
+
+func TestIssueStatus_RejectsUnknownStateAndKeepsEmptyList(t *testing.T) {
+	isolateConfigDir(t)
+	server, calls := newTeamServer(t, map[string]string{"GET /user/issues": `{"items":[{"number":1,"title":"열림","state":"open"}]}`})
+	run := func(args ...string) (string, error) {
+		return runCLI(t, "", append(append([]string{"issue", "status", "--filter", "assigned"}, args...), "--server", server.URL, "--token", "t")...)
+	}
+	_, err := run("--state", "opne")
+	assert.ErrorContains(t, err, "open, closed, all")
+	assert.Empty(t, *calls)
+	out, err := run("--state", "CLOSED", "--json", "assigned")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"assigned":[]}`, out)
+}
+
+// 여러 요청으로 나누어 고치므로 일부가 거절되면 이미 바꾼 것을 알리고 남은 리뷰어도 마저 처리한다.
+func TestPREdit_ReportsWhatWasAlreadyChanged(t *testing.T) {
+	isolateConfigDir(t)
+	base := "/owners/a/projects/b/pullrequests/5"
+	server, calls := newTeamServer(t, map[string]string{"PATCH " + base: `{"number":5}`, "DELETE " + base + "/requestedreviewers/dan": `{"number":5}`})
+	_, err := runCLI(t, "", "pr", "edit", "5", "-R", "a/b", "--title", "new", "--add-reviewer", "acme/nosuch,carol", "--remove-reviewer", "dan", "--server", server.URL, "--token", "t")
+	for _, want := range []string{"제목", "dan", "acme/nosuch", "carol"} {
+		assert.ErrorContains(t, err, want)
+	}
+	assert.Len(t, *calls, 4)
+	_, err = runCLI(t, "", "pr", "edit", "5", "-R", "a/b", "--title", "new", "--assignee", "nobody", "--server", server.URL, "--token", "t")
+	assert.ErrorContains(t, err, "제목")
+}
+
+// 서버의 글을 그대로 보이는 명령은 단말기일 때만 제어 문자를 지운다. 파일로 보낸 것은 원문 그대로이다.
+func TestRawContent_IsCleanedOnlyOnTerminal(t *testing.T) {
+	isolateConfigDir(t)
+	server, _ := newTeamServer(t, map[string]string{
+		"GET /owners/a/projects/b/wiki/pages/Home":      `{"page":{"name":"Home","title":"Home","content":"글\u001b[2K"}}`,
+		"GET /owners/a/projects/b/pullrequests/5/files": `{"files":[{"path":"a","status":"modified","patch":"+줄\u001b[2K"}]}`,
+	})
+	original := isTerminal
+	t.Cleanup(func() { isTerminal = original })
+	for _, terminal := range []bool{true, false} {
+		isTerminal = func(any) bool { return terminal }
+		for _, args := range [][]string{{"wiki", "view", "Home"}, {"pr", "diff", "5"}} {
+			out, err := runCLI(t, "", append(args, "-R", "a/b", "--server", server.URL, "--token", "t")...)
+			require.NoError(t, err, args)
+			assert.Contains(t, out, "[2K", args)
+			assert.Equal(t, !terminal, strings.Contains(out, "\u001b"), args)
+		}
+	}
+	broken := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"message":"bad \u001b[2K name"}`))
+	}))
+	t.Cleanup(broken.Close)
+	_, err := runCLI(t, "", "team", "list", "acme", "--server", broken.URL, "--token", "t")
+	assert.ErrorContains(t, err, "bad [2K name")
 }

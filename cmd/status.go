@@ -34,10 +34,10 @@ func newStatusCmd(ctx *cmdContext) *cobra.Command {
 			}
 
 			out := cmd.OutOrStdout()
-			printStatusSection(out, "담당 이슈 (Assigned Issues)", status.AssignedIssues.OpenCount, status.AssignedIssues.ClosedCount, issueLines(status.AssignedIssues.Items))
+			printStatusSection(out, "담당 이슈 (Assigned Issues)", status.AssignedIssues.OpenCount, status.AssignedIssues.ClosedCount, issueLines(client.BaseURL, status.AssignedIssues.Items))
 			printStatusSection(out, "담당 풀 리퀘스트 (Assigned Pull Requests)", status.AssignedPullRequests.OpenCount, status.AssignedPullRequests.ClosedCount, pullRequestLines(status.AssignedPullRequests.Items))
 			printStatusSection(out, "리뷰 요청 (Review Requests)", status.ReviewRequests.OpenCount, status.ReviewRequests.ClosedCount, pullRequestLines(status.ReviewRequests.Items))
-			printStatusSection(out, "멘션된 이슈 (Mentions)", status.MentionedIssues.OpenCount, status.MentionedIssues.ClosedCount, issueLines(status.MentionedIssues.Items))
+			printStatusSection(out, "멘션된 이슈 (Mentions)", status.MentionedIssues.OpenCount, status.MentionedIssues.ClosedCount, issueLines(client.BaseURL, status.MentionedIssues.Items))
 
 			fmt.Fprintf(out, "\n최근 알림 (Notifications)\n")
 			if len(status.Notifications) == 0 {
@@ -53,24 +53,27 @@ func newStatusCmd(ctx *cmdContext) *cobra.Command {
 	return cmd
 }
 
-func issueLines(issues []api.IssueSummary) []string {
+func issueLines(server string, issues []api.IssueSummary) []string {
 	lines := make([]string, 0, len(issues))
 	for _, issue := range issues {
-		lines = append(lines, fmt.Sprintf("%s#%d\t%s", projectOf(issue.URL), issue.Number, oneLine(issue.Title)))
+		lines = append(lines, fmt.Sprintf("%s#%d\t%s", projectOf(server, issue.URL), issue.Number, oneLine(issue.Title)))
 	}
 	return lines
 }
 
-// projectOf는 이슈의 화면 주소(`…/{owner}/{project}/issue/{번호}`)에서 owner/project를 읽는다. 여러 프로젝트의
-// 이슈가 섞인 목록에서 어느 프로젝트의 것인지 알리는 데 쓴다. 모양이 다르면 빈 문자열이다.
-func projectOf(issueURL string) string {
+// projectOf는 이슈의 화면 주소(`{서버의 하위 경로}/{owner}/{project}/issue/{번호}`)에서 owner/project를 읽는다. 여러
+// 프로젝트의 이슈가 섞인 목록에서 어느 프로젝트의 것인지 알리는 데 쓴다. 소유자는 서브 조직(`조직/서브조직`)일 수
+// 있으므로 server의 하위 경로를 떼고 남은 것을 모두 쓴다. 모양이 다르면 빈 문자열이다.
+func projectOf(server, issueURL string) string {
 	u, err := url.Parse(issueURL)
-	if err != nil {
+	base, baseErr := url.Parse(server)
+	if err != nil || baseErr != nil {
 		return ""
 	}
-	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
-	if n := len(parts); n >= 4 && parts[n-2] == "issue" {
-		return parts[n-4] + "/" + parts[n-3]
+	path, ok := strings.CutPrefix(u.Path, strings.TrimRight(base.Path, "/")+"/")
+	parts := strings.Split(path, "/")
+	if n := len(parts); ok && n >= 4 && parts[n-2] == "issue" {
+		return strings.Join(parts[:n-2], "/")
 	}
 	return ""
 }

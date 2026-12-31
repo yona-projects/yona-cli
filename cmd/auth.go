@@ -57,12 +57,16 @@ func newAuthLoginCmd(ctx *cmdContext) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			server := *ctx.server
 			if server == "" {
-				server = os.Getenv(config.ServerEnvVar)
+				value, err := config.Environment(config.ServerEnvVar)
+				if err != nil {
+					return err
+				}
+				server = value
 			}
 			if server == "" {
 				return fmt.Errorf("서버 URL이 필요합니다 — --server 플래그 또는 %s 환경변수를 지정하세요", config.ServerEnvVar)
 			}
-			server = strings.TrimRight(server, "/")
+			server = strings.TrimRight(strings.TrimSpace(server), "/")
 			out := cmd.OutOrStdout()
 
 			token := strings.TrimSpace(tokenFlag)

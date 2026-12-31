@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -259,46 +260,67 @@ func newPREditCmd(ctx *cmdContext) *cobra.Command {
 				}
 			}
 
+			// 항목마다 요청이 나뉘므로 도중에 거절되면 이미 바꾼 것을 함께 알린다.
+			var changed []string
+			failed := func(err error) error {
+				if len(changed) == 0 {
+					return err
+				}
+				return fmt.Errorf("%s은(는) 바꿨지만 나머지는 바꾸지 못했습니다: %w", strings.Join(changed, ", "), err)
+			}
 			if retitled || rewritten {
 				req := api.UpdatePullRequestRequest{}
+				var parts []string
 				if retitled {
 					req.Title = &title
+					parts = append(parts, "제목")
 				}
 				if rewritten {
 					req.Body = &body
+					parts = append(parts, "본문")
 				}
 				if _, err := client.UpdatePullRequest(cmd.Context(), owner, project, number, req); err != nil {
-					return err
+					return failed(err)
 				}
+				changed = append(changed, parts...)
 			}
 
-			switch {
-			case removeAssignee:
-				if _, err := client.SetPullRequestAssignees(cmd.Context(), owner, project, number, nil); err != nil {
-					return err
+			if removeAssignee || assignee != "" {
+				var assignees []string
+				if assignee != "" {
+					assignees = []string{assignee}
 				}
-			case assignee != "":
-				if _, err := client.SetPullRequestAssignees(cmd.Context(), owner, project, number, []string{assignee}); err != nil {
-					return err
+				if _, err := client.SetPullRequestAssignees(cmd.Context(), owner, project, number, assignees); err != nil {
+					return failed(err)
 				}
+				changed = append(changed, "담당자")
 			}
 
 			if len(addLabels) > 0 || len(removeLabels) > 0 {
 				if _, err := client.ChangePullRequestLabels(cmd.Context(), owner, project, number, attach, detach); err != nil {
-					return err
+					return failed(err)
 				}
+				changed = append(changed, "라벨")
 			}
 
-			// 리뷰어는 서버가 사용자 한 명씩 받으므로 요청과 취소를 사용자마다 보낸다.
+			// 리뷰어는 서버가 하나씩 받으므로 요청과 취소를 따로 보낸다. 하나가 거절되어도 나머지는 마저 보낸다.
+			var refused []error
 			for _, reviewer := range splitList(addReviewers) {
 				if _, err := client.RequestPullRequestReviewer(cmd.Context(), owner, project, number, reviewer); err != nil {
-					return fmt.Errorf("리뷰어 %s 요청 실패: %w", reviewer, err)
+					refused = append(refused, fmt.Errorf("리뷰어 %s 요청 실패: %w", reviewer, err))
+				} else {
+					changed = append(changed, "리뷰어 "+reviewer+" 요청")
 				}
 			}
 			for _, reviewer := range splitList(removeReviewers) {
 				if _, err := client.CancelPullRequestReviewer(cmd.Context(), owner, project, number, reviewer); err != nil {
-					return fmt.Errorf("리뷰어 %s 요청 취소 실패: %w", reviewer, err)
+					refused = append(refused, fmt.Errorf("리뷰어 %s 요청 취소 실패: %w", reviewer, err))
+				} else {
+					changed = append(changed, "리뷰어 "+reviewer+" 요청 취소")
 				}
+			}
+			if len(refused) > 0 {
+				return failed(errors.Join(refused...))
 			}
 
 			fmt.Fprintf(cmd.OutOrStdout(), "풀 리퀘스트 #%d을(를) 수정했습니다.\n", number)
@@ -477,9 +499,9 @@ func newPRDiffCmd(ctx *cmdContext) *cobra.Command {
 				if oldPath == "" {
 					oldPath = f.Path
 				}
-				fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s -> %s\t+%d -%d\n", f.Status, oldPath, f.Path, f.Additions, f.Deletions)
+				fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s -> %s\t+%d -%d\n", f.Status, oneLine(oldPath), oneLine(f.Path), f.Additions, f.Deletions)
 				if f.Patch != "" {
-					fmt.Fprintln(cmd.OutOrStdout(), f.Patch)
+					fmt.Fprintln(cmd.OutOrStdout(), verbatim(cmd, f.Patch))
 				}
 				if f.Truncated {
 					fmt.Fprintln(cmd.OutOrStdout(), "(diff가 너무 커서 일부만 보여 줍니다)")

@@ -120,7 +120,7 @@ func newWikiViewCmd(ctx *cmdContext) *cobra.Command {
 			if cmd.Flags().Changed("json") {
 				return printJSON(cmd, page, jsonFields)
 			}
-			fmt.Fprintln(cmd.OutOrStdout(), page.Content)
+			fmt.Fprintln(cmd.OutOrStdout(), verbatim(cmd, page.Content))
 			return nil
 		},
 	}
@@ -305,7 +305,7 @@ func newWikiDiffCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Fprint(cmd.OutOrStdout(), diff)
+			fmt.Fprint(cmd.OutOrStdout(), verbatim(cmd, diff))
 			return nil
 		},
 	}
@@ -332,7 +332,7 @@ func newWikiCompareCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Fprint(cmd.OutOrStdout(), diff)
+			fmt.Fprint(cmd.OutOrStdout(), verbatim(cmd, diff))
 			return nil
 		},
 	}

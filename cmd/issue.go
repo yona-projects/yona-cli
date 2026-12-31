@@ -440,6 +440,9 @@ func newIssueStatusCmd(ctx *cmdContext) *cobra.Command {
 			if state == "" {
 				state = "open"
 			}
+			if err := oneOf("--state", strings.ToLower(state), []string{"open", "closed", "all"}); err != nil {
+				return err
+			}
 			sections := issueStatusSections
 			if filter != "" {
 				sections = []struct{ Filter, Heading string }{{filter, filter}}
@@ -476,7 +479,7 @@ func filterIssuesByState(issues []api.MyIssue, state string) []api.MyIssue {
 	if strings.EqualFold(state, "all") {
 		return issues
 	}
-	var kept []api.MyIssue
+	kept := []api.MyIssue{} // --json이 null이 아니라 빈 목록을 내보낸다
 	for _, issue := range issues {
 		if strings.EqualFold(issue.State, state) {
 			kept = append(kept, issue)

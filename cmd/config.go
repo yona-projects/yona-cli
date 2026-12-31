@@ -63,11 +63,12 @@ func newConfigSetCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			cfg.SetSetting(args[0], args[1])
+			value := strings.TrimSpace(args[1])
+			cfg.SetSetting(args[0], value)
 			if err := config.Save(cfg); err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "%s = %s\n", args[0], args[1])
+			fmt.Fprintf(cmd.OutOrStdout(), "%s = %s\n", args[0], value)
 			return nil
 		},
 	}

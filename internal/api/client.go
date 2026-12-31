@@ -15,6 +15,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/yona-projects/yona-cli/internal/textsafe"
 )
 
 // apiPrefix는 서버의 외부 REST 공통 접두사다. 모든 REST 경로가 이 아래에 있다(`yona api <path>`
@@ -76,8 +78,9 @@ func (e *APIError) Error() string {
 	if json.Unmarshal([]byte(body), &parsed) == nil && parsed.Message != "" {
 		body = parsed.Message
 	}
-	if len(body) > 500 {
-		body = body[:500] + "..."
+	body = textsafe.Printable(body)
+	if runes := []rune(body); len(runes) > 500 {
+		body = string(runes[:500]) + "..."
 	}
 	if body == "" {
 		return fmt.Sprintf("%s %s: HTTP %d", e.Method, e.Path, e.StatusCode)
