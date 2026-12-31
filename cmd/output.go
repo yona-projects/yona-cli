@@ -79,8 +79,8 @@ func resolveRepo(cmd *cobra.Command, repo string) (owner string, project string,
 
 // printJSON은 --json <fields> 플래그로 지정한 필드만(콤마 구분) 뽑아 JSON으로 출력한다(gh CLI의
 // "--json number,title,state" 관례 — cmd/output.go의 예전 불리언 스위치를 대체). v가 배열/슬라이스면
-// 각 원소마다 같은 필드를 뽑고, 단일 객체면 그 객체에서만 뽑는다. 존재하지 않는 필드명은 조용히
-// 생략한다(오탈자를 쳐도 패닉하지 않고 그 키가 결과에 안 나올 뿐이다).
+// 각 원소마다 같은 필드를 뽑고, 단일 객체면 그 객체에서만 뽑는다. 이름은 요청을 보내기 전에 확인하므로([jsonNames])
+// 결과에 키가 없는 것은 서버가 그 값을 주지 않았을 때뿐이다.
 func printJSON(cmd *cobra.Command, v interface{}, fields string) error {
 	fieldList := splitFields(fields)
 	if len(fieldList) == 0 {
@@ -147,12 +147,12 @@ func morePages(cmd *cobra.Command, page, totalPages int, total int64) {
 	fmt.Fprintf(cmd.ErrOrStderr(), "%d쪽 가운데 %d쪽입니다.%s 다음 쪽은 --page %d로 봅니다.\n", totalPages, page, count, page+1)
 }
 
-// rejectWithWeb은 --web과 함께 준 조건을 거절한다. 조건 없이 목록의 화면을 열면 걸러진 것으로 안다.
+// rejectWithWeb은 --web과 함께 준 조건과 --json을 거절한다. 말없이 버리고 화면을 열면 걸러지거나 출력된 것으로 안다.
 func rejectWithWeb(cmd *cobra.Command) error {
 	var found error
 	cmd.Flags().Visit(func(f *pflag.Flag) {
 		if found == nil && cmd.LocalNonPersistentFlags().Lookup(f.Name) != nil && f.Name != "web" && f.Name != "repo" {
-			found = fmt.Errorf("--web은 --%s와(과) 함께 쓸 수 없습니다. 웹 화면에서 조건을 고르세요", f.Name)
+			found = fmt.Errorf("--web은 --%s와(과) 함께 쓸 수 없습니다", f.Name)
 		}
 	})
 	return found

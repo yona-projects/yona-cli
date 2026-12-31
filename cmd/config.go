@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/yona-projects/yona-cli/internal/config"
+	"github.com/yona-projects/yona-cli/internal/textsafe"
 )
 
 // configKeys는 "yona config get/set/list"가 다루는 설정 키와 설명이다. gh CLI처럼 정해진
@@ -64,6 +65,9 @@ func newConfigSetCmd() *cobra.Command {
 				return err
 			}
 			value := strings.TrimSpace(args[1])
+			if _, err := textsafe.SplitWords(value); err != nil && args[0] == "browser" {
+				return err
+			}
 			cfg.SetSetting(args[0], value)
 			if err := config.Save(cfg); err != nil {
 				return err

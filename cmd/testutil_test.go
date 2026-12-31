@@ -98,7 +98,10 @@ func runCLI(t *testing.T, stdin string, args ...string) (stdout string, err erro
 	root.SetOut(&out)
 	root.SetErr(&out)
 	root.SetIn(strings.NewReader(stdin))
-	root.SetArgs(expandAlias(args, root))
+	if args, err = expandAlias(args, root); err != nil {
+		return "", err
+	}
+	root.SetArgs(args)
 	err = run(root)
 	return out.String(), err
 }

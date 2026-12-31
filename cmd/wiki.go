@@ -265,6 +265,9 @@ func newWikiHistoryCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if len(revisions) == pageSize {
+				fmt.Fprintf(cmd.ErrOrStderr(), "뒤에 더 있을 수 있습니다. 다음 쪽은 --page %d로 봅니다.\n", pageNum+1)
+			}
 			if cmd.Flags().Changed("json") {
 				return printJSON(cmd, revisions, jsonFields)
 			}

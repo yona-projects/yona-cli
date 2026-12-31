@@ -107,15 +107,11 @@ func describeDeviceError(path string, status int, data []byte) error {
 	return fmt.Errorf("POST %s: HTTP %d: %s", path, status, shorten(textsafe.Printable(strings.TrimSpace(string(data)))))
 }
 
-// maybeIssued는 토큰을 만든 답을 받지 못했을 수 있을 때의 안내다.
-const maybeIssued = "토큰은 이미 발급되었을 수 있습니다. 'yona auth login'을 다시 실행하고, 쓰지 않는 토큰은 사용자 설정에서 지우세요"
-
 // PollDeviceToken은 사용자가 승인할 때까지 기기 코드를 토큰으로 바꿔 보며 기다린다(RFC 8628 3.5).
 // 서버가 알려 준 간격(code.Interval, 기본 5초)마다 부르고, slow_down을 받으면 간격을 5초 늘린다.
 // 거절은 ErrDeviceAccessDenied, 만료는 ErrDeviceExpired다. 기다린 시간이 ExpiresIn을 넘기거나 ctx가 끝나도 멈춘다. 연결이 끊긴 것은 만료될 때까지 다시 시도한다.
-// 실패하기만 하다가 만료되면 마지막 까닭을 함께 돌려주고, 처음 다시 물을 때 onRetry로 한 번 알린다(nil이면 알리지 않는다).
 // sleep은 대기를 바꿔 끼우는 자리다(nil이면 time.Sleep).
-func PollDeviceToken(ctx context.Context, baseURL string, code *DeviceCode, sleep func(time.Duration), onRetry func(error)) (*DeviceToken, error) {
+func PollDeviceToken(ctx context.Context, baseURL string, code *DeviceCode, sleep func(time.Duration)) (*DeviceToken, error) {
 	if sleep == nil {
 		sleep = time.Sleep
 	}
@@ -126,19 +122,12 @@ func PollDeviceToken(ctx context.Context, baseURL string, code *DeviceCode, slee
 	limit := time.Duration(code.ExpiresIn) * time.Second
 	start := time.Now()
 	var waited time.Duration
-	var failure error // 앞의 요청이 답을 받지 못한 까닭. 서버는 토큰을 만들었을 수 있다.
-	expired := func() error {
-		if failure == nil {
-			return ErrDeviceExpired
-		}
-		return fmt.Errorf("%w. 서버에서 답을 받지 못했습니다(%w). %s", ErrDeviceExpired, failure, maybeIssued)
-	}
 	for {
 		if limit > 0 {
 			// 기다린 시간뿐 아니라 요청에 걸린 시간도 센다.
 			remaining := limit - max(waited, time.Since(start))
 			if remaining <= 0 {
-				return nil, expired()
+				return nil, ErrDeviceExpired
 			}
 			interval = min(interval, remaining)
 		}
@@ -154,7 +143,7 @@ func PollDeviceToken(ctx context.Context, baseURL string, code *DeviceCode, slee
 		}
 		// 이때의 `error`는 기기 인증의 코드가 아니라 `Internal Server Error` 같은 글일 수 있으므로 상태만 본다.
 		if err != nil || status >= 500 || status == http.StatusTooManyRequests || status == http.StatusRequestTimeout {
-			// 연결이 잠깐 끊기거나 앞단의 서버가 502나 429로 답해도 코드는 그대로 쓸 수 있다. 만료될 때까지 간격을 늘려 다시 묻는다.
+			// 연결이 잠깐 끊기거나 앞단의 서버가 502나 429로 답해도 코드는 그대로 쓸 수 있다. 만료될 때까지 다시 묻는다.
 			var refused *RedirectError
 			if err != nil && (ctx.Err() != nil || errors.As(err, &refused)) {
 				return nil, err
@@ -165,12 +154,6 @@ func PollDeviceToken(ctx context.Context, baseURL string, code *DeviceCode, slee
 			if limit <= 0 {
 				return nil, err
 			}
-			if onRetry != nil {
-				onRetry(err)
-				onRetry = nil
-			}
-			failure = err
-			interval += 5 * time.Second
 			continue
 		}
 		if status == http.StatusOK {
@@ -181,10 +164,8 @@ func PollDeviceToken(ctx context.Context, baseURL string, code *DeviceCode, slee
 			return &out, nil
 		}
 		switch e.Code {
-		case "authorization_pending": // 아직 승인되지 않았으므로 앞에서 잃은 답에도 토큰은 없었다
-			failure = nil
+		case "authorization_pending":
 		case "slow_down":
-			failure = nil
 			interval += 5 * time.Second
 		case "access_denied":
 			// 사용자가 거절했을 때와 서버가 토큰을 만들 수 없을 때(개수 한도 등)가 같은 오류이므로 이유를 함께 보인다.
@@ -193,13 +174,9 @@ func PollDeviceToken(ctx context.Context, baseURL string, code *DeviceCode, slee
 			}
 			return nil, ErrDeviceAccessDenied
 		case "expired_token":
-			return nil, expired()
+			return nil, ErrDeviceExpired
 		default:
-			err := describeDeviceError(deviceTokenPath, status, data)
-			if failure != nil && e.Code == "invalid_grant" {
-				return nil, fmt.Errorf("토큰을 받는 동안 연결이 끊겼습니다. %s: %w", maybeIssued, err)
-			}
-			return nil, err
+			return nil, describeDeviceError(deviceTokenPath, status, data)
 		}
 	}
 }

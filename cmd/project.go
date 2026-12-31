@@ -84,6 +84,9 @@ func newProjectViewCmd(ctx *cmdContext) *cobra.Command {
 				return err
 			}
 			if web {
+				if err := rejectWithWeb(cmd); err != nil {
+					return err
+				}
 				server, err := config.ResolveServer(*ctx.server)
 				if err != nil {
 					return err
@@ -227,10 +230,11 @@ func newProjectEditCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if _, err := client.UpdateProject(cmd.Context(), owner, project, req); err != nil {
+			updated, err := client.UpdateProject(cmd.Context(), owner, project, req)
+			if err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "%s/%s 설정을 수정했습니다.\n", owner, project)
+			fmt.Fprintf(cmd.OutOrStdout(), "%s/%s 설정을 수정했습니다.\n", updated.Owner, updated.Name)
 			return nil
 		},
 	}

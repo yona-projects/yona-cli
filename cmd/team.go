@@ -132,7 +132,11 @@ func newTeamViewCmd(ctx *cmdContext) *cobra.Command {
 				return printJSON(cmd, teamDetail{*team, members, projects}, jsonFields)
 			}
 			out := cmd.OutOrStdout()
-			fmt.Fprintf(out, "%s\n%s\n\n조직의 모든 프로젝트: %s\n\n구성원:\n", team.Path, bodyText(cmd, text(team.Description)), allProjects(*team))
+			fmt.Fprintf(out, "%s\n%s\n\n조직의 모든 프로젝트: %s\n멘션 알림: %s\n", team.Path, bodyText(cmd, text(team.Description)), allProjects(*team), map[bool]string{true: "켬", false: "끔"}[team.NotificationsEnabled])
+			if role := team.Role; role != "" {
+				fmt.Fprintf(out, "내 역할: %s\n", role)
+			}
+			fmt.Fprintln(out, "\n구성원:")
 			for _, m := range members {
 				fmt.Fprintf(out, "  %s\t%s\t%s\n", m.LoginID, m.Role, oneLine(text(m.Name)))
 			}
@@ -152,8 +156,8 @@ func newTeamCreateCmd(ctx *cmdContext) *cobra.Command {
 	var description, jsonFields string
 	cmd := &cobra.Command{
 		Use:   "create <조직>/<팀>",
-		Short: "새 팀을 만든다 (만든 사람이 담당자가 된다)",
-		Long: `새 팀을 만든다. 만든 사람이 담당자가 된다.
+		Short: "새 팀을 만든다 (조직에 속한 사람이 만들면 담당자가 된다)",
+		Long: `새 팀을 만든다. 조직에 속한 사람이 만들면 그 팀의 담당자가 된다.
 
 만든 것만으로는 프로젝트 권한이 생기지 않는다. 권한은 yona team project add로 준다.`,
 		Args: cobra.ExactArgs(1),

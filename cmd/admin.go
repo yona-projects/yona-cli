@@ -297,10 +297,11 @@ func newAdminPermissionAddCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if _, err := client.AddProjectMember(cmd.Context(), owner, project, args[0], role); err != nil {
+			member, err := client.AddProjectMember(cmd.Context(), owner, project, args[0], role)
+			if err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "%s님을 멤버로 추가했습니다.\n", args[0])
+			fmt.Fprintf(cmd.OutOrStdout(), "%s님을 추가했습니다(역할: %s).\n", member.LoginID, member.Role)
 			return nil
 		},
 	}

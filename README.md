@@ -111,7 +111,7 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 | `yona issue view <number> [-R ...] [--json fields] [--web]` | 조회 |
 | `yona issue create -R <owner/project> --title <제목> [--body] [--assignee] [--label]` | 생성 |
 | `yona issue edit <number> [-R ...] [--title] [--body] [--assignee\|--remove-assignee] [--label]` | 수정(생략한 항목은 그대로). `--label`은 라벨 전체를 지정한 것으로 바꾼다. 이름이 같은 라벨이 여러 분류에 있으면 `분류/이름`이나 따옴표로 감싼 번호(`'#12'`)로 적는다 |
-| `yona issue comment <number> [-R ...] --body <내용>` | 댓글 작성 |
+| `yona issue comment <number> [-R ...] --body <내용>` | 댓글 작성. 서버는 이 명령과 `close`, `reopen`으로는 아무에게도 알리지 않는다(`create`는 알린다) |
 | `yona issue close <number> [-R ...]` | 닫기 |
 | `yona issue reopen <number> [-R ...]` | 다시 열기 |
 | `yona issue transfer <number> [-R ...] --to <owner/project>` | 다른 프로젝트로 이동 |
@@ -190,6 +190,8 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 
 ### `yona org`
 
+조회는 `read:org`, 생성과 수정은 `admin:org` 범위의 토큰이 필요하다.
+
 | 명령 | 설명 |
 |---|---|
 | `yona org list [--json fields]` | 내가 속한 조직과 역할 목록 |
@@ -210,7 +212,7 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 |---|---|
 | `yona team list <조직> [--json fields]` | 팀 목록(조직에 속한 사람만) |
 | `yona team view <조직>/<팀> [--json fields]` | 팀, 구성원, 프로젝트 권한 |
-| `yona team create <조직>/<팀> [--description] [--json fields]` | 팀 생성(만든 사람이 담당자가 된다) |
+| `yona team create <조직>/<팀> [--description] [--json fields]` | 팀 생성(조직에 속한 사람이 만들면 담당자가 된다) |
 | `yona team edit <조직>/<팀> [--name] [--description] [--notifications=true\|false] [--all-projects read\|write\|admin\|none] [--json fields]` | 지정한 항목만 수정. `--all-projects`는 비공개 프로젝트까지 조직의 모든 프로젝트를 열며 조직 관리자만 쓴다 |
 | `yona team delete <조직>/<팀> --yes` | 팀 삭제(조직 관리자만) |
 | `yona team member add <조직>/<팀> <로그인ID> [--role member\|maintainer]` | 조직 구성원을 팀에 넣거나 역할 변경. 조직 구성원이 아니면 거절된다 |

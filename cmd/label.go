@@ -91,9 +91,6 @@ func newLabelCreateCmd(ctx *cmdContext) *cobra.Command {
 					return fmt.Errorf("라벨 %q은(는) 분류 %q에 이미 있습니다", name, category)
 				}
 			}
-			if len(items) != 1 || items[0].Status != http.StatusCreated {
-				return fmt.Errorf("서버가 라벨을 만들었다고 답하지 않았습니다. 서버의 주소와 앞단의 서버를 확인하세요")
-			}
 			fmt.Fprintf(cmd.OutOrStdout(), "라벨 생성됨: %s (%s)\n", name, category)
 			return nil
 		},

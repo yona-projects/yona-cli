@@ -120,6 +120,9 @@ func newIssueViewCmd(ctx *cmdContext) *cobra.Command {
 				return err
 			}
 			if web {
+				if err := rejectWithWeb(cmd); err != nil {
+					return err
+				}
 				server, err := config.ResolveServer(*ctx.server)
 				if err != nil {
 					return err
@@ -282,6 +285,7 @@ func newIssueCommentCmd(ctx *cmdContext) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "comment <number>",
 		Short: "이슈에 댓글을 남긴다",
+		Long:  "이슈에 댓글을 남긴다. 서버는 REST로 한 일에 알림을 보내지 않는다. 지켜보는 사람과 부른 사람에게 알리려면 웹 화면에서 한다.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			owner, project, err := resolveRepo(cmd, repo)
@@ -317,6 +321,7 @@ func newIssueCloseCmd(ctx *cmdContext) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "close <number>",
 		Short: "이슈를 닫는다",
+		Long:  "이슈를 닫는다. 서버는 REST로 한 일에 알림을 보내지 않는다. 지켜보는 사람과 부른 사람에게 알리려면 웹 화면에서 한다.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			owner, project, err := resolveRepo(cmd, repo)
@@ -349,6 +354,7 @@ func newIssueReopenCmd(ctx *cmdContext) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "reopen <number>",
 		Short: "닫힌 이슈를 다시 연다",
+		Long:  "닫힌 이슈를 다시 연다. 서버는 REST로 한 일에 알림을 보내지 않는다. 지켜보는 사람과 부른 사람에게 알리려면 웹 화면에서 한다.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			owner, project, err := resolveRepo(cmd, repo)

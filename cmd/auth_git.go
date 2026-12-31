@@ -359,14 +359,10 @@ func newAuthGitCredentialCmd() *cobra.Command {
 					return nil
 				}
 				cred.User = user.LoginID
-				// 그사이 바뀐 설정을 되돌리지 않도록 다시 읽고, 지금 서버는 그대로 둔다. 저장하지 못해도 git에는 답한다.
-				if cfg, err = config.Load(); err == nil && cfg.Hosts[cred.Server].Token == cred.Token {
-					host := cfg.Hosts[cred.Server]
-					host.User = user.LoginID
-					cfg.Hosts[cred.Server] = host
-					err = config.Save(cfg)
-				}
-				if err != nil {
+				host := cfg.Hosts[cred.Server]
+				host.User = user.LoginID
+				cfg.Hosts[cred.Server] = host
+				if err := config.Save(cfg); err != nil { // 저장하지 못해도 git에는 답한다
 					fmt.Fprintf(cmd.ErrOrStderr(), "yona: 로그인 ID를 저장하지 못했습니다: %v\n", err)
 				}
 			}

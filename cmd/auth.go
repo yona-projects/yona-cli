@@ -81,7 +81,8 @@ func newAuthLoginCmd(ctx *cmdContext) *cobra.Command {
 				return err
 			}
 			// 설정 파일을 읽을 수 없으면 토큰을 발급받아도 저장하지 못하므로 먼저 읽는다.
-			if _, err := config.Load(); err != nil {
+			cfg, err := config.Load()
+			if err != nil {
 				return err
 			}
 			if err := config.CheckWritable(); err != nil {
@@ -112,29 +113,15 @@ func newAuthLoginCmd(ctx *cmdContext) *cobra.Command {
 			// 넘겨지는 주소를 저장하면 읽기만 되고 바꾸는 요청은 모두 실패한다. 저장하기 전에 알린다.
 			client := api.NewClient(server, token).RefusingRedirects()
 			user, err := client.GetCurrentUser(cmd.Context())
-			for try := 0; err != nil && issuedNow && try < 2; try++ {
-				pollSleep(2 * time.Second)
-				user, err = client.GetCurrentUser(cmd.Context())
-			}
 			var apiErr *api.APIError
 			switch {
 			case err == nil:
 			case errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusUnauthorized:
 				return fmt.Errorf("토큰이 올바르지 않거나 만료되었습니다 (%s)", server)
-			case issuedNow:
-				// 서버는 새 토큰을 만들며 같은 이름의 옛 토큰을 지웠다. 저장하지 않으면 전의 로그인도 풀린다. 로그인 ID는 Git
-				// 자격 증명 도우미가 처음 쓸 때 채운다.
-				fmt.Fprintf(cmd.ErrOrStderr(), "! 토큰 주인을 확인하지 못했습니다(%v). 발급된 토큰은 저장합니다.\n", err)
-				user = &api.CurrentUser{}
 			default:
 				return fmt.Errorf("토큰 주인을 확인할 수 없습니다: %w", err)
 			}
 
-			// 승인을 기다리는 동안 다른 창에서 바꾼 설정을 덮어쓰지 않도록 저장하기 직전에 다시 읽는다.
-			cfg, err := config.Load()
-			if err != nil {
-				return err
-			}
 			cfg.SetHostUser(server, token, user.LoginID)
 			if err := config.Save(cfg); err != nil {
 				if issuedNow {
@@ -142,11 +129,7 @@ func newAuthLoginCmd(ctx *cmdContext) *cobra.Command {
 				}
 				return err
 			}
-			if user.LoginID == "" {
-				fmt.Fprintf(out, "✓ %s 서버의 토큰을 저장했습니다.\n", server)
-			} else {
-				fmt.Fprintf(out, "✓ %s 서버에 %s(으)로 로그인했습니다.\n", server, nameText(user.LoginID))
-			}
+			fmt.Fprintf(out, "✓ %s 서버에 %s(으)로 로그인했습니다.\n", server, nameText(user.LoginID))
 
 			if !noGitSetup {
 				gitErr, err := updateGit(func(cfg *config.Config) error { return enableGit(cfg, server) })
@@ -188,9 +171,7 @@ func deviceLogin(cmd *cobra.Command, server, scopes string, noBrowser bool) (str
 		}
 	}
 	fmt.Fprintln(out, "  승인을 기다리는 중입니다...")
-	token, err := api.PollDeviceToken(cmd.Context(), server, code, pollSleep, func(err error) {
-		fmt.Fprintf(cmd.ErrOrStderr(), "! 서버가 답하지 않아 코드가 만료될 때까지 다시 묻습니다(%v). 멈추려면 Ctrl+C를 누르세요.\n", err)
-	})
+	token, err := api.PollDeviceToken(cmd.Context(), server, code, pollSleep)
 	if err != nil {
 		return "", err
 	}

@@ -69,7 +69,7 @@ type CreateTeamRequest struct {
 	Description string `json:"description,omitempty"`
 }
 
-// CreateTeam은 `POST /orgs/{org}/teams`를 호출한다. 만든 사람이 담당자가 된다. 이름이 규칙에 맞지 않으면
+// CreateTeam은 `POST /orgs/{org}/teams`를 호출한다. 조직에 속한 사람이 만들면 담당자가 된다. 이름이 규칙에 맞지 않으면
 // 400, 같은 조직의 팀이나 프로젝트와 겹치면 409이다.
 func (c *Client) CreateTeam(ctx context.Context, org string, req CreateTeamRequest) (*Team, error) {
 	return c.sendTeam(ctx, http.MethodPost, teamsPath(org), req)

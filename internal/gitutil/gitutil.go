@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"regexp"
 	"runtime"
 	"slices"
@@ -220,10 +221,11 @@ type Login struct{ User, Token string }
 
 // command는 login을 쓰는 git 명령이다. login이 nil이면 저장된 자격 증명을 쓰는 보통의 명령이다.
 //
-// 자격 증명은 remoteURL의 서버에만 건다. git은 이 설정을 하위 모듈과, 넘겨진 다른 호스트에도 쓰므로 호스트를 정하지 않으면
-// 토큰이 샌다. 기본 포트의 http이면 같은 호스트의 https에도 건다. 서버가 그리로 넘기는 일이 흔하다. 토큰은 명령줄이나
-// 주소가 아니라 환경 변수로 넘기고, 빈 도우미로 저장된 토큰을 쓰는 도우미를 끊는다. git은 401을 받으면 도우미보다 ~/.netrc를
-// 먼저 쓰므로 처음부터 도우미에 묻게 한다(git 2.46부터. 그 전의 git은 이 설정을 모르고 지나간다).
+// 자격 증명은 remoteURL(`서버/소유자/프로젝트`)의 서버에만 건다. git은 이 설정을 하위 모듈과 LFS와, 넘겨진 다른 호스트에도
+// 쓰므로 하위 경로까지 정하지 않으면 같은 호스트의 다른 서비스에 토큰이 샌다. 기본 포트의 http이면 같은 호스트의 https에도
+// 건다. 서버가 그리로 넘기는 일이 흔하다. 토큰은 명령줄이나 주소가 아니라 환경 변수로 넘기고, 빈 도우미로 저장된 토큰을 쓰는
+// 도우미를 끊는다. git은 401을 받으면 도우미보다 ~/.netrc를 먼저 쓰므로 처음부터 도우미에 묻게 한다(git 2.46부터. 그 전의
+// git은 이 설정을 모르고 지나간다).
 func (login *Login) command(ctx context.Context, remoteURL string, args ...string) (*exec.Cmd, error) {
 	if login == nil {
 		return exec.CommandContext(ctx, "git", args...), nil
@@ -232,17 +234,18 @@ func (login *Login) command(ctx context.Context, remoteURL string, args ...strin
 	if err != nil || at.Host == "" {
 		return nil, fmt.Errorf("복제 주소를 해석할 수 없습니다")
 	}
-	servers := []string{at.Scheme + "://" + at.Host}
+	base := strings.TrimRight(path.Dir(path.Dir(at.Path)), "/.")
+	servers := []string{at.Scheme + "://" + at.Host + base}
 	if at.Scheme == "http" && api.Port(at) == "80" {
-		servers = append(servers, "https://"+strings.TrimSuffix(at.Host, ":80"))
+		servers = append(servers, "https://"+strings.TrimSuffix(at.Host, ":80")+base)
 	}
-	helper := `!f() { test "$1" = get || return 0; while read -r line && test -n "$line"; do case "$line" in protocol=*) scheme=${line#protocol=};; host=*) host=${line#host=};; esac; done; ` +
-		`case " $YONA_GIT_SERVERS " in *" $scheme://$host "*) printf 'username=%s\npassword=%s\n' "$YONA_GIT_USER" "$YONA_GIT_TOKEN";; esac; }; f`
-	var settings []string
+	helper := `!f() { test "$1" = get || return 0; while read -r line && test -n "$line"; do case "$line" in protocol=*) scheme=${line#protocol=};; host=*) host=${line#host=};; path=*) path=${line#path=};; esac; done; ` +
+		`for server in $YONA_GIT_SERVERS; do case "$scheme://$host/$path" in "$server"/*) printf 'username=%s\npassword=%s\n' "$YONA_GIT_USER" "$YONA_GIT_TOKEN"; return;; esac; done; }; f`
+	settings := []string{"-c", "credential.useHttpPath=true"} // 도우미가 하위 경로를 확인한다
 	for _, server := range servers {
 		key := "credential." + server + ".helper="
-		if strings.Contains(at.Host, "_") {
-			key = "credential.helper=" // git이 밑줄을 %5F로 바꾸어 견주므로 주소로 걸 수 없다. 도우미가 호스트를 확인한다
+		if ascii := strings.IndexFunc(at.Host, func(r rune) bool { return r > 127 }) < 0; strings.Contains(at.Host, "_") || !ascii && base != "" {
+			key = "credential.helper=" // git은 이런 호스트를 주소로 거는 설정과 맞추지 못한다. 도우미가 호스트를 확인한다
 		}
 		settings = append(settings, "-c", key, "-c", key+helper, "-c", "http."+server+".proactiveAuth=basic")
 	}

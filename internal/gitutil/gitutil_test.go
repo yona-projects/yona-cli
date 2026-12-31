@@ -304,6 +304,15 @@ func TestLogin_ReachesCheckoutAndHTTPS(t *testing.T) {
 	seen, err = os.ReadFile("seen")
 	require.NoError(t, err)
 	assert.Equal(t, "http://h\nhttps://h\nhttps://other\nhttp://h:81\nhttp://a_b\npassword=SECRET\n", string(seen), "밑줄이 있는 호스트")
+	// 하위 경로의 서버이면 같은 호스트의 다른 서비스에는 주지 않는다
+	hook = "#!/bin/sh\nfor at in http://$1/yona/acme/lib http://$1/gitlab/x/y http://$1/yonaother/x/y; do echo \"$at\"; printf 'url=%s\\n\\n' \"$at\" | git credential fill 2>/dev/null | grep password; done > seen; exit 0\n"
+	for _, host := range []string{"h", "a_b"} {
+		require.NoError(t, os.WriteFile(".git/hooks/post-checkout", []byte(strings.ReplaceAll(hook, "$1", host)), 0o755))
+		require.NoError(t, CheckoutNewBranchFromFetchHead(context.Background(), io.Discard, io.Discard, "http://"+host+"/yona/acme/web", "pr-7", false, &Login{User: "u", Token: "SECRET"}))
+		seen, err = os.ReadFile("seen")
+		require.NoError(t, err)
+		assert.Equal(t, "http://"+host+"/yona/acme/lib\npassword=SECRET\nhttp://"+host+"/gitlab/x/y\nhttp://"+host+"/yonaother/x/y\n", string(seen))
+	}
 }
 
 // ownerAndProject는 [DetectRepo]와 같은 순서로 주소를 읽고 나눈다.

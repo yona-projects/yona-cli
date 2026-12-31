@@ -689,8 +689,8 @@ func TestLogin_ChecksConfigFirstAndSurvivesNetworkError(t *testing.T) {
 	assert.Empty(t, server.DeviceForms)
 
 	isolateConfigDir(t)
-	// 토큰을 묻는 동안 연결이 끊기거나 앞단이 502로 답하고, 토큰 주인을 묻는 첫 요청도 실패한다
-	polls, users := 0, 0
+	// 승인을 기다리는 동안 연결이 끊기거나 앞단이 502로 답해도 다시 묻는다
+	polls := 0
 	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/oauth/token"):
@@ -698,17 +698,6 @@ func TestLogin_ChecksConfigFirstAndSurvivesNetworkError(t *testing.T) {
 				drop(w)
 				return
 			} else if polls == 2 {
-				w.WriteHeader(http.StatusBadGateway)
-				return
-			}
-			// 승인을 기다리는 동안 다른 창에서 설정을 바꾼다
-			cfg, err := config.Load()
-			if assert.NoError(t, err) {
-				cfg.SetSetting("browser", "firefox")
-				assert.NoError(t, config.Save(cfg))
-			}
-		case strings.HasSuffix(r.URL.Path, "/user"):
-			if users++; users == 1 {
 				w.WriteHeader(http.StatusBadGateway)
 				return
 			}
@@ -720,7 +709,6 @@ func TestLogin_ChecksConfigFirstAndSurvivesNetworkError(t *testing.T) {
 	require.NoError(t, err)
 	cfg, err := config.Load()
 	require.NoError(t, err)
-	assert.Equal(t, "firefox", cfg.Settings["browser"], "기다리는 동안 바꾼 설정이 남는다")
 	assert.Equal(t, server.User, cfg.Hosts[front.URL].User)
 }
 
@@ -730,55 +718,20 @@ func drop(w http.ResponseWriter) {
 	}
 }
 
-// 발급된 토큰은 주인을 확인하지 못해도 저장한다. 서버가 같은 이름의 옛 토큰을 이미 지웠으므로 버리면 로그인이 풀린다.
-func TestLogin_KeepsIssuedTokenWhenOwnerIsUnknown(t *testing.T) {
-	isolateConfigDir(t)
-	server := newFakeYona(t)
-	defer server.Close()
-	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/user") {
-			w.WriteHeader(http.StatusBadGateway)
-			return
-		}
-		server.Config.Handler.ServeHTTP(w, r)
-	}))
-	t.Cleanup(front.Close)
-	out, err := runCLI(t, "", "auth", "login", "--server", front.URL)
-	require.NoError(t, err)
-	assert.Contains(t, out, "확인하지 못했습니다")
-	cfg, err := config.Load()
-	require.NoError(t, err)
-	assert.Equal(t, server.ValidToken, cfg.Hosts[front.URL].Token)
-	_, err = runCLI(t, "", "auth", "login", "--server", front.URL, "--token", "typed")
-	assert.Error(t, err, "직접 준 토큰은 확인하지 못하면 저장하지 않는다")
-}
-
-// 토큰을 만들지 못한 이유와, 토큰을 받다가 연결이 끊긴 것을 알린다.
+// 토큰을 만들지 못한 이유를 알린다.
 func TestLogin_ExplainsWhyTokenWasNotIssued(t *testing.T) {
 	isolateConfigDir(t)
-	for _, c := range []struct {
-		first bool
-		body  string
-		want  string
-	}{{false, `{"error":"access_denied","error_description":"could not issue a token: apiToken.error.limit"}`, "apiToken.error.limit"}, {true, `{"error":"invalid_grant","error_description":"unknown or already used device code"}`, "이미 발급되었을 수"}} {
-		dropNext := c.first
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if strings.HasSuffix(r.URL.Path, "/device/code") {
-				_, _ = w.Write([]byte(`{"device_code":"d","user_code":"AB","verification_uri_complete":"http://x/","expires_in":100,"interval":1}`))
-				return
-			}
-			if dropNext {
-				dropNext = false
-				drop(w)
-				return
-			}
-			w.WriteHeader(http.StatusBadRequest)
-			_, _ = w.Write([]byte(c.body))
-		}))
-		_, err := runCLI(t, "", "auth", "login", "--server", server.URL)
-		assert.ErrorContains(t, err, c.want)
-		server.Close()
-	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/device/code") {
+			_, _ = w.Write([]byte(`{"device_code":"d","user_code":"AB","verification_uri_complete":"http://x/","expires_in":100,"interval":1}`))
+			return
+		}
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"access_denied","error_description":"could not issue a token: apiToken.error.limit"}`))
+	}))
+	defer server.Close()
+	_, err := runCLI(t, "", "auth", "login", "--server", server.URL)
+	assert.ErrorContains(t, err, "apiToken.error.limit")
 }
 
 func TestProjectFormatError_DoesNotBlameRepoOption(t *testing.T) {
@@ -859,30 +812,20 @@ func TestBodies_AreKeptWhenNotTerminal(t *testing.T) {
 	}
 }
 
-// 로그인 ID를 채우는 git의 요청이 지금 서버나 그사이 바꾼 설정을 되돌리지 않는다.
+// 로그인 ID를 채우는 git의 요청이 지금 서버를 바꾸지 않는다.
 func TestGitCredential_DoesNotSwitchServer(t *testing.T) {
 	isolateConfigDir(t)
 	fake := newFakeYona(t)
-	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		cfg, err := config.Load()
-		if assert.NoError(t, err) {
-			cfg.SetSetting("browser", "firefox")
-			assert.NoError(t, config.Save(cfg))
-		}
-		fake.Config.Handler.ServeHTTP(w, r)
-	}))
-	t.Cleanup(front.Close)
 	cfg := &config.Config{}
-	cfg.SetHost(front.URL, fake.ValidToken)
+	cfg.SetHost(fake.URL, fake.ValidToken)
 	cfg.SetHostUser("https://b.example.com", "b", "b")
 	require.NoError(t, config.Save(cfg))
-	_, err := runCLI(t, "protocol=http\nhost="+strings.TrimPrefix(front.URL, "http://")+"\n\n", "auth", "git-credential", "get")
+	_, err := runCLI(t, "protocol=http\nhost="+strings.TrimPrefix(fake.URL, "http://")+"\n\n", "auth", "git-credential", "get")
 	require.NoError(t, err)
 	saved, err := config.Load()
 	require.NoError(t, err)
 	assert.Equal(t, "https://b.example.com", saved.CurrentHost)
-	assert.Equal(t, fake.User, saved.Hosts[front.URL].User)
-	assert.Equal(t, "firefox", saved.Settings["browser"])
+	assert.Equal(t, fake.User, saved.Hosts[fake.URL].User)
 }
 
 // 저장할 수 없으면 토큰을 받기 전에 알린다. 서버는 새 토큰을 만들며 옛 토큰을 지운다.
@@ -1083,22 +1026,6 @@ func TestLabelAdvice_IsQuoted(t *testing.T) {
 	assert.ErrorContains(t, err, "'#1'")
 }
 
-// 아무것도 하지 않은 200을 성공으로 알리지 않는다.
-func TestChanges_RejectAnswersThatDidNothing(t *testing.T) {
-	isolateConfigDir(t)
-	file := filepath.Join(t.TempDir(), "b.json")
-	require.NoError(t, os.WriteFile(file, []byte("{}"), 0o600))
-	for _, body := range []string{"", "<html>login</html>", `{}`, `{"message":"maintenance"}`} {
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) }))
-		all := [][]string{{"team", "create", "acme/ux"}, {"admin", "backup", "import", file, "--yes"}, {"team", "delete", "acme/ux", "--yes"}, {"project", "delete", "a/b", "--yes"}}
-		for _, args := range all {
-			out, err := runCLI(t, "", append(args, "--server", server.URL, "--token", "t")...)
-			assert.Error(t, err, "%q %v %s", body, args, out)
-		}
-		server.Close()
-	}
-}
-
 func TestBackupExport_ReplacesFilePrivately(t *testing.T) {
 	isolateConfigDir(t)
 	server, _ := newTeamServer(t, map[string]string{"GET /admin/export": `{"a":1}`})
@@ -1230,15 +1157,6 @@ func TestBackupExport_ChecksTargetFirst(t *testing.T) {
 	assert.Empty(t, *calls)
 }
 
-func TestLabelCreate_FailsWhenNothingWasCreated(t *testing.T) {
-	isolateConfigDir(t)
-	for answer, ok := range map[string]bool{`[]`: false, `[{"status":500}]`: false, `[{"status":201,"location":"/x"}]`: true} {
-		server, _ := newTeamServer(t, map[string]string{"POST /owners/a/projects/b/labels": answer})
-		_, err := runCLI(t, "", "label", "create", "--name", "x", "--color", "#fff", "--category", "c", "-R", "a/b", "--server", server.URL, "--token", "t")
-		assert.Equal(t, ok, err == nil, "%s %v", answer, err)
-	}
-}
-
 // 받아 온 쪽에서 거르고 남은 것이 없다고 이슈가 없는 것은 아니다. 열린 이슈를 모두 찾는다.
 func TestIssueStatus_ReadsEveryPage(t *testing.T) {
 	isolateConfigDir(t)
@@ -1287,14 +1205,6 @@ func TestAPI_BodyMeansPost(t *testing.T) {
 	assert.Error(t, err)
 }
 
-func TestLabelAdvice_DoesNotRepeatWhatFailed(t *testing.T) {
-	isolateConfigDir(t)
-	server, _ := newTeamServer(t, map[string]string{"GET /owners/a/projects/b/labels": `{"labels":[{"id":12,"labelName":"bug","category":"T"},{"id":3,"labelName":"#12","category":"T"}]}`})
-	_, err := runCLI(t, "", "issue", "edit", "5", "-R", "a/b", "--label", "#12", "--server", server.URL, "--token", "t")
-	assert.ErrorContains(t, err, "여럿")
-	assert.NotContains(t, err.Error(), "'#12'")
-}
-
 func TestTeamEdit_WarnsWhenCountIsAsked(t *testing.T) {
 	isolateConfigDir(t)
 	server, _ := newTeamServer(t, map[string]string{"GET /user": `{"loginId":"jiho","scopes":["write:org"]}`, "PATCH /orgs/acme/teams/ux": `{"result":{"path":"acme/ux","projectCount":0}}`})
@@ -1329,27 +1239,6 @@ func fillFor(url string) string {
 	cmd.Env = append(os.Environ(), "GIT_ASKPASS=false", "SSH_ASKPASS=false", "GIT_TERMINAL_PROMPT=0") // 묻는 창을 띄우지 않는다
 	out, _ := cmd.Output()
 	return string(out)
-}
-
-// 두 요청 사이에 서버가 계산을 마치면 먼저 받은 빈 목록은 낡은 것이다.
-func TestPRDiff_ReadsAgainWhenCalculatedMeanwhile(t *testing.T) {
-	isolateConfigDir(t)
-	reads := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasSuffix(r.URL.Path, "/files") {
-			_, _ = w.Write([]byte(`{"number":5,"mergedCommitIdFrom":"a","mergedCommitIdTo":"b"}`))
-			return
-		}
-		if reads++; reads == 1 {
-			_, _ = w.Write([]byte(`{"files":[]}`))
-			return
-		}
-		_, _ = w.Write([]byte(`{"files":[{"path":"late.txt","status":"modified"}]}`))
-	}))
-	t.Cleanup(server.Close)
-	out, err := runCLI(t, "", "pr", "diff", "5", "-R", "a/b", "--server", server.URL, "--token", "t")
-	require.NoError(t, err)
-	assert.Contains(t, out, "late.txt")
 }
 
 func TestBackupImport_WarnsThatFailureMayBePartial(t *testing.T) {

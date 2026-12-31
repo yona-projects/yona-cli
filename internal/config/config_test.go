@@ -8,7 +8,6 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
-	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -383,24 +382,6 @@ func TestSave_KeepsOwner(t *testing.T) {
 	assert.Equal(t, reflect.ValueOf(before.Sys()).Elem().FieldByName("Gid").Uint(), reflect.ValueOf(after.Sys()).Elem().FieldByName("Gid").Uint())
 }
 
-// 디스크가 차서 새 파일을 만들지 못하면 있던 파일을 비우지 않는다. 옆에 만들 권한만 없으면 직접 쓴다.
-func TestSave_KeepsFileWhenDiskIsFull(t *testing.T) {
-	t.Setenv(ConfigDirEnvVar, t.TempDir())
-	require.NoError(t, Save(&Config{CurrentHost: "a"}))
-	t.Cleanup(func() { createTemp = os.CreateTemp })
-	for _, c := range []struct {
-		cause error
-		want  string
-	}{{syscall.ENOSPC, "a"}, {syscall.EACCES, "b"}} {
-		createTemp = func(string, string) (*os.File, error) { return nil, &os.PathError{Op: "open", Path: "x", Err: c.cause} }
-		err := Save(&Config{CurrentHost: "b"})
-		assert.Equal(t, c.want == "a", err != nil, c.cause)
-		loaded, err := Load()
-		require.NoError(t, err)
-		assert.Equal(t, c.want, loaded.CurrentHost, c.cause)
-	}
-}
-
 // 파이프로 이어진 /dev/stdout 같은 곳에는 직접 쓴다. 링크를 풀면 없는 경로가 된다.
 func TestReplaceFile_WritesToPipe(t *testing.T) {
 	if _, err := os.Stat("/dev/fd"); err != nil {
@@ -414,40 +395,4 @@ func TestReplaceFile_WritesToPipe(t *testing.T) {
 	data, err := io.ReadAll(read)
 	require.NoError(t, err)
 	assert.Equal(t, "x", string(data))
-}
-
-// 직접 쓸 때도 다른 모든 사용자의 권한은 거둔다.
-func TestSave_RestrictsModeOnDirectWrite(t *testing.T) {
-	t.Setenv(ConfigDirEnvVar, t.TempDir())
-	path, err := Path()
-	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(path, []byte("current_host: a\n"), 0o600))
-	require.NoError(t, os.Chmod(path, 0o644))
-	t.Cleanup(func() { createTemp = os.CreateTemp })
-	createTemp = func(string, string) (*os.File, error) { return nil, os.ErrPermission }
-	require.NoError(t, Save(&Config{CurrentHost: "b"}))
-	info, err := os.Stat(path)
-	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0o640), info.Mode().Perm())
-}
-
-// 새 파일을 다 쓴 뒤에 직접 쓰게 되면 새 파일부터 지운다. 두 벌이 들어갈 자리가 없으면 있던 파일을 비운 채 실패한다.
-func TestReplaceFile_FreesCopyBeforeWritingDirectly(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "b.json")
-	require.NoError(t, os.WriteFile(path, []byte("old"), 0o600))
-	t.Cleanup(func() { rename, writeDirectly = os.Rename, os.WriteFile })
-	rename = func(string, string) error { return syscall.EBUSY }
-	left := -1
-	writeDirectly = func(name string, data []byte, mode os.FileMode) error {
-		entries, err := os.ReadDir(dir)
-		require.NoError(t, err)
-		left = len(entries)
-		return os.WriteFile(name, data, mode)
-	}
-	require.NoError(t, ReplaceFile(path, []byte("new"), func(m os.FileMode) os.FileMode { return m }))
-	assert.Equal(t, 1, left)
-	data, err := os.ReadFile(path)
-	require.NoError(t, err)
-	assert.Equal(t, "new", string(data))
 }

@@ -2,6 +2,7 @@
 package cmd
 
 import (
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -15,7 +16,7 @@ import (
 // Version은 "yona --version"이 출력하는 값이다. 릴리즈 빌드에서는 goreleaser 등이
 // `-ldflags "-X github.com/yona-projects/yona-cli/cmd.Version=..."`로 주입할 수 있도록 변수로
 // 남겨둔다(Step 11 배포 작업 범위, 이번 라운드는 하드코딩 기본값만 둔다).
-var Version = "0.1.1-dev"
+var Version = "0.2.0-dev"
 
 // cmdContext는 루트 커맨드의 전역 플래그(--server/--token)를 하위 명령들과 공유한다.
 // 패키지 전역 변수 대신 클로저로 캡처된 지역 변수를 쓰는 이유는 NewRootCmd()를 호출할 때마다
@@ -76,7 +77,11 @@ func NewRootCmd() *cobra.Command {
 // Execute는 main.go의 진입점이다.
 func Execute() error {
 	root := NewRootCmd()
-	root.SetArgs(expandAlias(os.Args[1:], root))
+	args, err := expandAlias(os.Args[1:], root)
+	if err != nil {
+		return err
+	}
+	root.SetArgs(args)
 	return run(root)
 }
 
@@ -84,7 +89,7 @@ func Execute() error {
 // "yona pr view 123"). 앞에 온 전역 옵션(`--server`, `--token`)은 건너뛴다. 이름이 이미 등록된 내장 명령이면 손대지 않는다 — alias set 시점에도
 // 내장 명령 이름과의 충돌을 막지만, 이후 새 내장 명령이 추가돼 이름이 겹치게 될 가능성까지
 // 방어하기 위해 여기서도 다시 확인한다.
-func expandAlias(args []string, root *cobra.Command) []string {
+func expandAlias(args []string, root *cobra.Command) ([]string, error) {
 	at := 0
 	helping := false
 	for at < len(args) && (args[at] == "help" || strings.HasPrefix(args[at], "-")) {
@@ -94,12 +99,12 @@ func expandAlias(args []string, root *cobra.Command) []string {
 			continue
 		}
 		if !strings.HasPrefix(args[at], "--") {
-			return args
+			return args, nil
 		}
 		flag, _, joined := strings.Cut(args[at][2:], "=")
 		known := root.PersistentFlags().Lookup(flag)
 		if known == nil {
-			return args
+			return args, nil
 		}
 		at++
 		if !joined && known.NoOptDefVal == "" {
@@ -107,19 +112,19 @@ func expandAlias(args []string, root *cobra.Command) []string {
 		}
 	}
 	if at >= len(args) || isBuiltinCommand(root, args[at]) {
-		return args
+		return args, nil
 	}
 	cfg, err := config.Load()
 	if err != nil {
-		return args
+		return args, nil
 	}
 	expansion, ok := cfg.Aliases[args[at]]
 	if !ok {
-		return args
+		return args, nil
 	}
 	words, err := textsafe.SplitWords(expansion)
 	if err != nil {
-		return args
+		return nil, fmt.Errorf("별칭 %s(%s)을 읽을 수 없습니다: %w. yona alias set으로 다시 등록하세요", args[at], expansion, err)
 	}
 	if helping { // 도움말은 명령의 이름만 본다
 		if i := slices.IndexFunc(words, func(w string) bool { return strings.HasPrefix(w, "-") }); i >= 0 {
@@ -128,5 +133,5 @@ func expandAlias(args []string, root *cobra.Command) []string {
 		_, rest := descend(root, words) // 별칭에 든 인자는 뺀다
 		words = words[:len(words)-len(rest)]
 	}
-	return slices.Concat(args[:at], words, args[at+1:])
+	return slices.Concat(args[:at], words, args[at+1:]), nil
 }

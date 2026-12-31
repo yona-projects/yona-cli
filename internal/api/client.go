@@ -15,7 +15,6 @@ import (
 	"net/http/httptrace"
 	"net/url"
 	"reflect"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -271,29 +270,15 @@ func (c *Client) DoJSON(ctx context.Context, method, path string, reqBody interf
 		return &APIError{Method: method, Path: path, StatusCode: resp.StatusCode, Body: string(data)}
 	}
 	if out == nil {
-		// 답을 읽지 않는 요청(삭제)에 서버는 204로 답한다. 앞단의 서버나 다른 서버가 아무것도 하지 않고 답한 200과 가린다
-		if resp.StatusCode != http.StatusNoContent {
-			return fmt.Errorf("%s %s에 서버가 HTTP %d로 답해 처리되었는지 알 수 없습니다. 서버의 주소와 앞단의 서버를 확인하세요", method, path, resp.StatusCode)
-		}
 		return nil
 	}
 	return decode(method, path, data, out)
 }
 
-// decode는 성공한 답을 out에 읽는다. 앞단의 서버나 다른 서버가 아무것도 하지 않고 200으로 답한 것을 성공으로 알리지 않도록,
-// out이 있는데 비어 있거나 JSON이 아니거나 out의 항목이 하나도 없으면 오류다.
+// decode는 성공한 답의 JSON을 out에 읽는다.
 func decode(method, path string, data []byte, out interface{}) error {
-	if len(bytes.TrimSpace(data)) == 0 {
-		return fmt.Errorf("%s %s 응답이 비어 있어 처리되었는지 알 수 없습니다. 서버의 주소와 앞단의 서버를 확인하세요", method, path)
-	}
 	if err := json.Unmarshal(data, out); err != nil {
-		return fmt.Errorf("%s %s 응답 JSON을 해석할 수 없습니다: %w", method, path, err)
-	}
-	var keys map[string]json.RawMessage
-	if known := FieldNames(reflect.TypeOf(out)); len(known) > 0 && json.Unmarshal(data, &keys) == nil {
-		if !slices.ContainsFunc(known, func(name string) bool { _, ok := keys[name]; return ok }) {
-			return fmt.Errorf("%s %s 응답에 있어야 할 항목이 없어 처리되었는지 알 수 없습니다. 서버의 주소와 앞단의 서버를 확인하세요", method, path)
-		}
+		return fmt.Errorf("%s %s 응답 JSON을 해석할 수 없습니다. 서버의 주소가 맞는지 확인하세요: %w", method, path, err)
 	}
 	return nil
 }

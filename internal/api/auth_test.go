@@ -74,7 +74,7 @@ func TestPollDeviceToken_WaitsThroughPendingAndSlowDown(t *testing.T) {
 	defer server.Close()
 
 	var sleeps []time.Duration
-	token, err := PollDeviceToken(context.Background(), server.URL, &DeviceCode{DeviceCode: "dev123", ExpiresIn: 900, Interval: 5}, func(d time.Duration) { sleeps = append(sleeps, d) }, nil)
+	token, err := PollDeviceToken(context.Background(), server.URL, &DeviceCode{DeviceCode: "dev123", ExpiresIn: 900, Interval: 5}, func(d time.Duration) { sleeps = append(sleeps, d) })
 
 	require.NoError(t, err)
 	assert.Equal(t, "urn:ietf:params:oauth:grant-type:device_code", gotGrant)
@@ -93,7 +93,7 @@ func TestPollDeviceToken_DeniedAndExpiredAreDistinctErrors(t *testing.T) {
 			w.WriteHeader(http.StatusBadRequest)
 			_, _ = w.Write([]byte(`{"error":"` + tc.code + `"}`))
 		}))
-		_, err := PollDeviceToken(context.Background(), server.URL, &DeviceCode{DeviceCode: "d", ExpiresIn: 900, Interval: 1}, func(time.Duration) {}, nil)
+		_, err := PollDeviceToken(context.Background(), server.URL, &DeviceCode{DeviceCode: "d", ExpiresIn: 900, Interval: 1}, func(time.Duration) {})
 		server.Close()
 		assert.ErrorIs(t, err, tc.want, tc.code)
 	}
@@ -108,7 +108,7 @@ func TestPollDeviceToken_StopsWhenContextIsCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	_, err := PollDeviceToken(ctx, server.URL, &DeviceCode{DeviceCode: "d", ExpiresIn: 900, Interval: 1}, func(time.Duration) {}, nil)
+	_, err := PollDeviceToken(ctx, server.URL, &DeviceCode{DeviceCode: "d", ExpiresIn: 900, Interval: 1}, func(time.Duration) {})
 
 	assert.ErrorIs(t, err, context.Canceled)
 }
@@ -145,7 +145,7 @@ func TestPollDeviceToken_RetriesTemporaryRefusal(t *testing.T) {
 		_, _ = w.Write([]byte(`{"access_token":"tok"}`))
 	}))
 	defer server.Close()
-	token, err := PollDeviceToken(context.Background(), server.URL, &DeviceCode{DeviceCode: "d", Interval: 1, ExpiresIn: 900}, func(time.Duration) {}, nil)
+	token, err := PollDeviceToken(context.Background(), server.URL, &DeviceCode{DeviceCode: "d", Interval: 1, ExpiresIn: 900}, func(time.Duration) {})
 	if assert.NoError(t, err) {
 		assert.Equal(t, "tok", token.AccessToken)
 	}
@@ -159,39 +159,9 @@ func TestPollDeviceToken_CountsRequestTimeTowardExpiry(t *testing.T) {
 	}))
 	defer server.Close()
 	start := time.Now()
-	_, err := PollDeviceToken(context.Background(), server.URL, &DeviceCode{DeviceCode: "d", Interval: 1, ExpiresIn: 2}, nil, nil)
+	_, err := PollDeviceToken(context.Background(), server.URL, &DeviceCode{DeviceCode: "d", Interval: 1, ExpiresIn: 2}, nil)
 	assert.ErrorIs(t, err, ErrDeviceExpired)
 	assert.Less(t, time.Since(start), 3*time.Second)
-}
-
-// 만료될 때까지 실패하기만 했으면 그 까닭도 알리고, 처음 다시 물을 때 한 번 알린다.
-func TestPollDeviceToken_ReportsWhyItKeptFailing(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) }))
-	defer server.Close()
-	var notices []error
-	_, err := PollDeviceToken(context.Background(), server.URL, &DeviceCode{DeviceCode: "d", Interval: 1, ExpiresIn: 60}, func(time.Duration) {}, func(err error) { notices = append(notices, err) })
-	assert.ErrorIs(t, err, ErrDeviceExpired)
-	assert.ErrorContains(t, err, "HTTP 500")
-	assert.ErrorContains(t, err, "이미 발급되었을 수")
-	if assert.Len(t, notices, 1) {
-		assert.ErrorContains(t, notices[0], "HTTP 500")
-	}
-}
-
-// 서버가 아직 승인되지 않았다고 답했으면 토큰은 발급되지 않은 것이다.
-func TestPollDeviceToken_ForgetsFailureAfterAnswer(t *testing.T) {
-	polls := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		if polls++; polls == 1 {
-			w.WriteHeader(http.StatusBadGateway)
-			return
-		}
-		w.WriteHeader(http.StatusBadRequest)
-		_, _ = w.Write([]byte(`{"error":"authorization_pending"}`))
-	}))
-	defer server.Close()
-	_, err := PollDeviceToken(context.Background(), server.URL, &DeviceCode{DeviceCode: "d", Interval: 5, ExpiresIn: 60}, func(time.Duration) {}, nil)
-	assert.Equal(t, ErrDeviceExpired, err)
 }
 
 func TestDeviceErrors_AreShort(t *testing.T) {
@@ -210,7 +180,7 @@ func TestDeviceLogin_DoesNotPrintUnexpectedBodies(t *testing.T) {
 		assert.Less(t, len([]rune(err.Error())), 700)
 	}
 	page = `{"accessToken":"SECRET"}`
-	_, err = PollDeviceToken(context.Background(), server.URL, &DeviceCode{DeviceCode: "d", Interval: 1, ExpiresIn: 60}, func(time.Duration) {}, nil)
+	_, err = PollDeviceToken(context.Background(), server.URL, &DeviceCode{DeviceCode: "d", Interval: 1, ExpiresIn: 60}, func(time.Duration) {})
 	if assert.Error(t, err) {
 		assert.NotContains(t, err.Error(), "SECRET")
 	}
