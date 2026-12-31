@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"strings"
@@ -458,26 +459,11 @@ func newIssueStatusCmd(ctx *cmdContext) *cobra.Command {
 					continue
 				}
 				// 서버는 상태를 가리지 않고 최근 수정 순서로 준다. 첫 쪽만 거르면 뒤에 있는 열린 이슈를 없는 것으로 알린다
-				found := []api.MyIssue{}
-				seen := map[string]bool{}
-				for current := 1; ; current++ {
-					issues, err := client.ListMyIssues(cmd.Context(), section.Filter, current, myIssuesPerPage)
-					if err != nil {
-						return err
-					}
-					for _, issue := range filterIssuesByState(issues, state) {
-						// 읽는 동안 누가 고치면 순서가 밀려 같은 이슈가 다음 쪽에 또 온다
-						key := fmt.Sprintf("%s/%s#%d", issue.Owner, issue.Project.Name, issue.Number)
-						if !seen[key] {
-							seen[key] = true
-							found = append(found, issue)
-						}
-					}
-					if len(issues) < myIssuesPerPage {
-						break
-					}
+				issues, err := allMyIssues(cmd.Context(), client, section.Filter)
+				if err != nil {
+					return err
 				}
-				result[section.Filter] = found
+				result[section.Filter] = filterIssuesByState(issues, state)
 			}
 			if cmd.Flags().Changed("json") {
 				return printJSON(cmd, result, jsonFields)
@@ -525,3 +511,42 @@ func printIssueStatusSection(out io.Writer, heading string, issues []api.MyIssue
 
 // myIssuesPerPage는 내 이슈를 모두 읽을 때 한 번에 받는 수이다.
 const myIssuesPerPage = 100
+
+// allMyIssues는 내 이슈를 모든 쪽에서 읽는다. 서버는 최근 수정 순서로 주므로, 읽는 동안 누가 고치면 같은 이슈가 다음 쪽에 또
+// 오거나 읽지 않은 쪽의 이슈가 첫 쪽으로 옮겨 간다. 또 온 것은 세지 않고, 끝까지 읽은 뒤 첫 쪽에 새것이 없을 때까지 다시 본다.
+func allMyIssues(ctx context.Context, client *api.Client, filter string) ([]api.MyIssue, error) {
+	var found []api.MyIssue
+	seen := map[string]bool{}
+	read := func(page int) (size, fresh int, err error) {
+		issues, err := client.ListMyIssues(ctx, filter, page, myIssuesPerPage)
+		for _, issue := range issues {
+			key := fmt.Sprintf("%s/%s#%d", issue.Owner, issue.Project.Name, issue.Number)
+			if !seen[key] {
+				seen[key] = true
+				found = append(found, issue)
+				fresh++
+			}
+		}
+		return len(issues), fresh, err
+	}
+	page := 1
+	for ; ; page++ {
+		size, _, err := read(page)
+		if err != nil {
+			return nil, err
+		}
+		if size < myIssuesPerPage {
+			break
+		}
+	}
+	for page > 1 {
+		_, fresh, err := read(1)
+		if err != nil {
+			return nil, err
+		}
+		if fresh == 0 {
+			break
+		}
+	}
+	return found, nil
+}

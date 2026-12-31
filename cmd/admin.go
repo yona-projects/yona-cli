@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"strings"
 
@@ -89,6 +90,12 @@ func newAdminBackupImportCmd(ctx *cmdContext) *cobra.Command {
 				var apiErr *api.APIError
 				if errors.As(err, &apiErr) && apiErr.StatusCode < 500 {
 					return err // 아무것도 바꾸기 전에 거절했다
+				}
+				var network *net.OpError
+				var name *net.DNSError
+				var redirect *api.RedirectError
+				if errors.As(err, &name) || errors.As(err, &redirect) || errors.As(err, &network) && network.Op == "dial" {
+					return err // 서버에 닿지 않았거나 다른 주소로 넘겨졌다
 				}
 				return fmt.Errorf("%w. 데이터가 일부만 바뀌었을 수 있으니 사이트를 확인하고 다시 복원하세요", err)
 			}

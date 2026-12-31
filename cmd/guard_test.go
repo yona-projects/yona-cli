@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1508,11 +1510,23 @@ func TestBackupImport_WarnsThatFailureMayBePartial(t *testing.T) {
 		assert.Equal(t, partial, strings.Contains(err.Error(), "일부만 바뀌었을 수"), "%d %v", status, err)
 		server.Close()
 	}
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closed.Close()
+	_, err := runCLI(t, "", "admin", "backup", "import", file, "--server", closed.URL, "--token", "t")
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "일부만 바뀌었을 수", "닿지 않은 요청은 아무것도 바꾸지 않았다")
 }
 
 func TestPaging_RejectsOutOfRange(t *testing.T) {
 	isolateConfigDir(t)
 	server, calls := newTeamServer(t, nil)
+	for _, args := range [][]string{{"wiki", "history", "Home", "--page-size", "101", "-R", "a/b"}, {"issue", "list", "-L", "500", "-R", "a/b"}, {"pr", "list", "-L", "101", "-R", "a/b"}} {
+		_, err := runCLI(t, "", append(args, "--server", server.URL, "--token", "t")...)
+		assert.ErrorContains(t, err, "100 이하여야", args)
+	}
+	_, err := runCLI(t, "", "project", "list", "acme", "-L", "500", "--server", server.URL, "--token", "t")
+	assert.NotContains(t, err.Error(), "이하여야", "받은 뒤에 자르는 것은 한도가 없다")
+	*calls = nil
 	for _, args := range [][]string{{"wiki", "history", "Home", "--page", "-1", "-R", "a/b"}, {"wiki", "history", "Home", "--page-size", "0", "-R", "a/b"}, {"issue", "list", "-L", "0", "-R", "a/b"}, {"pr", "list", "-L", "-3", "-R", "a/b"}, {"project", "list", "acme", "-L", "0"}} {
 		_, err := runCLI(t, "", append(args, "--server", server.URL, "--token", "t")...)
 		assert.ErrorContains(t, err, "이상이어야", args)
@@ -1523,14 +1537,18 @@ func TestPaging_RejectsOutOfRange(t *testing.T) {
 // 쪽을 넘기는 동안 순서가 바뀌면 같은 이슈가 두 번 온다.
 func TestIssueStatus_CountsOnce(t *testing.T) {
 	isolateConfigDir(t)
+	reads := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		row := func(n int) string {
 			return fmt.Sprintf(`{"number":%d,"title":"t","state":"OPEN","owner":"a","project":{"name":"b"}}`, n)
 		}
-		rows := []string{row(100), row(101)}
+		rows := []string{row(100), row(101)} // 100번은 밀려서 또 오고, 102번은 첫 쪽을 읽은 뒤 맨 앞으로 갔다
 		if r.URL.Query().Get("page") == "1" {
 			rows = nil
-			for n := 1; n <= 100; n++ {
+			if reads++; reads > 1 {
+				rows = append(rows, row(102))
+			}
+			for n := 1; len(rows) < 100; n++ {
 				rows = append(rows, row(n))
 			}
 		}
@@ -1539,7 +1557,8 @@ func TestIssueStatus_CountsOnce(t *testing.T) {
 	t.Cleanup(server.Close)
 	out, err := runCLI(t, "", "issue", "status", "--filter", "assigned", "--server", server.URL, "--token", "t")
 	require.NoError(t, err)
-	assert.Contains(t, out, "(101건)")
+	assert.Contains(t, out, "(102건)")
+	assert.Contains(t, out, "a/b#102")
 }
 
 func TestScopeWarning_OnlyWhenProjectsAreShown(t *testing.T) {
@@ -1559,4 +1578,65 @@ func TestScopeWarning_OnlyWhenProjectsAreShown(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, c.warns, strings.Contains(warned, "read:repo"), c.args)
 	}
+}
+
+// 전의 판은 `스킴://적은 그대로의 호스트`에 걸었다. 로그아웃할 때도 거두고, 그 설정에 기대던 다른 서버에는 따로 건다.
+func TestGitSetup_HandlesOldEntries(t *testing.T) {
+	old := func(host string) string {
+		return "[credential \"https://" + host + "\"]\n\thelper = \n\thelper = !/usr/local/bin/yona auth git-credential\n\tuseHttpPath = true\n"
+	}
+	list := func() string {
+		out, _ := exec.Command("git", "config", "--global", "--list").Output()
+		return string(out)
+	}
+	begin := func(host string, servers ...string) {
+		isolateConfigDir(t)
+		file := filepath.Join(t.TempDir(), "gitconfig")
+		t.Setenv("GIT_CONFIG_GLOBAL", file)
+		require.NoError(t, os.WriteFile(file, []byte(old(host)), 0o600))
+		cfg := &config.Config{}
+		for _, server := range servers {
+			cfg.SetHostUser(server, "MINE", "u")
+		}
+		require.NoError(t, config.Save(cfg))
+	}
+	for host, server := range map[string]string{"h.example": "https://h.example/yona", "H.example": "https://H.example"} {
+		begin(host, server)
+		_, err := runCLI(t, "", "auth", "logout", "--server", server)
+		require.NoError(t, err)
+		assert.Empty(t, list(), server)
+	}
+	begin("H.example", "https://H.example")
+	_, err := runCLI(t, "", "auth", "setup-git")
+	require.NoError(t, err)
+	assert.NotContains(t, list(), "H.example")
+	for _, args := range [][]string{{"setup-git"}, {"logout"}} {
+		begin("h.example", "https://h.example/b", "https://h.example/a")
+		_, err = runCLI(t, "", append(append([]string{"auth"}, args...), "--server", "https://h.example/a")...)
+		require.NoError(t, err)
+		assert.Contains(t, list(), "credential.https://h.example/b.helper=!", args)
+		assert.NotContains(t, list(), "credential.https://h.example.helper", args)
+		assert.Equal(t, args[0] == "setup-git", strings.Contains(list(), "credential.https://h.example/a.helper=!"), args)
+	}
+}
+
+// 고치다 실패해도 다른 프로그램의 도우미는 남는다.
+func TestGitSetup_KeepsOthersWhenItFails(t *testing.T) {
+	isolateConfigDir(t)
+	file := filepath.Join(t.TempDir(), "gitconfig")
+	t.Setenv("GIT_CONFIG_GLOBAL", file)
+	require.NoError(t, os.WriteFile(file, []byte("[credential \"https://h.example\"]\n\thelper = !/usr/bin/glab auth git-credential\n\thelper = \n\thelper = !/usr/local/bin/yona auth git-credential\n"), 0o600))
+	original := runGit
+	t.Cleanup(func() { runGit = original })
+	runGit = func(args ...string) error {
+		if slices.Contains(args, "--add") {
+			return errors.New("lock")
+		}
+		return original(args...)
+	}
+	assert.NoError(t, removeGitCredential("https://h.example"))
+	data, err := os.ReadFile(file)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "glab")
+	assert.NotContains(t, string(data), "yona")
 }

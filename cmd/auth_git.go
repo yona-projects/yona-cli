@@ -104,10 +104,11 @@ func credentialKeys(server string) ([]string, error) {
 	return keys, nil
 }
 
-// hostWide는 하위 경로가 있는 키의 호스트 전체에 거는 키이다. 전의 판은 여기에 걸었다. 하위 경로가 없으면 빈 문자열이다.
-func hostWide(key string) string {
-	u, err := url.Parse(key)
-	if err != nil || strings.Trim(u.Path, "/") == "" {
+// oldKey는 전의 판이 건 키이다. 하위 경로 없이 적은 그대로의 호스트에 걸었다. 지금 거는 키와 같으면 빈 문자열이다.
+func oldKey(server string) string {
+	u, err := url.Parse(server)
+	keys, keysErr := credentialKeys(server)
+	if err != nil || keysErr != nil || slices.Contains(keys, u.Scheme+"://"+u.Host) {
 		return ""
 	}
 	return u.Scheme + "://" + u.Host
@@ -126,43 +127,57 @@ func ownHelper() string {
 	return "!" + shellQuote(exe) + " auth git-credential"
 }
 
-// removeOwn은 key에 건 설정에서 이 CLI가 쓴 줄만 지운다. 도우미와, 다른 도우미를 끊으려고 바로 앞에 둔 빈 줄이다.
-func removeOwn(key string) error {
+// removeOwn은 key에 건 설정에서 이 CLI가 쓴 줄만 지우고, 지웠으면 참이다. 도우미와, 다른 도우미를 끊으려고 바로 앞에 둔 빈
+// 줄이다. 도중에 실패해도 다른 프로그램의 줄이 남도록 우리 줄만 골라 지운다.
+func removeOwn(key string) (bool, error) {
 	name := "credential." + key + ".helper"
 	out, err := exec.Command("git", "config", "--global", "--null", "--get-all", name).Output()
 	if err != nil {
-		return nil // git이 없거나 설정하지 않았다
+		return false, nil // git이 없거나 설정하지 않았다
 	}
-	own := ownHelper()
-	var kept []string
-	found := false
-	for _, value := range strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00") {
-		if value == own || yonaHelper.MatchString(value) {
-			found = true
-			if n := len(kept); n > 0 && kept[n-1] == "" {
-				kept = kept[:n-1]
+	values := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
+	current := ownHelper()
+	isOwn := func(value string) bool { return value == current || yonaHelper.MatchString(value) }
+	var own, kept []string
+	for i, value := range values {
+		switch {
+		case isOwn(value):
+			own = append(own, value)
+		case value != "" || i+1 >= len(values) || !isOwn(values[i+1]):
+			kept = append(kept, value)
+		}
+	}
+	if len(own) == 0 {
+		return false, nil
+	}
+	// 빈 줄은 값으로 골라 지울 수 없어 모두 지운 뒤 사용자가 둔 것이 있으면 되돌린다. 우리 줄을 나중에 지워야 도중에 실패해도
+	// 다음에 다시 지운다
+	if err := unsetGit(name, "^$"); err != nil {
+		return false, err
+	}
+	if slices.Contains(kept, "") {
+		// 사용자의 빈 줄은 그 앞의 도우미를 끊는다. 차례가 바뀌지 않게 통째로 다시 쓴다
+		if err := unsetGit(name); err != nil {
+			return false, err
+		}
+		for _, value := range kept {
+			if err := runGit("config", "--global", "--add", name, value); err != nil {
+				return false, fmt.Errorf("%w. 다음 도우미를 직접 다시 거세요: %s", err, strings.Join(kept, ", "))
 			}
-			continue
 		}
-		kept = append(kept, value)
-	}
-	if !found {
-		return nil
-	}
-	if err := unsetGit(name); err != nil {
-		return err
-	}
-	for _, value := range kept {
-		if err := runGit("config", "--global", "--add", name, value); err != nil {
-			return err
+	} else {
+		for _, value := range own {
+			if err := unsetGit(name, "^"+regexp.QuoteMeta(value)+"$"); err != nil {
+				return false, err
+			}
 		}
 	}
-	return unsetGit("credential." + key + ".useHttpPath")
+	return true, unsetGit("credential." + key + ".useHttpPath")
 }
 
-// unsetGit은 전역 설정의 값을 지운다. 없으면 아무 일도 하지 않는다.
-func unsetGit(name string) error {
-	if err := runGit("config", "--global", "--unset-all", name); err != nil && !isGitExit(err, 5) {
+// unsetGit은 전역 설정의 값을 지운다. 정규식을 함께 주면 맞는 값만 지운다. 없으면 아무 일도 하지 않는다.
+func unsetGit(nameAndPattern ...string) error {
+	if err := runGit(append([]string{"config", "--global", "--unset-all"}, nameAndPattern...)...); err != nil && !isGitExit(err, 5) {
 		return err
 	}
 	return nil
@@ -177,12 +192,7 @@ func setupGitCredential(server string) error {
 		return err
 	}
 	for _, key := range keys {
-		if wide := hostWide(key); wide != "" && !loggedInAt(wide) {
-			if err := removeOwn(wide); err != nil {
-				return err
-			}
-		}
-		if err := removeOwn(key); err != nil {
+		if _, err := removeOwn(key); err != nil {
 			return err
 		}
 		name := "credential." + key + ".helper"
@@ -194,6 +204,31 @@ func setupGitCredential(server string) error {
 		}
 		if err := runGit("config", "--global", "credential."+key+".useHttpPath", "true"); err != nil {
 			return err
+		}
+	}
+	return removeOld(server)
+}
+
+// removeOld는 전의 판이 호스트 전체에 건 설정을 거둔다. 그 설정에 기대던 로그인한 다른 서버에는 따로 건다. 호스트 전체가 로그인한
+// 서버의 것이면 그대로 둔다.
+func removeOld(server string) error {
+	key := oldKey(server)
+	if key == "" || loggedInAt(key) {
+		return nil
+	}
+	removed, err := removeOwn(key)
+	if err != nil || !removed {
+		return err
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	for _, other := range slices.Sorted(maps.Keys(cfg.Hosts)) {
+		if other != server && oldKey(other) == key {
+			if err := setupGitCredential(other); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -219,11 +254,11 @@ func removeGitCredential(server string) error {
 		if loggedInAt(key) {
 			continue
 		}
-		if err := removeOwn(key); err != nil {
+		if _, err := removeOwn(key); err != nil {
 			return err
 		}
 	}
-	return nil
+	return removeOld(server)
 }
 
 // shellQuote는 경로를 작은따옴표로 감싼다(Git은 "!" 도우미를 셸로 실행한다).
@@ -231,7 +266,8 @@ func shellQuote(path string) string {
 	return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
 }
 
-func runGit(args ...string) error {
+// runGit은 git을 부른다. 시험에서 바꿔 끼운다.
+var runGit = func(args ...string) error {
 	if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
 		return fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
 	}

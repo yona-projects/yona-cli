@@ -188,16 +188,21 @@ func noArguments(cmd *cobra.Command, args []string) error {
 // zeroBasedAnnotation은 쪽 번호를 0부터 세는 --page에 단다.
 const zeroBasedAnnotation = "yona_zero_based"
 
-// leastOf는 쪽 번호와 개수를 받는 옵션이면 가장 작은 값이다.
-func leastOf(f *pflag.Flag) (int, bool) {
+// rangeOf는 쪽 번호와 개수를 받는 옵션이면 가장 작은 값과 가장 큰 값이다. 가장 큰 값이 0이면 한도가 없다.
+func rangeOf(cmd *cobra.Command, f *pflag.Flag) (least, most int, ok bool) {
 	switch f.Name {
-	case "page", "limit", "page-size":
+	case "page":
 		if f.Annotations[zeroBasedAnnotation] != nil {
-			return 0, true
+			return 0, 0, true
 		}
-		return 1, true
+		return 1, 0, true
+	case "limit", "page-size":
+		if cmd.HasParent() && cmd.Parent().Name() == "project" {
+			return 1, 0, true // 받은 뒤에 CLI가 자른다
+		}
+		return 1, 100, true // 서버가 한 쪽에 주는 최대 개수이다
 	}
-	return 0, false
+	return 0, 0, false
 }
 
 // rejectBlankFlags는 지정했지만 비어 있는 옵션을 거절한다. 비울 수 있다고 표시한 옵션이 공백뿐이면 빈
@@ -214,10 +219,12 @@ func rejectBlankFlags(cmd *cobra.Command) error {
 			}
 			return
 		}
-		if least, ok := leastOf(f); ok {
-			// 서버는 범위를 벗어난 값을 말없이 기본값으로 본다. 셈이 틀린 스크립트가 첫 쪽을 되풀이해 읽지 않게 한다
+		if least, most, ok := rangeOf(cmd, f); ok {
+			// 서버는 범위를 벗어난 값을 말없이 고쳐 쓴다. 그러면 셈이 틀린 스크립트가 첫 쪽을 되풀이해 읽거나 일부를 전체로 본다
 			if n, err := strconv.Atoi(f.Value.String()); err == nil && n < least {
 				found = fmt.Errorf("--%s는 %d 이상이어야 합니다 (입력값: %d)", f.Name, least, n)
+			} else if err == nil && most > 0 && n > most {
+				found = fmt.Errorf("--%s는 %d 이하여야 합니다 (입력값: %d). 나머지는 --page로 읽으세요", f.Name, most, n)
 			}
 			return
 		}
