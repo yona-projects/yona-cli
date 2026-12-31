@@ -370,7 +370,7 @@ func Environment(name string) (string, error) {
 }
 
 // CleanAddress는 저장하고 견줄 때 쓰는 주소다. 같은 서버이면 어떻게 적어도 같은 글자가 되게, 방식과 호스트를 소문자의 ASCII로
-// 바꾸고 기본 포트와 끝의 점, 슬래시를 뗀다. 주소로 읽을 수 없으면 앞뒤 공백과 끝의 슬래시만 뗀다.
+// 바꾸고 사용자 이름, 기본 포트와 끝의 점, 슬래시를 뗀다. 주소로 읽을 수 없으면 앞뒤 공백과 끝의 슬래시만 뗀다.
 func CleanAddress(address string) string {
 	address = strings.TrimRight(strings.TrimSpace(address), "/")
 	u, err := url.Parse(address)
@@ -384,7 +384,7 @@ func CleanAddress(address string) string {
 	if port := u.Port(); port != "" && !(u.Scheme == "http" && port == "80" || u.Scheme == "https" && port == "443") {
 		host += ":" + port
 	}
-	u.Host = host
+	u.Host, u.User = host, nil // 웹에 보이는 복제 주소에는 `아이디@`가 있다
 	return u.String()
 }
 
