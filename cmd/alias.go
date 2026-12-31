@@ -43,6 +43,9 @@ func newAliasSetCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if len(words) > 0 && strings.HasPrefix(words[0], "-") {
+				return fmt.Errorf("별칭의 옵션은 명령 뒤에 적으세요 (예: issue list --server https://yona.example.com)")
+			}
 			target, rest := descend(cmd.Root(), words)
 			if target == cmd.Root() || target.HasSubCommands() && len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
 				return fmt.Errorf("%q는 yona의 명령이 아닙니다. yona를 빼고 issue list처럼 적으세요", expansion)

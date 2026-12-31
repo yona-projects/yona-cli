@@ -60,7 +60,7 @@ func newSearchIssuesCmd(ctx *cmdContext) *cobra.Command {
 	}
 	cmd.Flags().IntVar(&page, "page", 0, "쪽 번호 (1부터, 생략 시 1, 한 쪽은 20개)")
 	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json number,title,project)")
-	jsonNames(cmd, api.SearchItem{})
+	searchNames(cmd, "number", "title", "url", "snippets", "project", "author", "createdAt")
 	return cmd
 }
 
@@ -98,7 +98,7 @@ func newSearchProjectsCmd(ctx *cmdContext) *cobra.Command {
 	}
 	cmd.Flags().IntVar(&page, "page", 0, "쪽 번호 (1부터, 생략 시 1, 한 쪽은 20개)")
 	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json owner,name)")
-	jsonNames(cmd, api.SearchItem{})
+	searchNames(cmd, "owner", "name", "overview", "createdAt")
 	return cmd
 }
 

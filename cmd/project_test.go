@@ -16,6 +16,10 @@ const cmdProjectJSON = `{"id":7,"owner":"acme","name":"widgets","overview":"설�
 func TestProjectList_PrintsTable(t *testing.T) {
 	isolateConfigDir(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/-_-api/v1/user" { // 토큰의 범위를 확인한다
+			_, _ = w.Write([]byte(`{"loginId":"u","scopes":["repo"]}`))
+			return
+		}
 		assert.Equal(t, "/-_-api/v1/owners/acme/projects", r.URL.Path)
 		_, _ = w.Write([]byte(`{"projects":[` + cmdProjectJSON + `]}`))
 	}))

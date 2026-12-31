@@ -134,7 +134,9 @@ func newAuthLoginCmd(ctx *cmdContext) *cobra.Command {
 			}
 			fmt.Fprintf(out, "✓ %s 서버에 %s(으)로 로그인했습니다.\n", server, nameText(user.LoginID))
 
-			if !noGitSetup {
+			if _, err := credentialKeys(server); err != nil && !noGitSetup {
+				fmt.Fprintf(cmd.ErrOrStderr(), "! %v\n", err) // 나중에 설정해도 되지 않는 서버이다
+			} else if !noGitSetup {
 				gitErr, err := updateGit(func(cfg *config.Config) error { return enableGit(cfg, server) })
 				if err := errors.Join(err, gitErr); err != nil {
 					fmt.Fprintf(cmd.ErrOrStderr(), "! Git 자격 증명 도우미를 설정하지 못했습니다(%v). 나중에 'yona auth setup-git'으로 설정하세요.\n", err)

@@ -109,7 +109,7 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 |---|---|
 | `yona issue list [-R <owner/project>] [--state] [--assignee] [--label] [--author] [--created-since] [--created-until] [-L N] [--page] [--json fields] [--web]` | 목록. `--created-since`는 이상, `--created-until`은 미만(날짜만 쓰면 UTC 0시). `--json`에 `closedAt`, `authorFirstTime`을 쓸 수 있다 |
 | `yona issue view <number> [-R ...] [--json fields] [--web]` | 조회 |
-| `yona issue create -R <owner/project> --title <제목> [--body] [--assignee] [--label]` | 생성 |
+| `yona issue create [-R <owner/project>] --title <제목> [--body] [--assignee] [--label]` | 생성 |
 | `yona issue edit <number> [-R ...] [--title] [--body] [--assignee\|--remove-assignee] [--label]` | 수정(생략한 항목은 그대로). `--label`은 라벨 전체를 지정한 것으로 바꾼다. 이름이 같은 라벨이 여러 분류에 있으면 `분류/이름`이나 따옴표로 감싼 번호(`'#12'`)로 적는다 |
 | `yona issue comment <number> [-R ...] --body <내용>` | 댓글 작성. 서버는 이 명령과 `close`, `reopen`으로는 아무에게도 알리지 않는다(`create`와 `edit`은 알린다) |
 | `yona issue close <number> [-R ...]` | 닫기 |
@@ -123,7 +123,7 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 |---|---|
 | `yona pr list [-R <owner/project>] [--state open\|closed\|merged\|all] [--author] [--assignee] [--review-requested] [--search] [--label] [--created-since] [--created-until] [--updated-before] [--merged-since] [--merged-until] [--sort updated\|created] [-L N] [--page] [--json fields] [--web]` | 목록. 기간 옵션은 이상과 미만(날짜만 쓰면 UTC 0시), `--json`에 `authorFirstTime`을 쓸 수 있다 |
 | `yona pr view <number> [-R ...] [--json fields] [--web]` | 조회 |
-| `yona pr create -R <owner/project> --title <제목> --from <owner/project> --from-branch <브랜치> --to-branch <브랜치> [--body]` | 생성(`--from`은 fork 프로젝트를 "owner/project" 형식으로 지정) |
+| `yona pr create [-R <owner/project>] --title <제목> --from <owner/project> --from-branch <브랜치> --to-branch <브랜치> [--body]` | 생성(`--from`은 fork 프로젝트를 "owner/project" 형식으로 지정) |
 | `yona pr edit <number> [-R ...] [--title] [--body] [--assignee\|--remove-assignee] [--add-label] [--remove-label] [--add-reviewer ID[,ID]] [--remove-reviewer ID[,ID]]` | 수정(생략한 항목은 그대로). 리뷰어에는 팀(`조직/팀`)도 쓸 수 있다 |
 | `yona pr merge <number> [-R ...] [--method merge\|squash\|rebase] [--commit-title] [--commit-message] [--json fields]` | 머지. `--method`를 생략하면 프로젝트의 기본 방식이고, 프로젝트가 허용하지 않은 방식은 서버가 거절한다. `--json`에 `mergedCommitIdTo`, `mergeMethod`를 쓸 수 있다 |
 | `yona pr close <number> [-R ...]` | 닫기 |
@@ -150,7 +150,7 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 |---|---|
 | `yona label list [-R <owner/project>] [--json fields]` | 목록 |
 | `yona label create [-R ...] --name --color --category` | 생성 |
-| `yona label edit <id> [-R ...] --name --color --category` | 수정 |
+| `yona label edit <id> [-R ...] [--name] [--color] [--category]` | 수정 |
 | `yona label delete <id> [-R ...]` | 삭제 |
 
 ### `yona tag`
@@ -169,7 +169,7 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 |---|---|
 | `yona wiki list [-R <owner/project>] [--query] [--json fields]` | 페이지 목록(`--query`로 제목 검색) |
 | `yona wiki view <title> [-R ...] [--revision <커밋>] [--json fields]` | 페이지 원문 조회(`--revision`은 옛 시점의 내용) |
-| `yona wiki create <title> [-R ...] (--content <텍스트>\|--content-file <파일>) [--message]` | 페이지 생성 |
+| `yona wiki create <title> [-R ...] [--content <텍스트>\|--content-file <파일>] [--message]` | 페이지 생성 |
 | `yona wiki edit <title> [-R ...] [--new-title] [--content\|--content-file] [--message]` | 페이지 수정(`--new-title`만 주면 이름만 바뀐다) |
 | `yona wiki delete <title> [-R ...] [--message]` | 페이지 삭제 |
 | `yona wiki history <title> [-R ...] [--page] [--page-size] [--json fields]` | 리비전 목록(다른 명령과 달리 `--page`는 0부터 센다) |

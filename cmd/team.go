@@ -432,7 +432,7 @@ func showsAny(cmd *cobra.Command, jsonFields string, names ...string) bool {
 	return !cmd.Flags().Changed("json") || slices.ContainsFunc(splitFields(jsonFields), func(field string) bool { return slices.Contains(names, field) })
 }
 
-// warnAboutScope는 토큰의 범위 때문에 팀의 프로젝트와 그 수에서 빠지는 것이 있을 수 있으면 알린다. 서버는 토큰으로 볼 수
+// warnAboutScope는 토큰의 범위 때문에 조직이나 팀의 프로젝트와 그 수에서 빠지는 것이 있을 수 있으면 알린다. 서버는 토큰으로 볼 수
 // 없는 프로젝트를 이름도 수도 알리지 않는다. 범위를 확인하지 못하면 알리지 않고 넘어간다.
 func warnAboutScope(cmd *cobra.Command, client *api.Client) {
 	me, err := client.GetCurrentUser(cmd.Context())

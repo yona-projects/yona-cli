@@ -84,7 +84,7 @@ func resolveRepo(cmd *cobra.Command, repo string) (owner string, project string,
 func printJSON(cmd *cobra.Command, v interface{}, fields string) error {
 	fieldList := splitFields(fields)
 	if len(fieldList) == 0 {
-		return errNoJSONFields
+		return noJSONNames(nil)
 	}
 
 	generic, err := toGenericJSON(v)
@@ -125,6 +125,11 @@ func jsonNames(cmd *cobra.Command, item interface{}) {
 	_ = cmd.Flags().SetAnnotation("json", jsonNamesAnnotation, api.FieldNames(reflect.TypeOf(item)))
 }
 
+// searchNames는 `search`의 종류마다 서버가 채우는 [api.SearchItem]의 항목이다.
+func searchNames(cmd *cobra.Command, names ...string) {
+	_ = cmd.Flags().SetAnnotation("json", jsonNamesAnnotation, names)
+}
+
 // checkJSONNames는 `--json`에 모르는 이름이 있으면 쓸 수 있는 이름과 함께 오류를 돌려준다.
 func checkJSONNames(names, known []string) error {
 	for _, name := range names {
@@ -154,11 +159,19 @@ func morePages(cmd *cobra.Command, page, totalPages int, total int64) {
 // pastEnd는 목록이 있는데 그보다 뒤의 쪽을 보면 참이다.
 func pastEnd(page, totalPages int) bool { return totalPages > 0 && page > totalPages }
 
+// blank은 옵션의 값이 비었거나 공백뿐이면 참이다.
+func blank(f *pflag.Flag) bool {
+	if list, ok := f.Value.(pflag.SliceValue); ok {
+		return len(nonBlank(list.GetSlice())) == 0
+	}
+	return strings.TrimSpace(f.Value.String()) == ""
+}
+
 // rejectWithWeb은 --web과 함께 준 조건과 --json을 거절한다. 말없이 버리고 화면을 열면 걸러지거나 출력된 것으로 안다.
 func rejectWithWeb(cmd *cobra.Command) error {
 	var found error
 	cmd.Flags().Visit(func(f *pflag.Flag) {
-		if found == nil && cmd.LocalNonPersistentFlags().Lookup(f.Name) != nil && f.Name != "web" && f.Name != "repo" {
+		if found == nil && cmd.LocalNonPersistentFlags().Lookup(f.Name) != nil && f.Name != "web" && f.Name != "repo" && !(f.Annotations[blankAnnotation] != nil && blank(f)) {
 			found = fmt.Errorf("--web은 --%s와(과) 함께 쓸 수 없습니다", f.Name)
 		}
 	})

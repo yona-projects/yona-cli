@@ -215,7 +215,7 @@ func rejectBlankFlags(cmd *cobra.Command) error {
 		}
 		if f.Name == "json" {
 			if f.Value.Type() == "string" && len(splitFields(f.Value.String())) == 0 {
-				found = errNoJSONFields
+				found = noJSONNames(f.Annotations[jsonNamesAnnotation])
 			} else if f.Value.Type() == "string" {
 				found = checkJSONNames(splitFields(f.Value.String()), f.Annotations[jsonNamesAnnotation])
 			}
@@ -258,7 +258,10 @@ func rejectBlankFlags(cmd *cobra.Command) error {
 	return found
 }
 
-var errNoJSONFields = errors.New(`--json 플래그는 콤마로 구분한 필드 목록이 필요합니다 (예: --json number,title,state)`)
+// noJSONNames는 --json에 이름을 하나도 주지 않았을 때의 오류다.
+func noJSONNames(known []string) error {
+	return fmt.Errorf("--json에는 콤마로 구분한 이름을 줍니다. 쓸 수 있는 이름: %s", strings.Join(known, ", "))
+}
 
 // oneLine은 목록의 한 줄에, printable은 여러 줄인 글에 쓴다([textsafe]).
 func oneLine(s string) string { return textsafe.OneLine(s) }

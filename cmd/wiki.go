@@ -271,6 +271,10 @@ func newWikiHistoryCmd(ctx *cmdContext) *cobra.Command {
 			if cmd.Flags().Changed("json") {
 				return printJSON(cmd, revisions, jsonFields)
 			}
+			if len(revisions) == 0 && pageNum > 0 {
+				fmt.Fprintln(cmd.OutOrStdout(), "이 쪽에는 리비전이 없습니다. 앞쪽을 보세요.")
+				return nil
+			}
 			if len(revisions) == 0 {
 				fmt.Fprintln(cmd.OutOrStdout(), "히스토리가 없습니다.")
 				return nil

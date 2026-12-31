@@ -213,7 +213,11 @@ func (c *Client) CreatePullRequest(ctx context.Context, owner, project string, r
 			PullRequest PullRequest `json:"pullRequest"`
 		}
 		if errors.As(err, &refused) && json.Unmarshal([]byte(refused.Body), &open) == nil && open.PullRequest.Number > 0 {
-			return nil, fmt.Errorf("%w (#%d %s)", err, open.PullRequest.Number, textsafe.Printable(open.PullRequest.URL))
+			address := open.PullRequest.URL // 서버는 경로만 준다
+			if base, err := url.Parse(c.BaseURL); err == nil {
+				address = base.Scheme + "://" + base.Host + address
+			}
+			return nil, fmt.Errorf("%w (#%d %s)", err, open.PullRequest.Number, textsafe.Printable(address))
 		}
 		return nil, err
 	}

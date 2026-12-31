@@ -90,6 +90,8 @@ func newOrgViewCmd(ctx *cmdContext) *cobra.Command {
 					fmt.Fprintln(cmd.ErrOrStderr(), "! 토큰의 범위로는 소속 프로젝트를 볼 수 없습니다. read:repo(공개 프로젝트만이면 public_repo)가 있어야 합니다.")
 				} else if err != nil {
 					return err
+				} else {
+					warnAboutScope(cmd, client)
 				}
 			}
 			if cmd.Flags().Changed("json") {

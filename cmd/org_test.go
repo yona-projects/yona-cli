@@ -45,6 +45,8 @@ func TestOrgView_CombinesOrgAndProjectList(t *testing.T) {
 			_, _ = w.Write([]byte(`{"result":{"name":"acme","description":"설명","projectCount":1,"role":"member"}}`))
 		case "/-_-api/v1/owners/acme/projects":
 			_, _ = w.Write([]byte(`{"projects":[{"id":1,"owner":"acme","name":"widgets","url":"u","menus":{}}]}`))
+		case "/-_-api/v1/user": // 토큰의 범위를 확인한다
+			_, _ = w.Write([]byte(`{"loginId":"u","scopes":["repo"]}`))
 		default:
 			t.Errorf("예상치 못한 요청: %s", r.URL.Path)
 		}
