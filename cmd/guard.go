@@ -189,6 +189,11 @@ func guardGroups(cmd *cobra.Command) {
 		check := cmd.Args
 		cmd.Args = func(cmd *cobra.Command, args []string) error {
 			if check(cmd, args) != nil {
+				for _, arg := range args {
+					if arg == "true" || arg == "false" { // 켜고 끄는 옵션의 값을 띄어 쓰면 인자가 된다
+						return fmt.Errorf("인자 %q를 쓸 수 없습니다. 켜고 끄는 옵션은 --옵션=%s처럼 붙여 적으세요 (사용법: %s)", arg, arg, cmd.UseLine())
+					}
+				}
 				return fmt.Errorf("인자의 수가 맞지 않습니다(준 것: %d개, 사용법: %s)", len(args), cmd.UseLine())
 			}
 			return nil

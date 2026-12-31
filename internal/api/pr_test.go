@@ -306,8 +306,8 @@ func TestMergePullRequestWith_SendsMethodTitleAndMessage(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, map[string]any{"method": "squash", "commitTitle": "제목", "commitMessage": "본문"}, gotBody)
-	assert.Equal(t, "squash", pr.MergeMethod)
-	assert.Equal(t, "abc123", pr.MergedCommitIDTo)
+	assert.Equal(t, "squash", *pr.MergeMethod)
+	assert.Equal(t, "abc123", *pr.MergedCommitIDTo)
 }
 
 func TestMergePullRequestWith_OmitsBodyWhenNoOptions(t *testing.T) {

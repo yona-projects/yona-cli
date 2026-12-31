@@ -24,6 +24,8 @@ func TestAssignee_IsCheckedTheSameWay(t *testing.T) {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/assignableusers"):
 			fmt.Fprintf(w, `{"users":%s}`, users)
+		case r.Method == http.MethodGet:
+			fmt.Fprint(w, `{"owner":"a","name":"b","scope":"PRIVATE"}`)
 		case r.Method == http.MethodPost:
 			fmt.Fprint(w, `[{"status":201,"location":"/a/b/issue/7"}]`)
 		default:

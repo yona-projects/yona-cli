@@ -271,7 +271,8 @@ func tellEnvironment(cmd *cobra.Command) {
 	for _, name := range []string{config.TokenEnvVar, config.ServerEnvVar} {
 		option := map[string]string{config.TokenEnvVar: "token", config.ServerEnvVar: "server"}[name]
 		// 전역 옵션이 환경 변수보다 먼저다. `auth login --token`은 저장할 토큰이라 여기에 들지 않는다
-		overridden := cmd.InheritedFlags().Changed(option)
+		// 로그인에 준 --server도 그 호출에만 듣는다. 다음 명령은 환경 변수를 먼저 쓴다
+		overridden := cmd.InheritedFlags().Changed(option) && cmd.Name() != "login"
 		if os.Getenv(name) != "" && !overridden {
 			fmt.Fprintf(cmd.ErrOrStderr(), "! 환경 변수 %s의 값을 저장된 로그인보다 먼저 씁니다.\n", name)
 		}

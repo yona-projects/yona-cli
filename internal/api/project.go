@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -37,8 +38,8 @@ type OriginalProjectRef struct {
 	Name  string `json:"name"`
 }
 
-// Project는 서버의 `ProjectDetail`(프로젝트 한 건)과 필드가 같다. 널이 올 수 있는 문자열은
-// 빈 문자열로 받는다.
+// Project는 서버의 `ProjectDetail`(프로젝트 한 건)과 필드가 같다. 설명은 널이 와도 빈 문자열로 받고,
+// 조직이 없는 프로젝트의 Organization은 nil이다.
 type Project struct {
 	ID              int64               `json:"id"`
 	Owner           string              `json:"owner"`
@@ -49,7 +50,7 @@ type Project struct {
 	CreatedAt       string              `json:"createdAt"`
 	URL             string              `json:"url"`
 	OriginalProject *OriginalProjectRef `json:"originalProject"`
-	Organization    string              `json:"organization"`
+	Organization    *string             `json:"organization"`
 	Menus           ProjectMenus        `json:"menus"`
 }
 
@@ -160,11 +161,30 @@ func (c *Client) DeleteProject(ctx context.Context, owner, project string) error
 // maxAssignable은 서버가 한 번에 주는 담당자 후보의 수이다.
 const maxAssignable = 100
 
-// ResolveAssignee는 담당자로 정할 사람의 로그인 ID를 서버에 등록된 표기로 돌려준다(`GET $P/assignableusers`). 정할 수 없는
-// 사람이면 오류다. 후보가 많아 다 오지 않았으면 적은 그대로 돌려주어 서버가 확인하게 한다.
+// ResolveAssignee는 이슈의 담당자로 정할 사람의 로그인 ID를 서버에 등록된 표기로 돌려준다(`GET $P/assignableusers`). 정할 수 없는
+// 사람이면 오류다. 후보가 많아 다 오지 않았으면 적은 그대로 돌려주어 서버가 확인하게 한다. 공개 프로젝트의 이슈는 구성원이 아닌
+// 사람도 맡을 수 있으므로 있는 사람인지만 본다.
 func (c *Client) ResolveAssignee(ctx context.Context, owner, project, loginID string) (string, error) {
-	return c.resolveAssignee(ctx, projectPath(owner, project)+"/assignableusers", loginID)
+	found, err := c.resolveAssignee(ctx, projectPath(owner, project)+"/assignableusers", loginID)
+	if err == nil || !errors.Is(err, errNotAssignable) {
+		return found, err
+	}
+	if target, failed := c.GetProject(ctx, owner, project); failed != nil || target.Scope != "PUBLIC" {
+		return "", err
+	}
+	var user UserSummary
+	var refused *APIError
+	switch failed := c.DoJSON(ctx, http.MethodGet, apiPrefix+"/users/"+url.PathEscape(loginID), nil, &user); {
+	case failed == nil && user.LoginID != "":
+		return user.LoginID, nil
+	case errors.As(failed, &refused) && refused.StatusCode == http.StatusForbidden:
+		return loginID, nil // 토큰의 범위로는 볼 수 없다. 서버가 확인한다
+	}
+	return "", err
 }
+
+// errNotAssignable은 후보에 없는 사람일 때의 오류다.
+var errNotAssignable = errors.New("담당자로 정할 수 없습니다")
 
 // ResolvePullRequestAssignee는 [Client.ResolveAssignee]와 같되 풀 리퀘스트의 후보에서 찾는다(`GET $P/pullrequests/{number}/assigneecandidates`).
 // 코드를 구성원에게만 연 프로젝트에서는 이슈의 후보보다 적다.
@@ -187,5 +207,5 @@ func (c *Client) resolveAssignee(ctx context.Context, candidates, loginID string
 	if len(out.Users) >= maxAssignable {
 		return loginID, nil
 	}
-	return "", fmt.Errorf("%q은(는) 담당자로 정할 수 없습니다", loginID)
+	return "", fmt.Errorf("%q은(는) %w", loginID, errNotAssignable)
 }

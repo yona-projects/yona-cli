@@ -406,7 +406,7 @@ func newPRMergeCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if merged.MergeMethod == "rebase" && (commitTitle != "" || commitMessage != "") {
+			if text(merged.MergeMethod) == "rebase" && (commitTitle != "" || commitMessage != "") {
 				fmt.Fprintln(cmd.ErrOrStderr(), "! 이 프로젝트의 기본 방식인 리베이스로 병합해 준 커밋 제목과 본문은 쓰지 않았습니다.")
 			}
 			if cmd.Flags().Changed("json") {
@@ -521,7 +521,7 @@ func newPRDiffCmd(ctx *cmdContext) *cobra.Command {
 				if pr.IsConflict {
 					return fmt.Errorf("충돌이 있어 서버가 변경을 계산하지 못합니다. 충돌을 푼 뒤 다시 부르세요")
 				}
-				if pr.MergedCommitIDFrom == "" || pr.MergedCommitIDTo == "" {
+				if text(pr.MergedCommitIDFrom) == "" || text(pr.MergedCommitIDTo) == "" {
 					return fmt.Errorf("서버가 변경을 아직 계산하지 않았거나 계산할 수 없습니다. 방금 만들거나 고쳤으면 잠시 뒤에 다시 부르세요")
 				}
 			}

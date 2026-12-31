@@ -99,11 +99,16 @@ func newAPICmd(ctx *cmdContext) *cobra.Command {
 	return cmd
 }
 
-// encodeRest는 서버(Tomcat)가 주소에서 받지 않는 글자를 %로 적는다. 이미 적은 %와 구분 기호는 그대로 둔다.
+func isHex(c byte) bool { return strings.IndexByte("0123456789abcdefABCDEF", c) >= 0 }
+
+// encodeRest는 서버(Tomcat)가 주소에서 받지 않는 글자와 #, 뒤에 16진수가 없는 %를 %로 적는다. 이미 %로 적은 글자와 구분 기호는
+// 그대로 둔다.
 func encodeRest(query string) string {
 	var b strings.Builder
 	for i := 0; i < len(query); i++ {
-		if c := query[i]; c <= ' ' || c >= 0x7f || strings.IndexByte("\"<>[]\\^`{|}", c) >= 0 {
+		c := query[i]
+		escaped := c == '%' && i+2 < len(query) && isHex(query[i+1]) && isHex(query[i+2])
+		if !escaped && (c <= ' ' || c >= 0x7f || strings.IndexByte("%#\"<>[]\\^`{|}", c) >= 0) {
 			fmt.Fprintf(&b, "%%%02X", c)
 		} else {
 			b.WriteByte(c)
