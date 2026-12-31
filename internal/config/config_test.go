@@ -327,3 +327,22 @@ func TestCheckWritableAndSave_KeepDanglingLink(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotZero(t, info.Mode()&os.ModeSymlink)
 }
+
+// 설정 디렉터리도 링크이면 상대 링크는 실제 디렉터리에서 푼다. 읽는 파일과 쓰는 파일이 같아야 한다.
+func TestSave_ResolvesRelativeLinkFromRealDirectory(t *testing.T) {
+	root := t.TempDir()
+	for _, dir := range []string{"dotfiles/yona", "dotfiles/secrets", "home/secrets"} {
+		require.NoError(t, os.MkdirAll(filepath.Join(root, dir), 0o700))
+	}
+	require.NoError(t, os.Symlink(filepath.Join(root, "dotfiles/yona"), filepath.Join(root, "home/yona")))
+	require.NoError(t, os.Symlink("../secrets/yona.yml", filepath.Join(root, "dotfiles/yona/config.yml")))
+	t.Setenv(ConfigDirEnvVar, filepath.Join(root, "home/yona"))
+	for _, current := range []string{"first", "second"} { // 가리키는 파일이 없을 때와 있을 때
+		require.NoError(t, CheckWritable())
+		require.NoError(t, Save(&Config{CurrentHost: current}))
+		loaded, err := Load()
+		require.NoError(t, err)
+		assert.Equal(t, current, loaded.CurrentHost)
+		assert.NoFileExists(t, filepath.Join(root, "home/secrets/yona.yml"))
+	}
+}

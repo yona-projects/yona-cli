@@ -162,7 +162,12 @@ func target(path string) string {
 			break
 		}
 		if !filepath.IsAbs(next) {
-			next = filepath.Join(filepath.Dir(path), next)
+			// 디렉터리도 링크일 수 있다. `..`는 실제 디렉터리에서 푼다
+			dir := filepath.Dir(path)
+			if real, err := filepath.EvalSymlinks(dir); err == nil {
+				dir = real
+			}
+			next = filepath.Join(dir, next)
 		}
 		path = next
 	}

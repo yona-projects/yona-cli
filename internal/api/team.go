@@ -7,7 +7,7 @@ import (
 )
 
 // Team은 서버의 `TeamDetail`과 필드가 같다. Path는 `조직/팀`이고, Role은 토큰 주인이 팀에 있을 때만
-// 있다(`member` 또는 `maintainer`). ProjectCount는 토큰 주인이 읽을 수 있는 것만 세며 토큰의 범위는 보지 않는다.
+// 있다(`member` 또는 `maintainer`). ProjectCount는 [Client.ListTeamProjects]가 돌려주는 것만 센다.
 // 포인터인 항목은 값이 없으면 null이다.
 type Team struct {
 	Name                  string  `json:"name"`
@@ -129,7 +129,7 @@ func (c *Client) RemoveTeamMember(ctx context.Context, org, team, loginID string
 }
 
 // ListTeamProjects는 `GET …/projects`를 호출한다. 토큰 주인이 읽을 수 있고 토큰의 범위
-// (read:repo, 공개 프로젝트는 public_repo)가 닿는 것만 나오므로 [Team.ProjectCount]보다 적을 수 있다.
+// (read:repo, 공개 프로젝트는 public_repo)가 닿는 것만 나온다.
 func (c *Client) ListTeamProjects(ctx context.Context, org, team string) ([]TeamProject, error) {
 	var out struct {
 		Result []TeamProject `json:"result"`

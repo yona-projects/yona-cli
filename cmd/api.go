@@ -45,7 +45,7 @@ func newAPICmd(ctx *cmdContext) *cobra.Command {
 				if !ok {
 					return fmt.Errorf(`--header 값은 "Key: Value" 형식이어야 합니다 (입력값: %q)`, h)
 				}
-				reqHeaders[strings.TrimSpace(k)] = strings.TrimSpace(v)
+				reqHeaders[http.CanonicalHeaderKey(strings.TrimSpace(k))] = strings.TrimSpace(v)
 			}
 
 			body, err := buildAPIRequestBody(fields, inputFile, cmd)

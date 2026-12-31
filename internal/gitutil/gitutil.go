@@ -194,6 +194,9 @@ func DetectRepo(ctx context.Context, server string, others []string, explicit bo
 	if len(matched) == 0 {
 		return "", "", fmt.Errorf("이 저장소(%s)는 지금 서버(%s)의 것이 아닙니다. 이름만 다른 같은 서버이면 -R로 프로젝트를 정하세요", shown, server)
 	}
+	if !r.web && len(matched) > 1 && !(explicit && matched[0] == server) {
+		return "", "", fmt.Errorf("SSH 주소로는 이 저장소가 %s 가운데 어느 서버의 것인지 알 수 없습니다. --server로 정하세요", strings.Join(matched, ", "))
+	}
 	best := matched[0]
 	for _, candidate := range matched[1:] {
 		if r.web && len(subPath(candidate)) > len(subPath(best)) {
@@ -202,9 +205,6 @@ func DetectRepo(ctx context.Context, server string, others []string, explicit bo
 	}
 	if best != server {
 		return "", "", fmt.Errorf("이 저장소는 %s의 것인데 지금 서버는 %s입니다. --server %s를 주거나 yona server use로 바꾸세요", best, server, best)
-	}
-	if !r.web && len(matched) > 1 && !explicit {
-		return "", "", fmt.Errorf("SSH 주소로는 이 저장소가 %s 가운데 어느 서버의 것인지 알 수 없습니다. --server로 정하세요", strings.Join(matched, ", "))
 	}
 	return r.split(server)
 }

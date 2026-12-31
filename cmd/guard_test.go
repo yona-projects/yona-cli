@@ -122,7 +122,7 @@ func TestLists_KeepOneLinePerRow(t *testing.T) {
 	}
 }
 
-// 토큰의 범위 때문에 빠진 프로젝트가 있으면 알리고, 값이 없는 항목은 null로 둔다.
+// 프로젝트가 빠질 수 있는 범위의 토큰이면 알리고, 값이 없는 항목은 null로 둔다.
 func TestTeamView_WarnsAboutTokenScopeAndKeepsNull(t *testing.T) {
 	isolateConfigDir(t)
 	answers := map[string]string{
@@ -137,6 +137,7 @@ func TestTeamView_WarnsAboutTokenScopeAndKeepsNull(t *testing.T) {
 		out, warned, err := runCLISplit(t, "team", "view", "acme/ux", "--server", server.URL, "--token", "t", "--json", "path,description,createdAt,members,projects")
 		require.NoError(t, err)
 		assert.Equal(t, warns, strings.Contains(warned, "read:repo"), scopes)
+		assert.Equal(t, scopes == `["read:org"]`, strings.Contains(warned, "public_repo"), "공개 프로젝트도 나오지 않는다: "+scopes)
 		assert.JSONEq(t, `{"path":"acme/ux","description":null,"createdAt":null,"members":[],"projects":[{"owner":"acme","name":"web","permission":"read"}]}`, out)
 	}
 }
@@ -798,12 +799,13 @@ func TestNames_AreShownSoTheyIdentify(t *testing.T) {
 	server, _ := newTeamServer(t, map[string]string{
 		"GET /owners/a/projects/b/wiki/pages":     `{"result":[{"name":"API---v2","title":"API   v2"}],"pages":[{"name":"API---v2","title":"API   v2"}]}`,
 		"GET /owners/a/projects/b/tags":           `{"tags":[{"name":"v\u202e1"}],"result":[{"name":"v\u202e1"}]}`,
+		"GET /owners/a/projects/b/labels":         `{"labels":[{"id":1,"labelName":"needs  review","labelColor":"#fff","category":"Work  type","categoryName":"Work  type"}]}`,
 		"GET /owners/a/projects/b/pullrequests/1": `{"number":1,"title":"t","state":"open","fromBranch":"x\u200by","toBranch":"master"}`,
 	})
 	for _, c := range []struct {
 		args []string
 		want string
-	}{{[]string{"wiki", "list"}, "API   v2"}, {[]string{"tag", "list"}, "v<U+202E>1"}, {[]string{"pr", "view", "1"}, "x<U+200B>y"}} {
+	}{{[]string{"wiki", "list"}, "API   v2"}, {[]string{"label", "list"}, "needs  review\t#fff\tWork  type"}, {[]string{"tag", "list"}, "v<U+202E>1"}, {[]string{"pr", "view", "1"}, "x<U+200B>y"}} {
 		out, err := runCLI(t, "", append(c.args, "-R", "a/b", "--server", server.URL, "--token", "t")...)
 		require.NoError(t, err)
 		assert.Contains(t, out, c.want, c.args)
@@ -930,4 +932,18 @@ func TestProjectCreate_IgnoresCaseOfOwnLoginID(t *testing.T) {
 	server, calls := newTeamServer(t, map[string]string{"GET /user": `{"loginId":"jiho"}`, "POST /user/projects": `{"owner":"jiho","name":"app","id":1}`})
 	_, err := runCLI(t, "", "project", "create", "Jiho/app", "--server", server.URL, "--token", "t")
 	require.NoError(t, err, *calls)
+}
+
+func TestAPI_HeaderNameIgnoresCase(t *testing.T) {
+	isolateConfigDir(t)
+	var got []string
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got = append(got, r.Header.Get("Content-Type")) }))
+	t.Cleanup(server.Close)
+	file := filepath.Join(t.TempDir(), "note.txt")
+	require.NoError(t, os.WriteFile(file, []byte("x"), 0o600))
+	for range 20 {
+		_, err := runCLI(t, "", "api", "-X", "POST", "-H", "content-type: text/plain", "--input", file, "/x", "--server", server.URL, "--token", "t")
+		require.NoError(t, err)
+	}
+	assert.NotContains(t, got, "application/json")
 }
