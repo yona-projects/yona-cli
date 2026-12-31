@@ -71,6 +71,7 @@ func guard(root *cobra.Command) {
 		}
 		return inKorean(err)
 	})
+	root.InitDefaultVersionFlag() // Cobra는 실행할 때 더하지만 명령행을 그보다 먼저 읽는다
 	guardGroups(root)
 	root.SetHelpCommand(&cobra.Command{
 		Use:   "help [명령]",

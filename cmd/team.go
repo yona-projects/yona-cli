@@ -124,9 +124,7 @@ func newTeamViewCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if showsAny(cmd, jsonFields, "projectCount", "projects") {
-				warnAboutScope(cmd, client)
-			}
+			hidden := showsAny(cmd, jsonFields, "projectCount", "projects") && warnAboutScope(cmd, client)
 
 			if cmd.Flags().Changed("json") {
 				return printJSON(cmd, teamDetail{*team, members, projects}, jsonFields)
@@ -145,7 +143,7 @@ func newTeamViewCmd(ctx *cmdContext) *cobra.Command {
 			}
 			fmt.Fprintln(out, "\n프로젝트:")
 			if len(projects) == 0 {
-				fmt.Fprintln(out, "  (없음)")
+				fmt.Fprintln(out, noProjects(hidden))
 			}
 			for _, p := range projects {
 				fmt.Fprintf(out, "  %s/%s\t%s\n", p.Owner, p.Name, p.Permission)
@@ -441,17 +439,26 @@ func showsAny(cmd *cobra.Command, jsonFields string, names ...string) bool {
 }
 
 // warnAboutScope는 토큰의 범위 때문에 조직이나 팀의 프로젝트와 그 수에서 빠지는 것이 있을 수 있으면 알린다. 서버는 토큰으로 볼 수
-// 없는 프로젝트를 이름도 수도 알리지 않는다. 범위를 확인하지 못하면 알리지 않고 넘어간다.
-func warnAboutScope(cmd *cobra.Command, client *api.Client) {
+// 없는 프로젝트를 이름도 수도 알리지 않는다. 범위를 확인하지 못하면 알리지 않고 넘어간다. hidden은 알렸는지이다.
+func warnAboutScope(cmd *cobra.Command, client *api.Client) (hidden bool) {
 	me, err := client.GetCurrentUser(cmd.Context())
 	if err != nil || len(me.Scopes) == 0 || slices.Contains(me.Scopes, "repo") || slices.Contains(me.Scopes, "read:repo") {
-		return
+		return false
 	}
 	if slices.Contains(me.Scopes, "public_repo") {
 		fmt.Fprintln(cmd.ErrOrStderr(), "주의: 이 토큰으로는 공개가 아닌 프로젝트는 나오지 않습니다. 보려면 read:repo나 repo 범위가 필요합니다.")
 	} else {
 		fmt.Fprintln(cmd.ErrOrStderr(), "주의: 이 토큰으로는 프로젝트가 나오지 않습니다. 보려면 read:repo나 repo 범위가, 공개 프로젝트만 보려면 public_repo 범위가 필요합니다.")
 	}
+	return true
+}
+
+// noProjects는 프로젝트가 하나도 나오지 않은 자리에 적는 말이다. 토큰의 범위로 가려졌을 수 있으면 없다고 하지 않는다.
+func noProjects(hidden bool) string {
+	if hidden {
+		return "  (토큰의 범위로는 볼 수 없음)"
+	}
+	return "  (없음)"
 }
 
 // teamDetail은 `team view --json`의 항목이다.

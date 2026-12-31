@@ -44,7 +44,7 @@ func newProjectListCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			warnAboutScope(cmd, client)
+			hidden := warnAboutScope(cmd, client)
 			// 서버 GET /owners/{owner}/projects는 쪽 나누기가 없어(전체 반환)
 			// -L/--limit은 클라이언트 사이드 슬라이싱으로 처리한다.
 			if limit > 0 && limit < len(projects) {
@@ -53,6 +53,10 @@ func newProjectListCmd(ctx *cmdContext) *cobra.Command {
 			}
 			if cmd.Flags().Changed("json") {
 				return printJSON(cmd, projects, jsonFields)
+			}
+			if len(projects) == 0 && hidden {
+				fmt.Fprintln(cmd.OutOrStdout(), "토큰의 범위로 볼 수 있는 프로젝트가 없습니다.")
+				return nil
 			}
 			if len(projects) == 0 {
 				fmt.Fprintln(cmd.OutOrStdout(), "프로젝트가 없습니다.")

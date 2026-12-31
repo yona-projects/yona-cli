@@ -83,15 +83,17 @@ func newOrgViewCmd(ctx *cmdContext) *cobra.Command {
 			}
 			// 조직 응답에는 프로젝트 목록이 없어 프로젝트 목록 REST로 채운다.
 			var projects []api.Project
+			hidden := false
 			if showsAny(cmd, jsonFields, "projects") {
 				projects, err = client.ListProjects(cmd.Context(), args[0])
 				var refused *api.APIError
 				if errors.As(err, &refused) && refused.StatusCode == http.StatusForbidden && !cmd.Flags().Changed("json") {
 					fmt.Fprintln(cmd.ErrOrStderr(), "! 토큰의 범위로는 소속 프로젝트를 볼 수 없습니다. read:repo(공개 프로젝트만이면 public_repo)가 있어야 합니다.")
+					hidden = true
 				} else if err != nil {
 					return err
 				} else {
-					warnAboutScope(cmd, client)
+					hidden = warnAboutScope(cmd, client)
 				}
 			}
 			if cmd.Flags().Changed("json") {
@@ -99,7 +101,7 @@ func newOrgViewCmd(ctx *cmdContext) *cobra.Command {
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "%s\n%s\n\n소속 프로젝트:\n", org.Name, bodyText(cmd, text(org.Description)))
 			if len(projects) == 0 {
-				fmt.Fprintln(cmd.OutOrStdout(), "  (없음)")
+				fmt.Fprintln(cmd.OutOrStdout(), noProjects(hidden))
 			}
 			for _, p := range projects {
 				fmt.Fprintf(cmd.OutOrStdout(), "  %s/%s\n", p.Owner, p.Name)
