@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -223,7 +224,7 @@ func TestCheckoutErrors_ShowHiddenCharacters(t *testing.T) {
 	require.NoError(t, exec.Command("git", "init", "-q").Run())
 	err := FetchBranch(context.Background(), io.Discard, io.Discard, ".", "x\u202ey", nil)
 	assert.ErrorContains(t, err, "x<U+202E>y")
-	err = CheckoutNewBranchFromFetchHead(context.Background(), io.Discard, io.Discard, "x\u202ey", false)
+	err = CheckoutNewBranchFromFetchHead(context.Background(), io.Discard, io.Discard, ".", "x\u202ey", false, nil)
 	assert.ErrorContains(t, err, "x<U+202E>y")
 }
 
@@ -241,7 +242,7 @@ func TestCheckout_KeepsLocalCommits(t *testing.T) {
 	ctx := context.Background()
 	checkout := func(force bool) error {
 		require.NoError(t, FetchBranch(ctx, io.Discard, io.Discard, ".", "feature", nil))
-		return CheckoutNewBranchFromFetchHead(ctx, io.Discard, io.Discard, "pr-7", force)
+		return CheckoutNewBranchFromFetchHead(ctx, io.Discard, io.Discard, ".", "pr-7", force, nil)
 	}
 	require.NoError(t, checkout(false))
 	git("checkout", "-q", "feature")
@@ -283,4 +284,20 @@ func TestFetchBranch_GivesTokenOnlyToServer(t *testing.T) {
 	assert.Error(t, err)
 	assert.NotZero(t, asked)
 	assert.Empty(t, leaked)
+}
+
+// 받은 뒤의 체크아웃도 LFS 파일을 내려받으며 자격 증명을 묻는다. http로 적은 서버가 https로 넘기는 것까지 준다.
+func TestLogin_ReachesCheckoutAndHTTPS(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "gitconfig"))
+	t.Setenv("GIT_TERMINAL_PROMPT", "0")
+	t.Chdir(t.TempDir())
+	for _, args := range [][]string{{"init", "-q", "-b", "master"}, {"-c", "user.name=a", "-c", "user.email=a@b", "commit", "-q", "--allow-empty", "-m", "one"}, {"fetch", "-q", ".", "master"}} {
+		require.NoError(t, exec.Command("git", args...).Run())
+	}
+	hook := "#!/bin/sh\nfor at in http://h https://h https://other http://h:81; do echo \"$at\"; printf 'url=%s\\n\\n' \"$at\" | git credential fill 2>/dev/null | grep password; done > seen; exit 0\n"
+	require.NoError(t, os.WriteFile(".git/hooks/post-checkout", []byte(hook), 0o755))
+	require.NoError(t, CheckoutNewBranchFromFetchHead(context.Background(), io.Discard, io.Discard, "http://h/acme/web", "pr-7", false, &Login{User: "u", Token: "SECRET"}))
+	seen, err := os.ReadFile("seen")
+	require.NoError(t, err)
+	assert.Equal(t, "http://h\npassword=SECRET\nhttps://h\npassword=SECRET\nhttps://other\nhttp://h:81\n", string(seen))
 }

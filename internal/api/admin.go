@@ -13,7 +13,7 @@ import (
 	"strconv"
 )
 
-// ExportBackup은 `GET /admin/export`를 호출해 DB 전체 백업 JSON(`yobi-data-<시각>.json`의
+// ExportBackup은 `GET /admin/export`를 호출해 DB 전체 백업 JSON(`yona-data-<시각>.json`의
 // 내용) 바이트를 그대로 돌려준다. 사이트 관리자이면서 `site_admin` 범위가 있는 토큰만 쓸 수
 // 있다. Git 저장소 디렉터리와 첨부 파일 본문은 들어 있지 않다.
 func (c *Client) ExportBackup(ctx context.Context) ([]byte, error) {

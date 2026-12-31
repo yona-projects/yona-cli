@@ -34,10 +34,10 @@ func parseRepo(repo string) (owner string, project string, err error) {
 	return repo[:i], repo[i+1:], nil
 }
 
-// checkOrganization은 조직의 이름에 빈 조각이 있으면 오류다.
+// checkOrganization은 조직이나 계정의 이름에 빈 조각이 있으면 오류다.
 func checkOrganization(name string) error {
 	if hasBlankPart(name) {
-		return fmt.Errorf("조직의 이름에 빈 부분이 있습니다 (입력값: %q)", name)
+		return fmt.Errorf("조직이나 계정의 이름에 빈 부분이 있습니다 (입력값: %q)", name)
 	}
 	return nil
 }

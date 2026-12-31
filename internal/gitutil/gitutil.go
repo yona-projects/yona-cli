@@ -231,26 +231,42 @@ func DetectRepo(ctx context.Context, server string, others []string, explicit bo
 // Login은 저장하지 않고 이 호출에만 쓰는 자격 증명이다.
 type Login struct{ User, Token string }
 
+// command는 login을 쓰는 git 명령이다. login이 nil이면 저장된 자격 증명을 쓰는 보통의 명령이다.
+//
+// 자격 증명은 remoteURL의 서버에만 건다. git은 이 설정을 하위 모듈과, 넘겨진 다른 호스트에도 쓰므로 호스트를 정하지 않으면
+// 토큰이 샌다. 기본 포트의 http이면 같은 호스트의 https에도 건다. 서버가 그리로 넘기는 일이 흔하다. 토큰은 명령줄이나
+// 주소가 아니라 환경 변수로 넘기고, 빈 도우미로 저장된 토큰을 쓰는 도우미를 끊는다.
+func (login *Login) command(ctx context.Context, remoteURL string, args ...string) (*exec.Cmd, error) {
+	if login == nil {
+		return exec.CommandContext(ctx, "git", args...), nil
+	}
+	at, err := url.Parse(remoteURL)
+	if err != nil || at.Host == "" {
+		return nil, fmt.Errorf("복제 주소를 해석할 수 없습니다")
+	}
+	servers := []string{at.Scheme + "://" + at.Host}
+	if at.Scheme == "http" && api.Port(at) == "80" {
+		servers = append(servers, "https://"+strings.TrimSuffix(at.Host, ":80"))
+	}
+	helper := `!f() { test "$1" = get && printf 'username=%s\npassword=%s\n' "$YONA_GIT_USER" "$YONA_GIT_TOKEN"; }; f`
+	var settings []string
+	for _, server := range servers {
+		key := "credential." + server + ".helper="
+		settings = append(settings, "-c", key, "-c", key+helper)
+	}
+	cmd := exec.CommandContext(ctx, "git", append(settings, args...)...)
+	cmd.Env = append(os.Environ(), "YONA_GIT_USER="+login.User, "YONA_GIT_TOKEN="+login.Token)
+	return cmd, nil
+}
+
 // FetchBranch는 "git fetch <remoteURL> <branch>"를 현재 디렉터리에서 실행한다("yona pr checkout"의
 // 1단계) — yona의 PR은 GitHub의 refs/pull/N/head 같은 특수 ref가 아니라 실제 fromProject의 평범한
 // 브랜치라 이 방식으로 충분하다. 이름이 `-`로 시작하는 브랜치를 git이 옵션으로 읽지 않도록 전체 이름으로 준다.
 // login이 있으면 저장된 자격 증명 대신 그것을 쓴다.
 func FetchBranch(ctx context.Context, stdout, stderr interface{ Write([]byte) (int, error) }, remoteURL, branch string, login *Login) error {
-	args := []string{"fetch", remoteURL, "refs/heads/" + branch}
-	if login != nil {
-		at, err := url.Parse(remoteURL)
-		if err != nil || at.Host == "" {
-			return fmt.Errorf("복제 주소를 해석할 수 없습니다")
-		}
-		// 이 서버에만 건다. git은 이 설정을 하위 모듈과, 넘겨진 다른 호스트에도 쓰므로 호스트를 정하지 않으면 토큰이 샌다
-		key := "credential." + at.Scheme + "://" + at.Host + ".helper="
-		// 토큰은 명령줄이나 주소가 아니라 환경 변수로 넘긴다. 빈 도우미가 저장된 토큰을 쓰는 도우미를 끊는다
-		helper := `!f() { test "$1" = get && printf 'username=%s\npassword=%s\n' "$YONA_FETCH_USER" "$YONA_FETCH_TOKEN"; }; f`
-		args = append([]string{"-c", key, "-c", key + helper}, args...)
-	}
-	cmd := exec.CommandContext(ctx, "git", args...)
-	if login != nil {
-		cmd.Env = append(os.Environ(), "YONA_FETCH_USER="+login.User, "YONA_FETCH_TOKEN="+login.Token)
+	cmd, err := login.command(ctx, remoteURL, "fetch", remoteURL, "refs/heads/"+branch)
+	if err != nil {
+		return err
 	}
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
@@ -263,15 +279,19 @@ func FetchBranch(ctx context.Context, stdout, stderr interface{ Write([]byte) (i
 // CheckoutNewBranchFromFetchHead는 "git checkout -B <branchName> FETCH_HEAD"를 실행한다(2단계).
 // -B를 쓰는 이유: 같은 이름의 브랜치가 이미 있으면(예: 같은 PR을 두 번째로 checkout) gh pr
 // checkout처럼 그 브랜치를 FETCH_HEAD로 갱신하기 위함이다(-b는 이미 존재하면 실패한다). 그 브랜치에 FETCH_HEAD에 없는
-// 커밋이 있으면 말없이 버리지 않고 멈춘다. force이면 버린다.
-func CheckoutNewBranchFromFetchHead(ctx context.Context, stdout, stderr interface{ Write([]byte) (int, error) }, branchName string, force bool) error {
+// 커밋이 있으면 말없이 버리지 않고 멈춘다. force이면 버린다. Git LFS는 체크아웃하며 remoteURL의
+// 서버에서 파일을 내려받으므로 login을 함께 준다.
+func CheckoutNewBranchFromFetchHead(ctx context.Context, stdout, stderr interface{ Write([]byte) (int, error) }, remoteURL, branchName string, force bool, login *Login) error {
 	local := "refs/heads/" + branchName
 	if exists := exec.CommandContext(ctx, "git", "rev-parse", "--verify", "--quiet", local).Run() == nil; exists && !force {
 		if exec.CommandContext(ctx, "git", "merge-base", "--is-ancestor", local, "FETCH_HEAD").Run() != nil {
 			return fmt.Errorf("로컬 브랜치 %s에 받은 브랜치에 없는 커밋이 있습니다. 버리고 다시 받으려면 --force를 주세요", textsafe.VisibleName(branchName))
 		}
 	}
-	cmd := exec.CommandContext(ctx, "git", "checkout", "-B", branchName, "FETCH_HEAD")
+	cmd, err := login.command(ctx, remoteURL, "checkout", "-B", branchName, "FETCH_HEAD")
+	if err != nil {
+		return err
+	}
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	if err := cmd.Run(); err != nil {

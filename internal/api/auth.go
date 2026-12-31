@@ -90,7 +90,7 @@ func RequestDeviceCode(ctx context.Context, baseURL, clientName, scope string) (
 	}
 	var out DeviceCode
 	if err := json.Unmarshal(data, &out); err != nil || out.DeviceCode == "" {
-		return nil, fmt.Errorf("기기 코드 응답을 해석할 수 없습니다: %s", textsafe.Printable(strings.TrimSpace(string(data))))
+		return nil, fmt.Errorf("기기 코드 응답을 해석할 수 없습니다: %s", shorten(textsafe.Printable(strings.TrimSpace(string(data)))))
 	}
 	return &out, nil
 }
@@ -176,7 +176,7 @@ func PollDeviceToken(ctx context.Context, baseURL string, code *DeviceCode, slee
 		if status == http.StatusOK {
 			var out DeviceToken
 			if err := json.Unmarshal(data, &out); err != nil || out.AccessToken == "" {
-				return nil, fmt.Errorf("토큰 응답을 해석할 수 없습니다: %s", textsafe.Printable(strings.TrimSpace(string(data))))
+				return nil, fmt.Errorf("토큰 응답을 해석할 수 없습니다. 서버의 주소가 맞는지 확인하세요") // 답에 토큰이 들어 있을 수 있어 싣지 않는다
 			}
 			return &out, nil
 		}

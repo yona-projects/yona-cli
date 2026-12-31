@@ -699,7 +699,7 @@ func newPRCheckoutCmd(ctx *cmdContext) *cobra.Command {
 			if err := gitutil.FetchBranch(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), remoteURL, branch, login); err != nil {
 				return err
 			}
-			if err := gitutil.CheckoutNewBranchFromFetchHead(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), localBranch, force); err != nil {
+			if err := gitutil.CheckoutNewBranchFromFetchHead(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), remoteURL, localBranch, force, login); err != nil {
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "풀 리퀘스트 #%d을(를) 로컬 브랜치 %s로 체크아웃했습니다.\n", number, localBranch)

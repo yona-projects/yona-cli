@@ -34,6 +34,9 @@ func newProjectListCmd(ctx *cmdContext) *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			owner := args[0]
+			if err := checkOrganization(owner); err != nil {
+				return err
+			}
 			client, err := ctx.newClient()
 			if err != nil {
 				return err
@@ -162,6 +165,11 @@ func newProjectForkCmd(ctx *cmdContext) *cobra.Command {
 			owner, project, err := parseRepo(args[0])
 			if err != nil {
 				return err
+			}
+			if toOwner != "" {
+				if err := checkOrganization(toOwner); err != nil {
+					return err
+				}
 			}
 			client, err := ctx.newClient()
 			if err != nil {

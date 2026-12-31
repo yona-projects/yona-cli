@@ -158,6 +158,17 @@ func writable(path string) error {
 	return file.Close()
 }
 
+// CheckTarget은 path에 저장할 수 있는지 본다. 오래 걸려 내려받기 전에 부른다.
+func CheckTarget(path string) error {
+	if existing, err := os.Stat(path); err == nil && !existing.Mode().IsRegular() {
+		if existing.IsDir() {
+			return fmt.Errorf("%s은(는) 폴더입니다", path)
+		}
+		return nil // 장치나 파이프
+	}
+	return writable(target(path))
+}
+
 // target은 심볼릭 링크가 가리키는 파일이다. 그 파일이 아직 없어도 된다.
 func target(path string) string {
 	for range 10 {
@@ -248,7 +259,9 @@ func (c *Config) SetHostUser(server, token, user string) {
 // 서버가 여럿이면 하위 경로가 가장 길게 맞는 서버이다. 경로를 받지 못했는데 서버가 여럿이면 다른 서버에 토큰을 보내지 않도록
 // 찾지 못한 것으로 답하고, ambiguous에 그 서버들을 돌려준다.
 func (c *Config) LookupCredential(protocol, host, path string) (found Credential, ambiguous []string) {
-	path, _, _ = strings.Cut(path, "/info/") // LFS는 `프로젝트.git/info/lfs`로 묻는다
+	if i := strings.LastIndex(path, "/info/lfs"); i >= 0 { // LFS는 `프로젝트.git/info/lfs`로 묻는다. `info`라는 이름도 있다
+		path = path[:i]
+	}
 	path = strings.Trim(path, "/") + "/"
 	origin := func(scheme, host string) string {
 		scheme, host = strings.ToLower(scheme), strings.ToLower(host)

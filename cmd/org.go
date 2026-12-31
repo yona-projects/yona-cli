@@ -141,6 +141,9 @@ func newOrgEditCmd(ctx *cmdContext) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			req := api.UpdateOrganizationRequest{}
 			if cmd.Flags().Changed("name") {
+				if err := checkOrganization(name); err != nil {
+					return err
+				}
 				req.Name = &name
 			}
 			if cmd.Flags().Changed("description") {

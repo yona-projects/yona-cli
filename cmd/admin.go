@@ -43,6 +43,11 @@ func newAdminBackupExportCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if output != "" && output != "-" {
+				if err := config.CheckTarget(output); err != nil {
+					return fmt.Errorf("백업 파일을 쓸 수 없습니다(%s): %w", output, err)
+				}
+			}
 			data, err := client.ExportBackup(cmd.Context())
 			if err != nil {
 				return err

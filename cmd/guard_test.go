@@ -1196,7 +1196,7 @@ func TestHelp_KnowsAliases(t *testing.T) {
 func TestOrganizationArgument_RejectsBlankPart(t *testing.T) {
 	isolateConfigDir(t)
 	server, calls := newTeamServer(t, nil)
-	for _, args := range [][]string{{"team", "list", "/backend"}, {"org", "view", "acme/"}, {"org", "edit", "/x", "--name", "y"}} {
+	for _, args := range [][]string{{"team", "list", "/backend"}, {"org", "view", "acme/"}, {"org", "edit", "/x", "--name", "y"}, {"org", "edit", "x", "--name", "/y"}, {"project", "list", "/backend"}, {"project", "fork", "a/b", "--to-owner", "/c"}} {
 		_, err := runCLI(t, "", append(args, "--server", server.URL, "--token", "t")...)
 		assert.ErrorContains(t, err, "빈 부분", args)
 	}
@@ -1261,5 +1261,23 @@ func TestPRDiff_TellsWhenChangesAreUnknown(t *testing.T) {
 			_, err := runCLI(t, "", append([]string{"pr", "diff", "5", "-R", "a/b", "--server", server.URL, "--token", "t"}, extra...)...)
 			assert.Equal(t, unknown, err != nil, "%s %v", detail, extra)
 		}
+	}
+}
+
+// 저장할 수 없으면 백업을 모두 내려받기 전에 알린다.
+func TestBackupExport_ChecksTargetFirst(t *testing.T) {
+	isolateConfigDir(t)
+	server, calls := newTeamServer(t, map[string]string{"GET /admin/export": `{"a":1}`})
+	_, err := runCLI(t, "", "admin", "backup", "export", "-o", filepath.Join(t.TempDir(), "none", "b.json"), "--server", server.URL, "--token", "t")
+	assert.Error(t, err)
+	assert.Empty(t, *calls)
+}
+
+func TestLabelCreate_FailsWhenNothingWasCreated(t *testing.T) {
+	isolateConfigDir(t)
+	for answer, ok := range map[string]bool{`[]`: false, `[{"status":500}]`: false, `[{"status":201,"location":"/x"}]`: true} {
+		server, _ := newTeamServer(t, map[string]string{"POST /owners/a/projects/b/labels": answer})
+		_, err := runCLI(t, "", "label", "create", "--name", "x", "--color", "#fff", "--category", "c", "-R", "a/b", "--server", server.URL, "--token", "t")
+		assert.Equal(t, ok, err == nil, "%s %v", answer, err)
 	}
 }

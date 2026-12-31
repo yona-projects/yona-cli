@@ -199,3 +199,19 @@ func TestDeviceErrors_AreShort(t *testing.T) {
 	assert.Less(t, len([]rune(err.Error())), 700)
 	assert.ErrorContains(t, err, "HTTP 502")
 }
+
+// 다른 서버의 긴 화면을 그대로 싣지 않고, 토큰이 들어 있을 수 있는 답은 싣지 않는다.
+func TestDeviceLogin_DoesNotPrintUnexpectedBodies(t *testing.T) {
+	page := "<html>" + strings.Repeat("가", 5000) + "SECRET"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(page)) }))
+	defer server.Close()
+	_, err := RequestDeviceCode(context.Background(), server.URL, "c", "")
+	if assert.Error(t, err) {
+		assert.Less(t, len([]rune(err.Error())), 700)
+	}
+	page = `{"accessToken":"SECRET"}`
+	_, err = PollDeviceToken(context.Background(), server.URL, &DeviceCode{DeviceCode: "d", Interval: 1, ExpiresIn: 60}, func(time.Duration) {}, nil)
+	if assert.Error(t, err) {
+		assert.NotContains(t, err.Error(), "SECRET")
+	}
+}
