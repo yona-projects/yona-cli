@@ -189,10 +189,8 @@ func guardGroups(cmd *cobra.Command) {
 		check := cmd.Args
 		cmd.Args = func(cmd *cobra.Command, args []string) error {
 			if check(cmd, args) != nil {
-				for _, arg := range args {
-					if arg == "true" || arg == "false" { // 켜고 끄는 옵션의 값을 띄어 쓰면 인자가 된다
-						return fmt.Errorf("인자 %q를 쓸 수 없습니다. 켜고 끄는 옵션은 --옵션=%s처럼 붙여 적으세요 (사용법: %s)", arg, arg, cmd.UseLine())
-					}
+				if err := spacedSwitch(cmd, args); err != nil {
+					return err
 				}
 				return fmt.Errorf("인자의 수가 맞지 않습니다(준 것: %d개, 사용법: %s)", len(args), cmd.UseLine())
 			}
@@ -224,8 +222,21 @@ func unknownCommand(cmd *cobra.Command, name string) error {
 	return fmt.Errorf("%q은(는) %s에 없는 명령입니다. %s --help로 쓸 수 있는 명령을 볼 수 있습니다", name, cmd.CommandPath(), cmd.CommandPath())
 }
 
+// spacedSwitch는 켜고 끄는 옵션의 값을 띄어 써서 인자가 되었으면 붙여 적으라고 알린다.
+func spacedSwitch(cmd *cobra.Command, args []string) error {
+	for _, arg := range args {
+		if arg == "true" || arg == "false" {
+			return fmt.Errorf("인자 %q를 쓸 수 없습니다. 켜고 끄는 옵션은 --옵션=%s처럼 붙여 적으세요 (사용법: %s)", arg, arg, cmd.UseLine())
+		}
+	}
+	return nil
+}
+
 // noArguments는 인자를 받지 않는 명령의 확인이다. cobra.NoArgs는 남는 인자를 모르는 명령이라고 알린다.
 func noArguments(cmd *cobra.Command, args []string) error {
+	if err := spacedSwitch(cmd, args); err != nil {
+		return err
+	}
 	if len(args) > 0 {
 		return fmt.Errorf("%s은(는) 인자를 받지 않습니다 (입력값: %q, 사용법: %s)", cmd.CommandPath(), args[0], cmd.UseLine())
 	}

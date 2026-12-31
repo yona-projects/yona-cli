@@ -56,7 +56,7 @@ func newAdminBackupExportCmd(ctx *cmdContext) *cobra.Command {
 			if output == "" || output == "-" {
 				return writeRaw(cmd, data)
 			}
-			if err := config.ReplaceFile(output, data, func(os.FileMode) os.FileMode { return 0o600 }); err != nil {
+			if err := config.ReplaceFile(output, data, backupMode); err != nil {
 				return fmt.Errorf("백업 파일을 쓸 수 없습니다(%s): %w", output, err)
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "백업을 %s에 저장했습니다 (%d bytes).\n", output, len(data))
@@ -65,6 +65,14 @@ func newAdminBackupExportCmd(ctx *cmdContext) *cobra.Command {
 	}
 	cmd.Flags().StringVarP(&output, "output", "o", "", "저장할 파일 경로 (생략 시 표준출력)")
 	return cmd
+}
+
+// backupMode는 있던 백업 파일 위에 쓸 때의 권한이다. 그룹이 함께 고치는 파일이면 그룹의 권한을 남기고, 아니면 주인만 읽는다.
+func backupMode(existing os.FileMode) os.FileMode {
+	if existing&0o020 != 0 {
+		return existing &^ 0o007
+	}
+	return 0o600
 }
 
 func newAdminBackupImportCmd(ctx *cmdContext) *cobra.Command {

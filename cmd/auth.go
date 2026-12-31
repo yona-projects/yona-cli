@@ -173,7 +173,7 @@ func deviceLogin(cmd *cobra.Command, server, scopes string, noBrowser bool) (str
 	address, err := url.Parse(code.VerificationURIComplete)
 	if web := err == nil && (address.Scheme == "https" || address.Scheme == "http"); web && !noBrowser {
 		if err := openBrowser(code.VerificationURIComplete); err != nil {
-			fmt.Fprintf(out, "  (브라우저를 열 수 없어 주소만 보여 드립니다: %v)\n", err)
+			fmt.Fprintf(out, "  (%v)\n", err)
 		}
 	}
 	fmt.Fprintln(out, "  승인을 기다리는 중입니다...")
@@ -215,6 +215,7 @@ func newAuthLogoutCmd(ctx *cmdContext) *cobra.Command {
 				fmt.Fprintf(cmd.ErrOrStderr(), "! Git 자격 증명 도우미의 설정을 거두지 못했습니다: %v\n", gitErr)
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "%s 서버에서 로그아웃했습니다.\n", server)
+			tellEnvironment(cmd)
 			return nil
 		},
 	}

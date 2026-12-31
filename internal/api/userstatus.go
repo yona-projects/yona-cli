@@ -25,11 +25,11 @@ type PullRequestStatusSection struct {
 // (`repositoryActivity`)을 대신한다.
 type StatusNotification struct {
 	ID        int64        `json:"id"`
-	Type      string       `json:"type,omitempty"`
-	Title     string       `json:"title,omitempty"`
-	URL       string       `json:"url,omitempty"`
-	CreatedAt string       `json:"createdAt,omitempty"`
-	Sender    *UserSummary `json:"sender,omitempty"`
+	Type      string       `json:"type"`
+	Title     string       `json:"title"`
+	URL       *string      `json:"url"`
+	CreatedAt string       `json:"createdAt"`
+	Sender    *UserSummary `json:"sender"`
 }
 
 // UserStatus는 `GET /user/status`의 응답 `UserStatusResponse`다("gh status" 대응): 담당 이슈,

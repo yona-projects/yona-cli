@@ -206,7 +206,11 @@ func ReplaceFile(path string, data []byte, mode func(existing os.FileMode) os.Fi
 	}
 	temp, err := os.CreateTemp(filepath.Dir(path), ".config-*.tmp") // 권한은 0600이다
 	if errors.Is(err, fs.ErrPermission) && statErr == nil {
-		return os.WriteFile(path, data, 0o600) // 파일은 쓸 수 있지만 폴더에는 만들 수 없다
+		// 파일은 쓸 수 있지만 폴더에는 만들 수 없다. 내용을 쓰기 전에 권한을 맞추고, 맞추지 못해 다른 사람이 읽게 되면 쓰지 않는다
+		if err := os.Chmod(path, mode(existing.Mode().Perm())); err != nil && existing.Mode().Perm()&0o007 != 0 {
+			return err
+		}
+		return os.WriteFile(path, data, 0o600)
 	}
 	if err != nil {
 		return err

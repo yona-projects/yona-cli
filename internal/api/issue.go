@@ -12,9 +12,9 @@ import (
 
 // UserBrief는 서버의 `UserBrief`(로그인 ID, 이름, 이메일)다.
 type UserBrief struct {
-	LoginID string `json:"loginId"`
-	Name    string `json:"name"`
-	Email   string `json:"email,omitempty"`
+	LoginID string  `json:"loginId"`
+	Name    string  `json:"name"`
+	Email   *string `json:"email"`
 }
 
 // LabelBrief는 서버의 `LabelBrief`(이슈에 붙은 라벨의 이름, 색, 분류)다. 번호가 없으므로 라벨

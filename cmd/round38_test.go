@@ -52,8 +52,9 @@ func TestWeb_ShowsAddressWhenNoBrowser(t *testing.T) {
 	isolateConfigDir(t)
 	t.Setenv("BROWSER", "/no/such/browser")
 	for _, args := range [][]string{{"browse", "issue", "3", "-R", "a/b"}, {"issue", "view", "3", "-R", "a/b", "--web"}} {
-		_, err := runCLI(t, "", append(args, "--server", "http://h")...)
-		assert.ErrorContains(t, err, "http://h/a/b/issue/3", args)
+		out, err := runCLI(t, "", append(args, "--server", "http://h")...)
+		assert.Error(t, err, args)
+		assert.Contains(t, out, "http://h/a/b/issue/3", args)
 	}
 }
 

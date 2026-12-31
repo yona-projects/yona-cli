@@ -46,12 +46,12 @@ func (c *Client) ImportBackup(ctx context.Context, fileName string, content io.R
 // Webhook은 서버의 `HookDetail`(웹훅 한 건)이다. 비밀 값은 응답에 없고 HasSecret만 알린다.
 // WebhookType은 `SIMPLE`, `DETAIL_SLACK`, `DETAIL_HANGOUT_CHAT`, `JSON` 중 하나이다.
 type Webhook struct {
-	ID          int64  `json:"id"`
-	PayloadURL  string `json:"payloadUrl"`
-	WebhookType string `json:"webhookType"`
-	GitPush     bool   `json:"gitPush"`
-	HasSecret   bool   `json:"hasSecret"`
-	CreatedAt   string `json:"createdAt,omitempty"`
+	ID          int64   `json:"id"`
+	PayloadURL  string  `json:"payloadUrl"`
+	WebhookType string  `json:"webhookType"`
+	GitPush     bool    `json:"gitPush"`
+	HasSecret   bool    `json:"hasSecret"`
+	CreatedAt   *string `json:"createdAt"`
 }
 
 // CreateWebhookRequest는 `POST $P/hooks`의 본문 `HookCreateRequest`다. payloadUrl만 필수이다.

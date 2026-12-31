@@ -18,18 +18,18 @@ type SearchAuthor struct {
 // 다르다. 이슈는 Number, Title, URL, Project(`소유자/이름`), Author, CreatedAt이고, 프로젝트는
 // Owner, Name, Overview, OriginalProject(포크의 원본), CreatedAt이다.
 type SearchItem struct {
-	Number          *int64              `json:"number,omitempty"`
-	Title           string              `json:"title,omitempty"`
-	URL             string              `json:"url,omitempty"`
-	Snippets        []string            `json:"snippets,omitempty"`
-	Project         string              `json:"project,omitempty"`
-	Author          *SearchAuthor       `json:"author,omitempty"`
-	CreatedAt       string              `json:"createdAt,omitempty"`
-	LoginID         string              `json:"loginId,omitempty"`
-	Name            string              `json:"name,omitempty"`
-	Owner           string              `json:"owner,omitempty"`
-	Overview        string              `json:"overview,omitempty"`
-	OriginalProject *OriginalProjectRef `json:"originalProject,omitempty"`
+	Number          *int64              `json:"number"`
+	Title           string              `json:"title"`
+	URL             string              `json:"url"`
+	Snippets        []string            `json:"snippets"`
+	Project         string              `json:"project"`
+	Author          *SearchAuthor       `json:"author"`
+	CreatedAt       string              `json:"createdAt"`
+	LoginID         string              `json:"loginId"`
+	Name            string              `json:"name"`
+	Owner           string              `json:"owner"`
+	Overview        *string             `json:"overview"`
+	OriginalProject *OriginalProjectRef `json:"originalProject"`
 }
 
 // SearchPage는 사이트 전체 검색(`GET /search`)의 응답 `SearchResponse`다. SearchType은 서버가

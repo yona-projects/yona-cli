@@ -47,7 +47,7 @@ func newOrgListCmd(ctx *cmdContext) *cobra.Command {
 				return nil
 			}
 			for _, org := range orgs {
-				fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\n", org.Name, org.Role, oneLine(org.Description))
+				fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\n", org.Name, org.Role, oneLine(text(org.Description)))
 			}
 			return nil
 		},
@@ -97,7 +97,7 @@ func newOrgViewCmd(ctx *cmdContext) *cobra.Command {
 			if cmd.Flags().Changed("json") {
 				return printJSON(cmd, orgDetail{*org, projects}, jsonFields)
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "%s\n%s\n\n소속 프로젝트:\n", org.Name, bodyText(cmd, org.Description))
+			fmt.Fprintf(cmd.OutOrStdout(), "%s\n%s\n\n소속 프로젝트:\n", org.Name, bodyText(cmd, text(org.Description)))
 			for _, p := range projects {
 				fmt.Fprintf(cmd.OutOrStdout(), "  %s/%s\n", p.Owner, p.Name)
 			}

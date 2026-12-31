@@ -343,7 +343,7 @@ func OpenInBrowser(url string) error {
 		}
 	}
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("브라우저를 열 수 없습니다: %w. 직접 여세요: %s", err, url)
+		return fmt.Errorf("브라우저를 열 수 없습니다. 위의 주소를 직접 여세요: %w", err)
 	}
 	// 브라우저 프로세스가 끝날 때까지 기다리지 않는다(fire-and-forget) — 다만 좀비 프로세스가
 	// 남지 않도록 백그라운드에서 종료를 거둬들인다.

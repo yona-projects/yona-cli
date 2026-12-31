@@ -38,7 +38,7 @@ func TestGetOrganization_UnwrapsResult(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, "acme", org.Name)
-	assert.Equal(t, "", org.Description)
+	assert.Nil(t, org.Description)
 	assert.Equal(t, "", org.Role)
 }
 
