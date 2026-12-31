@@ -233,13 +233,12 @@ func newAuthStatusCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			given, err := config.Environment(config.TokenEnvVar)
-			if err != nil {
-				return err
-			}
-			source := config.TokenEnvVar
-			if *ctx.token != "" {
-				given, source = *ctx.token, "--token"
+			given, source := *ctx.token, "--token"
+			if given == "" {
+				source = config.TokenEnvVar
+				if given, err = config.Environment(source); err != nil {
+					return err
+				}
 			}
 			used, token, unusable := config.ResolveToken(*ctx.server, *ctx.token)
 			tellEnvironment(cmd)

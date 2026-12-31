@@ -12,7 +12,7 @@ import (
 // 명령 앞에 모르는 옵션이 있으면 명령이 아니라 옵션이 틀렸다고 알린다.
 func TestUnknownOption_BeforeCommand(t *testing.T) {
 	isolateConfigDir(t)
-	for option, args := range map[string][]string{"--debug": {"--debug", "issue", "list"}, "-R": {"-R", "a/b", "issue", "list"}, "--yes": {"--yes", "team", "delete", "acme/ux"}} {
+	for option, args := range map[string][]string{"--debug": {"--debug", "issue", "list"}, "--web": {"--web", "issue", "list"}, "-x": {"-x", "issue", "list"}, "--yes": {"--yes", "team", "delete", "acme/ux"}} {
 		_, err := runCLI(t, "", args...)
 		assert.EqualError(t, inKorean(err), "없는 옵션입니다: "+option)
 	}

@@ -31,17 +31,15 @@ func newBrowseCmd(ctx *cmdContext) *cobra.Command {
 				if len(args) != 2 {
 					return fmt.Errorf(`사용법: yona browse [issue <번호> | pr <번호>]`)
 				}
+				if args[0] != "issue" && args[0] != "pr" {
+					return fmt.Errorf(`알 수 없는 대상입니다: %q ("issue" 또는 "pr"만 지원)`, args[0])
+				}
 				number, err := parseNumberArg(args[1])
 				if err != nil {
 					return err
 				}
-				switch args[0] {
-				case "issue":
-					target = weburl.Issue(server, owner, project, number)
-				case "pr":
+				if target = weburl.Issue(server, owner, project, number); args[0] == "pr" {
 					target = weburl.PullRequest(server, owner, project, number)
-				default:
-					return fmt.Errorf(`알 수 없는 대상입니다: %q ("issue" 또는 "pr"만 지원)`, args[0])
 				}
 			}
 

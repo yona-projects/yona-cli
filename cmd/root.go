@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"github.com/yona-projects/yona-cli/internal/api"
 	"github.com/yona-projects/yona-cli/internal/config"
 	"github.com/yona-projects/yona-cli/internal/textsafe"
@@ -85,8 +86,29 @@ func Execute() error {
 	return run(root)
 }
 
+// leadingOption은 명령 앞에 적힌 옵션을 어느 명령이든 받는 것에서 찾는다. `gh`처럼 `-R owner/project issue list`로 적을 수 있다. joined는
+// 값이 옵션에 붙어 있는지(`--repo=a/b`, `-Ra/b`)이다. 어느 명령에도 없으면 nil이다.
+func leadingOption(root *cobra.Command, arg string) (found *pflag.Flag, joined bool) {
+	name, _, equals := strings.Cut(strings.TrimPrefix(arg, "--"), "=")
+	var walk func(*cobra.Command)
+	walk = func(cmd *cobra.Command) {
+		for _, flags := range []*pflag.FlagSet{cmd.PersistentFlags(), cmd.Flags()} {
+			if found == nil && strings.HasPrefix(arg, "--") {
+				found, joined = flags.Lookup(name), equals
+			} else if found == nil {
+				found, joined = flags.ShorthandLookup(arg[1:2]), len(arg) > 2
+			}
+		}
+		for _, child := range cmd.Commands() {
+			walk(child)
+		}
+	}
+	walk(root)
+	return found, joined
+}
+
 // expandAlias는 "yona alias set"으로 등록한 별칭을 실제 명령행으로 치환한다("yona pv 123" ->
-// "yona pr view 123"). 앞에 온 전역 옵션(`--server`, `--token`)은 건너뛴다. 이름이 이미 등록된 내장 명령이면 손대지 않는다 — alias set 시점에도
+// "yona pr view 123"). 앞에 온 옵션은 건너뛴다. 이름이 이미 등록된 내장 명령이면 손대지 않는다 — alias set 시점에도
 // 내장 명령 이름과의 충돌을 막지만, 이후 새 내장 명령이 추가돼 이름이 겹치게 될 가능성까지
 // 방어하기 위해 여기서도 다시 확인한다.
 func expandAlias(args []string, root *cobra.Command) ([]string, error) {
@@ -98,20 +120,13 @@ func expandAlias(args []string, root *cobra.Command) ([]string, error) {
 			at++
 			continue
 		}
-		if args[at] == "--" || args[at] == "-" || args[at] == "-v" {
+		if args[at] == "--" || args[at] == "-" || args[at] == "-v" || strings.HasPrefix(args[at], "--version") || strings.HasPrefix(args[at], "--help=") {
 			return args, nil
 		}
-		// 모르는 옵션이면 여기서 알린다. Cobra는 뒤의 명령을 그 옵션의 값으로 알아, 그다음 이름이 없는 명령이라고 한다
-		if !strings.HasPrefix(args[at], "--") {
-			return nil, fmt.Errorf("없는 옵션입니다: %s", args[at])
-		}
-		flag, _, joined := strings.Cut(args[at][2:], "=")
-		known := root.PersistentFlags().Lookup(flag)
-		if flag == "version" || flag == "help" {
-			return args, nil
-		}
-		if known == nil {
-			return nil, fmt.Errorf("없는 옵션입니다: --%s", flag)
+		// 값을 받지 않는 옵션이면 여기서 알린다. Cobra는 뒤의 명령을 그 옵션의 값으로 알아, 그다음 이름이 없는 명령이라고 한다
+		known, joined := leadingOption(root, args[at])
+		if known == nil || known.NoOptDefVal != "" && root.PersistentFlags().Lookup(known.Name) == nil {
+			return nil, fmt.Errorf("없는 옵션입니다: %s", strings.SplitN(args[at], "=", 2)[0])
 		}
 		at++
 		if !joined && known.NoOptDefVal == "" {
