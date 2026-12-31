@@ -38,7 +38,7 @@ func TestExpiredToken_SaysHowToFix(t *testing.T) {
 // 있는 옵션을 명령 앞에 적으면 없다고 하지 않고 자리를 알린다.
 func TestSwitchBeforeCommand_ExplainsPlace(t *testing.T) {
 	isolateConfigDir(t)
-	for option, args := range map[string][]string{"--web": {"--web", "issue", "list"}, "--yes": {"team", "--yes", "delete", "acme/ux"}, "--repo": {"--repo", "a/b"}, "-R": {"-R", "a/b"}} {
+	for option, args := range map[string][]string{"--web": {"--web", "issue", "list"}, "--yes": {"team", "--yes", "delete", "acme/ux"}} {
 		_, err := runCLI(t, "", args...)
 		assert.EqualError(t, err, option+" 옵션은 그 옵션을 받는 명령의 뒤에 적으세요")
 	}

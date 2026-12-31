@@ -174,7 +174,10 @@ func arrange(args []string, root *cobra.Command, completing bool) ([]string, err
 			options = append(options, arg)
 			if !joined && known.NoOptDefVal == "" {
 				if at++; at == len(args) {
-					return args, nil // 값이 없다고 Cobra가 알린다
+					if completing {
+						return args, nil
+					}
+					return nil, fmt.Errorf("옵션에 값이 없습니다: %s", arg)
 				}
 				options = append(options, args[at])
 			}
@@ -200,7 +203,7 @@ func arrange(args []string, root *cobra.Command, completing bool) ([]string, err
 	if completing {
 		return names, nil
 	}
-	if first != "" && cmd != root {
+	if first != "" {
 		return nil, fmt.Errorf("%s 뒤에 하위 명령을 적으세요(적은 옵션: %s). %s --help로 쓸 수 있는 명령을 볼 수 있습니다", cmd.CommandPath(), first, cmd.CommandPath())
 	}
 	return args, nil
@@ -258,6 +261,13 @@ func replaceAlias(args []string, root *cobra.Command) ([]string, error) {
 	}
 	if helping {
 		return slices.Concat(args[:at], words, args[at+1:]), nil
+	}
+	// `--json`은 되풀이하면 이어지므로, 사용자가 적었으면 별칭에 든 것을 뺀다
+	isJSON := func(word string) bool { return word == "--json" || strings.HasPrefix(word, "--json=") }
+	if slices.ContainsFunc(slices.Concat(args[:at], typed), isJSON) {
+		for i := slices.IndexFunc(words, isJSON); i >= 0; i = slices.IndexFunc(words, isJSON) {
+			words = slices.Delete(words, i, min(len(words), i+map[bool]int{true: 2, false: 1}[words[i] == "--json"]))
+		}
 	}
 	// 별칭에 든 옵션보다 사용자가 적은 옵션이 뒤에 와야 이긴다. 별칭이 정한 다른 프로젝트나 서버를 고치지 않게 한다
 	end := slices.Index(words, "--")

@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/yona-projects/yona-cli/internal/api"
 	"gopkg.in/yaml.v3"
@@ -196,7 +197,7 @@ func target(path string) string {
 
 // ReplaceFile은 옆에 새 파일을 다 쓴 뒤 이름을 바꾼다. 디스크가 차서 쓰지 못해도 있던 내용이 남는다. 읽기 전용 파일은
 // 바꾸지 않고, 심볼릭 링크는 가리키는 파일을 바꾼다. 소유자와 그룹은 그대로 두고 권한은 mode가 정한다(새 파일은 0600).
-// 장치나 파이프와, 파일은 쓸 수 있지만 폴더에는 만들 수 없는 곳에는 직접 쓴다.
+// 장치나 파이프와, 파일은 쓸 수 있지만 폴더에는 만들 수 없거나 바꿔 끼울 수 없는 곳에는 직접 쓴다.
 func ReplaceFile(path string, data []byte, mode func(existing os.FileMode) os.FileMode) error {
 	// 링크를 풀기 전에 본다. 파이프로 이어진 /dev/stdout을 풀면 없는 경로가 된다
 	existing, statErr := os.Stat(path)
@@ -211,11 +212,7 @@ func ReplaceFile(path string, data []byte, mode func(existing os.FileMode) os.Fi
 	}
 	temp, err := os.CreateTemp(filepath.Dir(path), ".config-*.tmp") // 권한은 0600이다
 	if errors.Is(err, fs.ErrPermission) && statErr == nil {
-		// 파일은 쓸 수 있지만 폴더에는 만들 수 없다. 내용을 쓰기 전에 권한을 맞추고, 맞추지 못해 다른 사람이 읽게 되면 쓰지 않는다
-		if err := os.Chmod(path, mode(existing.Mode().Perm())); err != nil && existing.Mode().Perm()&0o007 != 0 {
-			return err
-		}
-		return os.WriteFile(path, data, 0o600)
+		return writeInPlace(path, data, existing, mode) // 파일은 쓸 수 있지만 폴더에는 만들 수 없다
 	}
 	if err != nil {
 		return err
@@ -238,7 +235,22 @@ func ReplaceFile(path string, data []byte, mode func(existing os.FileMode) os.Fi
 			return err
 		}
 	}
-	return os.Rename(temp.Name(), path)
+	err = rename(temp.Name(), path)
+	if statErr == nil && errors.Is(err, syscall.EBUSY) {
+		return writeInPlace(path, data, existing, mode) // 컨테이너에 파일 하나만 연결한 것이라 바꿔 끼울 수 없다
+	}
+	return err
+}
+
+// rename은 시험이 바꿔 끼운다.
+var rename = os.Rename
+
+// writeInPlace는 있는 파일에 직접 쓴다. 내용을 쓰기 전에 권한을 맞추고, 맞추지 못해 다른 사람이 읽게 되면 쓰지 않는다.
+func writeInPlace(path string, data []byte, existing os.FileInfo, mode func(existing os.FileMode) os.FileMode) error {
+	if err := os.Chmod(path, mode(existing.Mode().Perm())); err != nil && existing.Mode().Perm()&0o007 != 0 {
+		return err
+	}
+	return os.WriteFile(path, data, 0o600)
 }
 
 // SetHost는 서버 URL에 대한 토큰을 저장하고, 이를 현재(current) 호스트로 지정한다.
