@@ -2,7 +2,9 @@ package gitutil
 
 import (
 	"context"
+	"io"
 	"os/exec"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -141,7 +143,30 @@ func TestParseOwnerProject_UsesServerPath(t *testing.T) {
 	_, _, err = ParseOwnerProject("https://bot:SECRET@y.example.com/web", "")
 	assert.Error(t, err)
 	assert.NotContains(t, err.Error(), "SECRET")
+	_, _, err = ParseOwnerProject("https://SECRET@y.example.com/web", "")
+	assert.Error(t, err)
+	assert.NotContains(t, err.Error(), "SECRET")
 	_, _, err = ParseOwnerProject("https://bot:SECRET@y.example.com:port/a/b", "")
 	assert.Error(t, err)
 	assert.NotContains(t, err.Error(), "SECRET")
+}
+
+// 브랜치 이름이 `-`로 시작해도 git이 옵션으로 읽지 않는다.
+func TestFetchBranch_DoesNotReadBranchAsOption(t *testing.T) {
+	origin, work := t.TempDir(), t.TempDir()
+	git := func(dir string, args ...string) string {
+		out, err := exec.Command("git", append([]string{"-C", dir, "-c", "user.email=a@example.com", "-c", "user.name=a"}, args...)...).CombinedOutput()
+		require.NoError(t, err, string(out))
+		return strings.TrimSpace(string(out))
+	}
+	git(origin, "init", "-q", "-b", "main")
+	git(origin, "commit", "-q", "--allow-empty", "-m", "main")
+	git(origin, "commit", "-q", "--allow-empty", "-m", "branch")
+	want := git(origin, "rev-parse", "HEAD")
+	git(origin, "update-ref", "refs/heads/--quiet", want)
+	git(origin, "reset", "-q", "--hard", "HEAD~1")
+	git(work, "init", "-q")
+	t.Chdir(work)
+	require.NoError(t, FetchBranch(context.Background(), io.Discard, io.Discard, origin, "--quiet"))
+	assert.Equal(t, want, git(work, "rev-parse", "FETCH_HEAD"))
 }

@@ -28,7 +28,7 @@ func newTeamCmd(ctx *cmdContext) *cobra.Command {
 // parseTeam은 `조직/팀`을 마지막 `/`에서 나눈다. 서브 조직의 팀은 `조직/서브조직/팀`이기 때문이다.
 func parseTeam(path string) (org, team string, err error) {
 	i := strings.LastIndex(path, "/")
-	if i < 0 || strings.TrimSpace(path[:i]) == "" || strings.TrimSpace(path[i+1:]) == "" {
+	if i < 0 || hasBlankPart(path) {
 		return "", "", fmt.Errorf("팀은 <조직>/<팀> 형식으로 적어야 합니다 (입력값: %q)", path)
 	}
 	return path[:i], path[i+1:], nil
@@ -283,6 +283,9 @@ func newTeamMemberCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err := requireLoginID(args[1]); err != nil {
+				return err
+			}
 			if role != "" {
 				if err := oneOf("--role", role, teamRoles); err != nil {
 					return err
@@ -309,6 +312,9 @@ func newTeamMemberCmd(ctx *cmdContext) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			org, team, err := parseTeam(args[0])
 			if err != nil {
+				return err
+			}
+			if err := requireLoginID(args[1]); err != nil {
 				return err
 			}
 			client, err := ctx.newClient()
@@ -378,6 +384,14 @@ func newTeamProjectCmd(ctx *cmdContext) *cobra.Command {
 	}
 	cmd.AddCommand(add, remove)
 	return cmd
+}
+
+// requireLoginID는 로그인 ID에 쓸 수 없는 `/`가 있으면 오류다.
+func requireLoginID(id string) error {
+	if strings.Contains(id, "/") {
+		return fmt.Errorf("로그인 ID에는 /를 쓸 수 없습니다 (입력값: %q)", id)
+	}
+	return nil
 }
 
 // parseTeamProject는 팀과 프로젝트 인자를 읽는다. 팀은 자기 조직의 프로젝트에만 권한을 가지므로 프로젝트는

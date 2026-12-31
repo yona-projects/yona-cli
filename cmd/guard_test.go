@@ -68,7 +68,8 @@ func TestEmptyValues_AreRejectedBeforeAnyRequest(t *testing.T) {
 		{[]string{"team", "member", "remove", "acme/ux", " "}, "비어 있습니다"}, {[]string{"team", "list", ""}, "비어 있습니다"},
 		{[]string{"pr", "edit", "5", "-R", "a/b", "--body", "x", "--add-reviewer", "acme/"}, "<조직>/<팀>"}, {[]string{"pr", "edit", "5", "-R", "a/b", "--body", "x", "--remove-reviewer", "carol,/ux"}, "<조직>/<팀>"},
 		{[]string{"tag", "create", "v1", "-R", "a/b", "--message", ""}, "--message"}, {[]string{"team", "view", "acme/ "}, "<조직>/<팀>"}, {[]string{"team", "view", " /ux"}, "<조직>/<팀>"}, {[]string{"team", "project", "add", "acme/ux", "acme/ ", "--permission", "read"}, "프로젝트"},
-		{[]string{""}, "비어 있습니다"},
+		{[]string{""}, "비어 있습니다"}, {[]string{"issue", "view", "5", "-R", "/backend/web"}, "owner/project"}, {[]string{"issue", "view", "5", "-R", "acme//web"}, "owner/project"}, {[]string{"team", "view", "/acme/ux"}, "<조직>/<팀>"}, {[]string{"team", "view", "acme//ux"}, "<조직>/<팀>"},
+		{[]string{"team", "member", "add", "acme/ux", "a/b"}, "로그인"}, {[]string{"team", "member", "remove", "acme/ux", "a/b"}, "로그인"},
 		{[]string{"team", "project", "add", "acme/ux", "acme/", "--permission", "read"}, "프로젝트"}, {[]string{"team", "project", "remove", "acme/ux", ""}, "프로젝트"},
 	} {
 		_, err := runCLI(t, "", append([]string{"--server", server.URL, "--token", "t"}, c.args...)...)
@@ -205,10 +206,12 @@ func TestReadme_MatchesCommands(t *testing.T) {
 // 자동 완성은 끝에 빈 인자를 넘긴다. 빈 인자 확인에 걸리면 완성이 되지 않는다.
 func TestCompletion_AcceptsBlankLastArgument(t *testing.T) {
 	isolateConfigDir(t)
-	for _, args := range [][]string{{"__complete", ""}, {"__complete", "team", ""}, {"__completeNoDesc", "team", "member", ""}} {
+	for _, args := range [][]string{{"__complete", ""}, {"__complete", "team", ""}, {"__completeNoDesc", "team", "member", ""}, {"__complete", "help", "te"}, {"__complete", "help", "team", "cr"}} {
 		out, err := runCLI(t, "", args...)
 		require.NoError(t, err, args)
-		assert.Contains(t, out, map[int]string{2: "issue", 3: "member", 4: "remove"}[len(args)], args)
+		want := map[string]string{"": "issue", "team": "member", "team member": "remove", "help": "team", "help team": "create"}[strings.Join(args[1:len(args)-1], " ")]
+		assert.Contains(t, out, want, args)
+		assert.Contains(t, out, ":4", "파일 이름을 권하지 않는다: %v", args)
 	}
 }
 
@@ -536,6 +539,7 @@ func TestDotSegments_AreRejected(t *testing.T) {
 	for _, args := range [][]string{
 		{"team", "member", "remove", "acme/ux", ".."}, {"team", "member", "add", "acme/ux", "."}, {"team", "delete", "acme/..", "--yes"}, {"team", "project", "remove", "acme/ux", ".."},
 		{"pr", "edit", "5", "-R", "a/b", "--remove-reviewer", ".."}, {"project", "delete", "a/..", "--yes"}, {"api", "-X", "DELETE", "/-_-api/v1/orgs/acme/teams/ux/%2E%2e"},
+		{"api", "-X", "DELETE", "/-_-api/v1/orgs/acme/teams/ux/members/..%2F"}, {"team", "delete", "acme/../other/ux", "--yes"}, {"team", "member", "remove", "acme/ux", `..\x`},
 	} {
 		_, err := runCLI(t, "", append(args, "--server", server.URL, "--token", "t")...)
 		assert.ErrorContains(t, err, "점", args)
@@ -547,7 +551,7 @@ func TestHelp_ShowsSubcommandAndRejectsUnknownNames(t *testing.T) {
 	isolateConfigDir(t)
 	want, err := runCLI(t, "", "team", "create", "--help")
 	require.NoError(t, err)
-	for _, args := range [][]string{{"team", "help", "create"}, {"help", "team", "create"}} {
+	for _, args := range [][]string{{"team", "help", "create"}, {"help", "team", "create"}, {"team", "--help", "create"}, {"team", "-h", "create"}, {"--help", "team", "create"}} {
 		out, err := runCLI(t, "", args...)
 		require.NoError(t, err, args)
 		assert.Equal(t, want, out, args)
@@ -556,8 +560,12 @@ func TestHelp_ShowsSubcommandAndRejectsUnknownNames(t *testing.T) {
 		_, err := runCLI(t, "", args...)
 		assert.ErrorContains(t, err, "delte", args)
 	}
-	_, err = runCLI(t, "", "help")
-	assert.NoError(t, err)
+	short, err := runCLI(t, "", "help")
+	require.NoError(t, err)
+	long, err := runCLI(t, "", "--help")
+	require.NoError(t, err)
+	assert.Equal(t, long, short)
+	assert.Contains(t, short, "--version")
 	_, err = runCLI(t, "", "team", "create", "acme/ux", "--help")
 	assert.NoError(t, err)
 }
@@ -580,4 +588,36 @@ func TestLogin_CleansCodeAndChecksAddress(t *testing.T) {
 	assert.Error(t, err)
 	assert.NotContains(t, out, "\u001b")
 	assert.Empty(t, opened)
+}
+
+// http.Client는 하위 도메인에도 토큰을 보낸다. 다른 호스트로 가는 읽는 요청에서는 토큰을 뺀다. 호스트 이름은 대소문자를 가리지 않는다.
+func TestRedirects_DropTokenForOtherHosts(t *testing.T) {
+	isolateConfigDir(t)
+	seen := map[string]string{}
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen[r.Method+" "+strings.Split(r.Host, ":")[0]] = r.Header.Get("Authorization")
+		_, _ = w.Write([]byte(`{"result":[]}`))
+	}))
+	t.Cleanup(target.Close)
+	port := target.URL[strings.LastIndex(target.URL, ":"):]
+	front := func(host string) string {
+		return strings.Replace(redirectTo(t, "http://"+host+port, http.StatusFound).URL, "127.0.0.1", "localhost", 1)
+	}
+	_, err := runCLI(t, "", "team", "list", "acme", "--server", front("sub.localhost"), "--token", "SECRET")
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"GET sub.localhost": ""}, seen)
+
+	mux := http.NewServeMux()
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	lower := strings.Replace(server.URL, "127.0.0.1", "localhost", 1)
+	mux.HandleFunc("/new/", func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "token SECRET", r.Header.Get("Authorization"))
+		_, _ = w.Write([]byte(`{"result":` + designJSON + `}`))
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, lower+"/new"+r.URL.EscapedPath(), http.StatusPermanentRedirect)
+	})
+	_, err = runCLI(t, "", "team", "create", "acme/ux", "--server", strings.Replace(lower, "localhost", "LocalHost", 1), "--token", "SECRET")
+	assert.NoError(t, err)
 }

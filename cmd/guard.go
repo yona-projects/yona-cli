@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -68,13 +69,29 @@ func guard(root *cobra.Command) {
 		Short: "명령의 도움말을 보인다",
 		Args:  cobra.ArbitraryArgs,
 		RunE:  func(cmd *cobra.Command, args []string) error { return helpFor(cmd.Root(), args) },
+		ValidArgsFunction: func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+			var names []string
+			if parent, rest := descend(cmd.Root(), args); len(rest) == 0 {
+				for _, child := range parent.Commands() {
+					if child.IsAvailableCommand() && strings.HasPrefix(child.Name(), toComplete) {
+						names = append(names, child.Name()+"\t"+child.Short)
+					}
+				}
+			}
+			return names, cobra.ShellCompDirectiveNoFileComp
+		},
 	})
 	// `yona team delte --help`는 Cobra가 묶음의 도움말을 보이고 성공으로 끝낸다. 틀린 이름을 적어 두었다가 [run]이 알린다.
 	show := root.HelpFunc()
 	root.SetHelpFunc(func(cmd *cobra.Command, args []string) {
-		show(cmd, args)
-		if names := cmd.Flags().Args(); len(cmd.Commands()) > 0 && len(names) > 0 && names[0] != "help" {
-			setMistyped(root, unknownCommand(cmd, names[0]).Error())
+		// `yona team --help create`처럼 옵션이 앞에 오면 이름이 인자로 남는다.
+		target, rest := descend(cmd, cmd.Flags().Args())
+		if target != cmd {
+			target.InitDefaultHelpFlag()
+		}
+		show(target, args)
+		if len(target.Commands()) > 0 && len(rest) > 0 && rest[0] != "help" {
+			setMistyped(root, unknownCommand(target, rest[0]).Error())
 		}
 	})
 }
@@ -101,27 +118,34 @@ func run(root *cobra.Command) error {
 
 // helpFor는 parent 아래에서 names로 찾은 명령의 도움말을 보인다.
 func helpFor(parent *cobra.Command, names []string) error {
-	target := parent
-	for _, name := range names {
-		found := target
-		for _, child := range target.Commands() {
-			if child.Name() == name || child.HasAlias(name) {
-				found = child
-			}
-		}
-		if found == target {
-			return unknownCommand(target, name)
-		}
-		target = found
+	target, rest := descend(parent, names)
+	if len(rest) > 0 {
+		return unknownCommand(target, rest[0])
 	}
 	target.InitDefaultHelpFlag()
+	target.InitDefaultVersionFlag()
 	return target.Help()
+}
+
+// descend는 parent에서 names를 차례로 따라 내려간 명령과, 하위 명령이 아니어서 남은 이름이다.
+func descend(parent *cobra.Command, names []string) (*cobra.Command, []string) {
+	for i, name := range names {
+		k := slices.IndexFunc(parent.Commands(), func(c *cobra.Command) bool { return c.Name() == name || c.HasAlias(name) })
+		if k < 0 {
+			return parent, names[i:]
+		}
+		parent = parent.Commands()[k]
+	}
+	return parent, nil
 }
 
 // guardGroups는 하위 명령을 가진 명령이 모르는 이름을 받으면 오류로 끝나게 한다. Cobra는 루트에서만
 // 확인하고 그 아래에서는 도움말을 보인 뒤 성공으로 끝낸다. 하위 명령이 없고 인자를 받는다고 하지 않은
 // 명령은 남는 인자를 거절한다.
 func guardGroups(cmd *cobra.Command) {
+	// Cobra는 실행할 때 --help를 붙인다. 하위 명령을 찾는 것은 그 전이라, 미리 붙이지 않으면 `yona --help team create`의
+	// team을 --help의 값으로 읽는다.
+	cmd.InitDefaultHelpFlag()
 	if len(cmd.Commands()) == 0 {
 		if cmd.Args == nil {
 			cmd.Args = noArguments

@@ -33,8 +33,8 @@ func OneLine(s string) string {
 }
 
 // Visible은 숨은 문자를 지우지 않고 `<U+202E>`처럼 눈에 보이게 바꾼다. 코드의 변경을 검토하는 사람이 숨은 문자를
-// 모르고 지나치지 않게 한다. [Printable]이 지우는 것에 더해, 그림 문자에 붙지 않은 이음 문자와 모양 선택자도
-// 드러낸다. 줄 끝의 CR은 그대로 둔다.
+// 모르고 지나치지 않게 한다. [Printable]이 지우는 것에 더해, 그림 문자를 잇거나 꾸미지 않는 이음 문자와 모양
+// 선택자도 드러낸다. 줄 끝의 CR은 그대로 둔다.
 func Visible(s string) string {
 	var b strings.Builder
 	runes := []rune(s)
@@ -54,31 +54,47 @@ func VisibleName(s string) string {
 }
 
 func hidden(runes []rune, i int) bool {
-	r := runes[i]
-	switch {
+	at := func(k int) rune {
+		if k < 0 || k >= len(runes) {
+			return 0
+		}
+		return runes[k]
+	}
+	switch r := runes[i]; {
 	case r == '\n', r == '\t':
 		return false
 	case r == '\r':
-		return i+1 < len(runes) && runes[i+1] != '\n'
-	case r == 0x200C, r == 0x200D, r >= 0xFE00 && r <= 0xFE0F:
-		return i == 0 || !pictured(runes[i-1])
-	}
-	return unicode.IsControl(r) || misleading(r)
-}
-
-// pictured는 이음 문자와 모양 선택자가 뒤따를 수 있는 그림 문자다. 피부색(So가 아닌 Sk)과 앞의 선택자, 숫자 키도 든다.
-func pictured(r rune) bool {
-	return unicode.In(r, unicode.So, unicode.Sk) || r >= 0xFE00 && r <= 0xFE0F || strings.ContainsRune("0123456789#*‼⁉", r)
-}
-
-// misleading은 글의 방향을 바꾸는 문자와 보이지 않는 문자다. 꼬리표 문자(U+E0000~U+E007F)와 모양 선택자
-// 보충(U+E0100~U+E01EF)은 사람에게는 보이지 않고 출력을 읽는 프로그램에게만 전해지는 글을 숨길 수 있고, 한글 채움
-// 문자는 이름처럼 보이지 않는 이름을 만든다.
-func misleading(r rune) bool {
-	switch {
-	case r == 0x00AD, r == 0x061C, r == 0x115F, r == 0x1160, r == 0x180E, r == 0x200B, r == 0x200E, r == 0x200F, r == 0x3164, r == 0xFEFF, r == 0xFFA0,
-		r >= 0x2028 && r <= 0x202E, r >= 0x2060 && r <= 0x206F, r >= 0xE0000 && r <= 0xE007F, r >= 0xE0100 && r <= 0xE01EF:
+		return i+1 < len(runes) && at(i+1) != '\n'
+	case r == 0xFE0F: // 앞 글자를 그림으로 보이게 한다
+		return !pictured(at(i-1)) && !strings.ContainsRune("0123456789#*‼⁉ℹ〰", at(i-1))
+	case r == 0x200D: // 그림 문자 둘을 하나로 잇는다
+		before := at(i-1) == 0xFE0F && pictured(at(i-2)) || skinTone(at(i-1)) || unicode.Is(unicode.So, at(i-1))
+		return !before || !unicode.Is(unicode.So, at(i+1))
+	case r == 0x200C, r >= 0xFE00 && r < 0xFE0F:
 		return true
+	default:
+		return unicode.IsControl(r) || misleading(r)
 	}
-	return false
+}
+
+// pictured는 그림으로 보일 수 있는 기호다. 화살표(↔)는 수학 기호(Sm)로 분류되어 있다.
+func pictured(r rune) bool { return unicode.In(r, unicode.So, unicode.Sm) }
+
+func skinTone(r rune) bool { return r >= 0x1F3FB && r <= 0x1F3FF }
+
+// misleading은 글의 방향을 바꾸는 문자와 보이지 않는 문자다. 유니코드의 Default_Ignorable_Code_Point에서 이음 문자
+// (U+200C, U+200D)와 모양 선택자(U+FE00~U+FE0F)를 빼고, 줄 나눔(U+2028, U+2029), 빈 점자(U+2800), 주석
+// 문자(U+FFF9~U+FFFB)를 더한 것이다. 꼬리표 문자(U+E0000~)는 사람에게는 보이지 않고 출력을 읽는 프로그램에게만 전해지는
+// 글을 숨길 수 있고, 한글 채움 문자는 보이지 않는 이름을 만든다.
+func misleading(r rune) bool { return unicode.Is(invisible, r) }
+
+var invisible = &unicode.RangeTable{
+	R16: []unicode.Range16{
+		{Lo: 0x00AD, Hi: 0x00AD, Stride: 1}, {Lo: 0x034F, Hi: 0x034F, Stride: 1}, {Lo: 0x061C, Hi: 0x061C, Stride: 1}, {Lo: 0x115F, Hi: 0x1160, Stride: 1},
+		{Lo: 0x17B4, Hi: 0x17B5, Stride: 1}, {Lo: 0x180B, Hi: 0x180F, Stride: 1}, {Lo: 0x200B, Hi: 0x200B, Stride: 1}, {Lo: 0x200E, Hi: 0x200F, Stride: 1},
+		{Lo: 0x2028, Hi: 0x202E, Stride: 1}, {Lo: 0x2060, Hi: 0x206F, Stride: 1}, {Lo: 0x2800, Hi: 0x2800, Stride: 1}, {Lo: 0x3164, Hi: 0x3164, Stride: 1},
+		{Lo: 0xFEFF, Hi: 0xFEFF, Stride: 1}, {Lo: 0xFFA0, Hi: 0xFFA0, Stride: 1}, {Lo: 0xFFF0, Hi: 0xFFFB, Stride: 1},
+	},
+	R32:         []unicode.Range32{{Lo: 0x1BCA0, Hi: 0x1BCA3, Stride: 1}, {Lo: 0x1D173, Hi: 0x1D17A, Stride: 1}, {Lo: 0xE0000, Hi: 0xE0FFF, Stride: 1}},
+	LatinOffset: 1,
 }

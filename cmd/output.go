@@ -3,6 +3,7 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf16"
@@ -25,10 +26,15 @@ func parseNumberArg(arg string) (int64, error) {
 // parseRepo는 gh CLI의 "-R owner/repo" 관례를 그대로 따른 "owner/project" 표기를 나눈다.
 func parseRepo(repo string) (owner string, project string, err error) {
 	i := strings.LastIndex(repo, "/") // 서브 조직의 프로젝트는 `조직/서브조직/프로젝트`이다
-	if i <= 0 || i == len(repo)-1 {
+	if i < 0 || hasBlankPart(repo) {
 		return "", "", fmt.Errorf(`--repo 값은 "owner/project" 형식이어야 합니다 (입력값: %q)`, repo)
 	}
 	return repo[:i], repo[i+1:], nil
+}
+
+// hasBlankPart는 `/`로 나눈 조각 가운데 빈 것이 있으면 참이다. 셸 변수가 빈 `$ORG/backend/web`을 다른 프로젝트로 읽지 않는다.
+func hasBlankPart(path string) bool {
+	return slices.ContainsFunc(strings.Split(path, "/"), func(part string) bool { return strings.TrimSpace(part) == "" })
 }
 
 // resolveRepo는 --repo/-R 플래그 값이 주어지면 그것을 파싱하고, 비어 있으면 현재 디렉터리의 git

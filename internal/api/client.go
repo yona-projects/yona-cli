@@ -55,17 +55,25 @@ func NewClient(baseURL, token string) *Client {
 //   - http.Client는 301, 302, 303을 만나면 DELETE나 PATCH를 GET으로 바꿔 보낸다. 따라가면 아무것도 바뀌지 않았는데
 //     성공으로 보이므로, 바꾸는 요청은 메서드를 그대로 두는 307과 308만 같은 서버 안에서 따라간다.
 //   - http.Client는 호스트 이름이 같으면 포트나 방식이 달라도 토큰을 보낸다. https에서 http로 내려가거나 다른 포트의
-//     서비스로 가는 것은 읽는 요청도 따라가지 않는다. 다른 호스트로 가는 읽는 요청에는 토큰이 빠진다.
+//     서비스로 가는 것은 읽는 요청도 따라가지 않는다. 다른 호스트로 가는 읽는 요청에서는
+//     토큰을 뺀다.
 func checkRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= 10 {
 		return fmt.Errorf("서버가 주소를 열 번 넘게 넘겼습니다")
 	}
 	first := via[0]
-	sameHost := req.URL.Hostname() == first.URL.Hostname()
+	sameHost := strings.EqualFold(req.URL.Hostname(), first.URL.Hostname())
 	if first.URL.Scheme == "https" && req.URL.Scheme != "https" || sameHost && !sameService(first.URL, req.URL) {
 		return redirected(req)
 	}
 	reading := first.Method == http.MethodGet || first.Method == http.MethodHead
+	if reading && !sameHost {
+		// http.Client는 하위 도메인에도 토큰을 보낸다. 다른 서버이므로 뺀다.
+		req.Header.Del("Authorization")
+	} else if first.Header.Get("Authorization") != "" {
+		// 대소문자만 다른 같은 호스트에는 http.Client가 토큰을 빼므로 되돌린다.
+		req.Header.Set("Authorization", first.Header.Get("Authorization"))
+	}
 	if reading || sameHost && req.Method == first.Method {
 		return nil
 	}
@@ -144,8 +152,14 @@ func (c *Client) newRequest(ctx context.Context, method, path string, body io.Re
 	// 점뿐인 조각은 앞단의 프록시가 정리하면 다른 자원을 가리킨다(`members/..`은 팀 자체가 된다).
 	plain, _, _ := strings.Cut(path, "?")
 	for _, segment := range strings.Split(plain, "/") {
-		if name, err := url.PathUnescape(segment); err == nil && (name == "." || name == "..") {
-			return nil, fmt.Errorf("이름에 점(%s)만 쓸 수 없습니다", name)
+		name, err := url.PathUnescape(segment)
+		if err != nil {
+			continue
+		}
+		for _, part := range strings.FieldsFunc(name, func(r rune) bool { return r == '/' || r == '\\' }) {
+			if part == "." || part == ".." {
+				return nil, fmt.Errorf("이름에 점(%s)만 쓸 수 없습니다", part)
+			}
 		}
 	}
 	req, err := http.NewRequestWithContext(ctx, method, c.BaseURL+path, body)

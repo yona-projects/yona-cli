@@ -51,7 +51,10 @@ func ParseOwnerProject(remoteURL, server string) (owner string, project string, 
 		if err != nil {
 			return "", "", fmt.Errorf("remote URL의 형식이 올바르지 않습니다")
 		}
-		path, shown = strings.Trim(u.Path, "/"), u.Redacted()
+		path = strings.Trim(u.Path, "/")
+		address := *u
+		address.User = nil // 토큰을 사용자 이름 자리에 넣기도 한다
+		shown = address.String()
 		sameHost := base.Host != "" && strings.EqualFold(base.Hostname(), u.Hostname())
 		if u.Scheme != "http" && u.Scheme != "https" {
 			known = sameHost
@@ -98,9 +101,9 @@ func DetectRepo(ctx context.Context, server string) (owner string, project strin
 
 // FetchBranch는 "git fetch <remoteURL> <branch>"를 현재 디렉터리에서 실행한다("yona pr checkout"의
 // 1단계) — yona의 PR은 GitHub의 refs/pull/N/head 같은 특수 ref가 아니라 실제 fromProject의 평범한
-// 브랜치라 이 방식으로 충분하다.
+// 브랜치라 이 방식으로 충분하다. 이름이 `-`로 시작하는 브랜치를 git이 옵션으로 읽지 않도록 전체 이름으로 준다.
 func FetchBranch(ctx context.Context, stdout, stderr interface{ Write([]byte) (int, error) }, remoteURL, branch string) error {
-	cmd := exec.CommandContext(ctx, "git", "fetch", remoteURL, branch)
+	cmd := exec.CommandContext(ctx, "git", "fetch", remoteURL, "refs/heads/"+branch)
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	if err := cmd.Run(); err != nil {

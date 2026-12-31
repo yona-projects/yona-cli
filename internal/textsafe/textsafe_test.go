@@ -17,6 +17,11 @@ func TestTextsafe(t *testing.T) {
 		{"빈 글자와 줄 나눔", "a\u3164b\u115f\u2028c", "abc", "ab c", "a<U+3164>b<U+115F><U+2028>c"},
 		{"낱말 속의 이음과 모양 문자", "a\u200db\ufe0fc\U000e0100", "a\u200db\ufe0fc", "a\u200db\ufe0fc", "a<U+200D>b<U+FE0F>c<U+E0100>"},
 		{"그림 문자의 모양", "✔\ufe0f❤\ufe0f\u200d🔥", "✔\ufe0f❤\ufe0f\u200d🔥", "✔\ufe0f❤\ufe0f\u200d🔥", "✔\ufe0f❤\ufe0f\u200d🔥"},
+		{"숫자와 기호 뒤", "x1\u200d`\u200d^\u200c2\ufe0f\ufe0f", "x1\u200d`\u200d^\u200c2\ufe0f\ufe0f", "x1\u200d`\u200d^\u200c2\ufe0f\ufe0f", "x1<U+200D>`<U+200D>^<U+200C>2\ufe0f<U+FE0F>"},
+		{"이어 붙인 선택자", "1\ufe00\ufe01✔\ufe00", "1\ufe00\ufe01✔\ufe00", "1\ufe00\ufe01✔\ufe00", "1<U+FE00><U+FE01>✔<U+FE00>"},
+		{"그림 뒤에 글자가 오는 이음", "👨\u200da", "👨\u200da", "👨\u200da", "👨<U+200D>a"},
+		{"피부색과 숫자 키", "👍🏽\u200d🔥 1\ufe0f\u20e3 ↔\ufe0f", "👍🏽\u200d🔥 1\ufe0f\u20e3 ↔\ufe0f", "👍🏽\u200d🔥 1\ufe0f\u20e3 ↔\ufe0f", "👍🏽\u200d🔥 1\ufe0f\u20e3 ↔\ufe0f"},
+		{"그 밖의 보이지 않는 문자", "a\u034fb\u17b4\u180b\u180f\u2800\ufff9\U0001d173\U000e0080", "ab", "ab", "a<U+034F>b<U+17B4><U+180B><U+180F><U+2800><U+FFF9><U+1D173><U+E0080>"},
 		{"그림 문자", "👨\u200d👩", "👨\u200d👩", "👨\u200d👩", "👨\u200d👩"},
 	} {
 		assert.Equal(t, []string{c.printable, c.line, c.visible}, []string{Printable(c.in), OneLine(c.in), Visible(c.in)}, c.name)
