@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -17,11 +19,21 @@ var configKeys = map[string]string{
 	"browser": "--web/browse 계열이 열 브라우저 명령 (예: chromium) — 비우면 OS 기본 브라우저(BROWSER 환경변수가 우선)",
 }
 
+// describeConfigKeys는 도움말에 보일 설정 키의 목록이다.
+func describeConfigKeys() string {
+	lines := []string{"설정 키:"}
+	for _, key := range slices.Sorted(maps.Keys(configKeys)) {
+		lines = append(lines, "  "+key+"  "+configKeys[key])
+	}
+	return strings.Join(lines, "\n")
+}
+
 // newConfigCmd는 "gh config get/set/list" 대응이다.
 func newConfigCmd(ctx *cmdContext) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "config",
 		Short: "yona-cli 로컬 설정값을 관리한다",
+		Long:  "yona-cli 로컬 설정값을 관리한다.\n\n" + describeConfigKeys(),
 	}
 	cmd.AddCommand(newConfigGetCmd())
 	cmd.AddCommand(newConfigSetCmd())
@@ -53,6 +65,7 @@ func newConfigSetCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "set <key> <value>",
 		Short: "설정값을 저장한다",
+		Long:  "설정값을 저장한다. 빈 값(\"\")을 주면 기본값으로 되돌린다.\n\n" + describeConfigKeys(),
 		Args:  cobra.ExactArgs(2),
 		// 빈 값은 기본값으로 되돌린다.
 		Annotations: map[string]string{blankArgsAnnotation: "true"},

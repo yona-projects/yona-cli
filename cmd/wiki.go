@@ -317,8 +317,7 @@ func newWikiDiffCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Fprint(cmd.OutOrStdout(), verbatim(cmd, diff))
-			return nil
+			return printWikiDiff(cmd, diff)
 		},
 	}
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (생략 시 현재 디렉터리의 git origin remote로 자동감지)`)
@@ -344,8 +343,7 @@ func newWikiCompareCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Fprint(cmd.OutOrStdout(), verbatim(cmd, diff))
-			return nil
+			return printWikiDiff(cmd, diff)
 		},
 	}
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (생략 시 현재 디렉터리의 git origin remote로 자동감지)`)
@@ -423,4 +421,14 @@ func newWikiFileCmd(ctx *cmdContext) *cobra.Command {
 	}
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (생략 시 현재 디렉터리의 git origin remote로 자동감지)`)
 	return cmd
+}
+
+// printWikiDiff는 변경 내용을 보인다. 달라진 것이 없으면 표준 오류로 알린다. 파이프로 받는 쪽의 diff는 비어 있다.
+func printWikiDiff(cmd *cobra.Command, diff string) error {
+	if diff == "" {
+		fmt.Fprintln(cmd.ErrOrStderr(), "변경된 내용이 없습니다.")
+		return nil
+	}
+	_, err := fmt.Fprint(cmd.OutOrStdout(), verbatim(cmd, diff))
+	return err
 }

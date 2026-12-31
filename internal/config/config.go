@@ -46,7 +46,7 @@ type Config struct {
 }
 
 // ConfigDirEnvVar를 설정하면 기본 설정 디렉터리(운영체제의 설정 폴더 아래 yona-cli) 대신 이 값을 사용한다.
-// 테스트에서 실제 홈 디렉터리를 건드리지 않기 위한 용도다.
+// 사용자가 설정 폴더를 옮길 때 쓰며, git 자격 증명 도우미의 설정에도 이 값을 함께 적는다. 시험도 이것으로 실제 폴더를 피한다.
 const ConfigDirEnvVar = "YONA_CLI_CONFIG_DIR"
 
 // ServerEnvVar는 --server 플래그가 없을 때 사용할 기본 서버 URL을 지정하는 환경변수다.

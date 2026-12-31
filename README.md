@@ -11,7 +11,7 @@ GitHub CLI(`gh`)와 사용법이 같다.
 curl -fsSL https://raw.githubusercontent.com/yona-projects/yona-cli/main/install.sh | sh
 ```
 
-Linux/macOS(amd64/arm64) 바이너리를 [GitHub Releases](https://github.com/yona-projects/yona-cli/releases)에서 받아 `~/.local/bin`에 설치한다. 설치 경로는 `YONA_INSTALL_DIR`로, 버전은 `YONA_VERSION`으로 지정할 수 있다. Windows는 Releases 페이지에서 `.zip`을 내려받는다.
+Linux/macOS(amd64/arm64) 바이너리를 [GitHub Releases](https://github.com/yona-projects/yona-cli/releases)에서 받아 `~/.local/bin`에 설치한다. 설치 경로는 `YONA_INSTALL_DIR`로, 버전은 `YONA_VERSION`(예: `v0.1.1`)으로 지정할 수 있다. Windows는 Releases 페이지에서 `.zip`을 내려받는다.
 
 소스에서 직접 빌드하려면:
 
@@ -215,7 +215,7 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 | `yona team create <조직>/<팀> [--description] [--json fields]` | 팀 생성(조직에 속한 사람이 만들면 담당자가 된다). 조직 설정에서 조직 관리자만 만들도록 막을 수 있다 |
 | `yona team edit <조직>/<팀> [--name] [--description] [--notifications=true\|false] [--all-projects read\|write\|admin\|none] [--json fields]` | 지정한 항목만 수정. `--all-projects`는 비공개 프로젝트까지 조직의 모든 프로젝트를 열며 조직 관리자만 쓴다 |
 | `yona team delete <조직>/<팀> --yes` | 팀 삭제(조직 관리자만) |
-| `yona team member add <조직>/<팀> <로그인ID> [--role member\|maintainer]` | 조직 구성원을 팀에 넣거나 역할 변경. 조직 구성원이 아니면 거절된다. 조직 구성원이 아니거나 활성 계정이 아니면 서버가 거절한다 |
+| `yona team member add <조직>/<팀> <로그인ID> [--role member\|maintainer]` | 조직 구성원을 팀에 넣거나 역할 변경. 조직 구성원이 아니거나 활성 계정이 아니면 서버가 거절한다 |
 | `yona team member remove <조직>/<팀> <로그인ID>` | 팀에서 빼기 |
 | `yona team project add <조직>/<팀> <프로젝트> --permission read\|write\|admin` | 프로젝트 권한 부여나 변경(그 프로젝트의 관리자와 조직 관리자) |
 | `yona team project remove <조직>/<팀> <프로젝트>` | 직접 준 프로젝트 권한 회수 |
@@ -261,7 +261,7 @@ echo '{"title":"raw body"}' | yona api -X PATCH --input - /-_-api/v1/owners/acme
 | `yona config set <key> <value>` | 설정값 저장 |
 | `yona config list` | 지원 키와 현재 값 목록 |
 
-지원 키: `browser`(`--web`/`browse` 계열이 열 브라우저 명령, `BROWSER` 환경변수가 우선한다).
+지원 키: `browser`(`--web`/`browse` 계열이 열 브라우저 명령, `BROWSER` 환경변수가 우선한다). `yona config set browser ""`로 운영체제의 기본 브라우저로 되돌린다.
 
 ### `yona alias`
 

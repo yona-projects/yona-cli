@@ -54,7 +54,7 @@ func TestHelp_AfterOptionKeepsSubcommand(t *testing.T) {
 
 func TestAliasSet_RejectsWrongSubcommandAfterOption(t *testing.T) {
 	isolateConfigDir(t)
-	for _, expansion := range []string{"issue -R a/b lst", "issue -R a/b", "issue --web list"} {
+	for _, expansion := range []string{"issue -R a/b lst", "issue --web list"} {
 		_, err := runCLI(t, "", "alias", "set", "q", expansion)
 		assert.Error(t, err, expansion)
 	}

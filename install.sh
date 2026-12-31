@@ -42,7 +42,7 @@ if [ "$VERSION" = "latest" ]; then
   tag="$(curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest" \
     | grep '"tag_name"' | head -1 | cut -d '"' -f4)"
 else
-  tag="$VERSION"
+  tag="v${VERSION#v}"
 fi
 if [ -z "${tag:-}" ]; then
   echo "릴리즈 태그를 확인할 수 없습니다(네트워크 또는 API 제한 문제일 수 있습니다)." >&2

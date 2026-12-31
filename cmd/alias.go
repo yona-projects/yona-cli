@@ -50,7 +50,7 @@ func newAliasSetCmd() *cobra.Command {
 			if target == cmd.Root() || target.HasSubCommands() && len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
 				return fmt.Errorf("%q는 yona의 명령이 아닙니다. yona를 빼고 issue list처럼 적으세요", expansion)
 			}
-			if _, err := arrange(words, cmd.Root(), false); err != nil {
+			if _, err := arrange(words, cmd.Root(), true); err != nil { // `issue -R a/b`처럼 하위 명령을 뒤에 적는 별칭도 된다
 				return err
 			}
 			cfg, err := config.Load()

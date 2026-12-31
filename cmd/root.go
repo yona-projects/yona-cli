@@ -149,7 +149,7 @@ func expandAlias(args []string, root *cobra.Command) ([]string, error) {
 
 // arrange는 명령의 이름보다 앞에 적은 옵션을 이름 뒤로 옮긴다. gh처럼 `-R owner/project issue list`나 `issue -R owner/project list`로
 // 적을 수 있다. Cobra는 묶음의 첫 옵션에서 읽기를 그만두어, 그대로 두면 뒤의 이름이 틀렸는지도 모른다. 이름이 틀렸거나 빠졌거나, 그 자리에 쓸 수
-// 없는 옵션이면 오류이다. 앞에 옵션이 없으면 그대로 돌려준다. completing은 셸이 자동 완성을 물은 것이라 이름이 빠져도 된다.
+// 없는 옵션이면 오류이다. 앞에 옵션이 없으면 그대로 돌려준다. completing은 셸이 자동 완성을 물었거나 별칭을 등록하는 것이라 이름이 빠져도 된다.
 func arrange(args []string, root *cobra.Command, completing bool) ([]string, error) {
 	cmd, names, options, first := root, []string{}, []string{}, ""
 	for at := 0; at < len(args); at++ {
