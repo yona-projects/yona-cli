@@ -86,7 +86,7 @@ func newWikiListCmd(ctx *cmdContext) *cobra.Command {
 				return nil
 			}
 			for _, p := range pages {
-				fmt.Fprintln(cmd.OutOrStdout(), p.Title)
+				fmt.Fprintln(cmd.OutOrStdout(), oneLine(p.Title))
 			}
 			return nil
 		},
@@ -94,7 +94,7 @@ func newWikiListCmd(ctx *cmdContext) *cobra.Command {
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (생략 시 현재 디렉터리의 git origin remote로 자동감지)`)
 	cmd.Flags().StringVar(&query, "query", "", "제목 부분일치 검색어(생략하면 전체 목록)")
 	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json name,title)")
-	markFilters(cmd, "query")
+	allowBlank(cmd, "query")
 	return cmd
 }
 
@@ -163,6 +163,7 @@ func newWikiCreateCmd(ctx *cmdContext) *cobra.Command {
 	cmd.Flags().StringVar(&content, "content", "", "페이지 본문(마크다운) 리터럴 문자열(생략하면 빈 페이지)")
 	cmd.Flags().StringVar(&contentFile, "content-file", "", `페이지 본문을 파일에서 읽는다("-"는 표준입력). --content와 함께 쓸 수 없다`)
 	cmd.Flags().StringVar(&message, "message", "", `커밋 메시지(생략하면 "Create <이름>")`)
+	allowBlank(cmd, "message")
 	return cmd
 }
 
@@ -209,6 +210,7 @@ func newWikiEditCmd(ctx *cmdContext) *cobra.Command {
 	cmd.Flags().StringVar(&content, "content", "", "새 본문(마크다운) 리터럴 문자열")
 	cmd.Flags().StringVar(&contentFile, "content-file", "", `새 본문을 파일에서 읽는다("-"는 표준입력). --content와 함께 쓸 수 없다`)
 	cmd.Flags().StringVar(&message, "message", "", `커밋 메시지(생략하면 "Update <이름>" 또는 "Rename <옛 이름> to <새 이름>")`)
+	allowBlank(cmd, "message")
 	return cmd
 }
 
@@ -236,6 +238,7 @@ func newWikiDeleteCmd(ctx *cmdContext) *cobra.Command {
 	}
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (생략 시 현재 디렉터리의 git origin remote로 자동감지)`)
 	cmd.Flags().StringVar(&message, "message", "", `커밋 메시지(생략하면 "Delete <이름>")`)
+	allowBlank(cmd, "message")
 	return cmd
 }
 
@@ -271,7 +274,7 @@ func newWikiHistoryCmd(ctx *cmdContext) *cobra.Command {
 				if len(shortID) > 7 {
 					shortID = shortID[:7]
 				}
-				fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\n", shortID, r.Author.Name, oneLine(r.Message))
+				fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\n", shortID, oneLine(r.Author.Name), oneLine(r.Message))
 			}
 			return nil
 		},
@@ -372,6 +375,7 @@ func newWikiAttachCmd(ctx *cmdContext) *cobra.Command {
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (생략 시 현재 디렉터리의 git origin remote로 자동감지)`)
 	cmd.Flags().StringVar(&name, "name", "", "저장할 파일 이름(생략하면 원래 이름). 같은 이름이 있으면 서버가 번호를 붙인다")
 	cmd.Flags().StringVar(&message, "message", "", `커밋 메시지(생략하면 "Upload <이름>")`)
+	allowBlank(cmd, "message")
 	return cmd
 }
 

@@ -13,8 +13,8 @@ func withTempConfigDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv(ConfigDirEnvVar, dir)
-	t.Setenv(ServerEnvVar, "")
-	t.Setenv(TokenEnvVar, "")
+	unsetenv(t, ServerEnvVar)
+	unsetenv(t, TokenEnvVar)
 	return dir
 }
 
@@ -127,7 +127,7 @@ func TestResolveToken_PrefersFlagThenEnvThenConfig(t *testing.T) {
 	assert.Equal(t, "https://yona.example.com", server)
 	assert.Equal(t, "env-token", token)
 
-	t.Setenv(TokenEnvVar, "")
+	unsetenv(t, TokenEnvVar)
 	server, token, err = ResolveToken("https://yona.example.com", "")
 	require.NoError(t, err)
 	assert.Equal(t, "https://yona.example.com", server)
@@ -259,4 +259,11 @@ func TestLookupCredential_ServerWithTrailingSlashAndContextPath(t *testing.T) {
 	host, ok := cfg.LookupCredential("https", "example.com")
 	assert.True(t, ok)
 	assert.Equal(t, "tok", host.Token)
+}
+
+// unsetenv는 시험 동안 환경 변수를 지우고 끝나면 되돌린다. 빈 값은 오류이므로 비우는 것으로는 안 된다.
+func unsetenv(t *testing.T, name string) {
+	t.Helper()
+	t.Setenv(name, "")
+	require.NoError(t, os.Unsetenv(name))
 }

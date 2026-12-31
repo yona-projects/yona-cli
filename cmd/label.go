@@ -48,7 +48,7 @@ func newLabelListCmd(ctx *cmdContext) *cobra.Command {
 				return nil
 			}
 			for _, l := range labels {
-				fmt.Fprintf(cmd.OutOrStdout(), "#%d\t%s\t%s\t%s\n", l.ID, l.Name, l.Color, l.CategoryName())
+				fmt.Fprintf(cmd.OutOrStdout(), "#%d\t%s\t%s\t%s\n", l.ID, oneLine(l.Name), l.Color, oneLine(l.CategoryName()))
 			}
 			return nil
 		},

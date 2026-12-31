@@ -106,7 +106,7 @@ func newPRListCmd(ctx *cmdContext) *cobra.Command {
 	cmd.Flags().IntVar(&page, "page", 0, "쪽 번호 (1부터, 생략 시 1)")
 	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json number,title,state)")
 	cmd.Flags().BoolVar(&web, "web", false, "API 호출 대신 풀 리퀘스트 목록 웹 페이지를 브라우저로 연다")
-	markFilters(cmd, "state", "created-since", "created-until", "updated-before", "merged-since", "merged-until", "sort", "author", "assignee", "review-requested", "search", "label")
+	allowBlank(cmd, "state", "created-since", "created-until", "updated-before", "merged-since", "merged-until", "sort", "author", "assignee", "review-requested", "search", "label")
 	return cmd
 }
 
@@ -146,7 +146,7 @@ func newPRViewCmd(ctx *cmdContext) *cobra.Command {
 				return printJSON(cmd, pr, jsonFields)
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "#%d %s\n상태: %s\n%s -> %s\n\n%s\n",
-				pr.Number, pr.Title, pr.State, pr.FromBranch, pr.ToBranch, pr.Body)
+				pr.Number, oneLine(pr.Title), pr.State, pr.FromBranch, pr.ToBranch, printable(pr.Body))
 			return nil
 		},
 	}
@@ -246,6 +246,19 @@ func newPREditCmd(ctx *cmdContext) *cobra.Command {
 				return err
 			}
 
+			// 라벨 이름이 틀렸을 때 앞의 것만 바뀌지 않도록 먼저 번호로 바꾼다.
+			var attach, detach []int64
+			if len(addLabels) > 0 {
+				if attach, err = client.ResolveLabelIDs(cmd.Context(), owner, project, addLabels); err != nil {
+					return err
+				}
+			}
+			if len(removeLabels) > 0 {
+				if detach, err = client.ResolveLabelIDs(cmd.Context(), owner, project, removeLabels); err != nil {
+					return err
+				}
+			}
+
 			if retitled || rewritten {
 				req := api.UpdatePullRequestRequest{}
 				if retitled {
@@ -271,14 +284,6 @@ func newPREditCmd(ctx *cmdContext) *cobra.Command {
 			}
 
 			if len(addLabels) > 0 || len(removeLabels) > 0 {
-				attach, err := client.ResolveLabelIDs(cmd.Context(), owner, project, addLabels)
-				if err != nil {
-					return err
-				}
-				detach, err := client.ResolveLabelIDs(cmd.Context(), owner, project, removeLabels)
-				if err != nil {
-					return err
-				}
 				if _, err := client.ChangePullRequestLabels(cmd.Context(), owner, project, number, attach, detach); err != nil {
 					return err
 				}

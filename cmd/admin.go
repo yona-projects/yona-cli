@@ -358,7 +358,7 @@ func newAdminPermissionListCmd(ctx *cmdContext) *cobra.Command {
 				return nil
 			}
 			for _, m := range members {
-				fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\n", m.LoginID, m.Name, m.Role)
+				fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\n", m.LoginID, oneLine(m.Name), m.Role)
 			}
 			return nil
 		},

@@ -41,8 +41,20 @@ func NewClient(baseURL, token string) *Client {
 	return &Client{
 		BaseURL: strings.TrimRight(baseURL, "/"),
 		Token:   token,
-		HTTP:    &http.Client{Timeout: 30 * time.Second},
+		HTTP:    &http.Client{Timeout: 30 * time.Second, CheckRedirect: checkRedirect},
 	}
+}
+
+// checkRedirect는 읽는 요청만 다른 주소로 따라간다. http.Client는 301과 302를 만나면 DELETE나 PATCH를
+// GET으로 바꿔 보내므로, 따라가면 아무것도 바뀌지 않았는데 성공으로 보인다.
+func checkRedirect(req *http.Request, via []*http.Request) error {
+	if first := via[0].Method; first != http.MethodGet && first != http.MethodHead {
+		return fmt.Errorf("서버가 다른 주소(%s)로 넘겨 요청을 보내지 않았습니다. --server나 로그인한 서버의 주소를 고치세요", req.URL.Scheme+"://"+req.URL.Host)
+	}
+	if len(via) >= 10 {
+		return fmt.Errorf("서버가 주소를 열 번 넘게 넘겼습니다")
+	}
+	return nil
 }
 
 // APIError는 서버가 4xx/5xx를 반환했을 때의 오류다. Body에는 서버가 돌려준 원문(대개

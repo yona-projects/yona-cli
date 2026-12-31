@@ -28,7 +28,7 @@ func newTeamCmd(ctx *cmdContext) *cobra.Command {
 // parseTeam은 `조직/팀`을 마지막 `/`에서 나눈다. 서브 조직의 팀은 `조직/서브조직/팀`이기 때문이다.
 func parseTeam(path string) (org, team string, err error) {
 	i := strings.LastIndex(path, "/")
-	if i <= 0 || i == len(path)-1 {
+	if i < 0 || strings.TrimSpace(path[:i]) == "" || strings.TrimSpace(path[i+1:]) == "" {
 		return "", "", fmt.Errorf("팀은 <조직>/<팀> 형식으로 적어야 합니다 (입력값: %q)", path)
 	}
 	return path[:i], path[i+1:], nil
@@ -128,9 +128,9 @@ func newTeamViewCmd(ctx *cmdContext) *cobra.Command {
 				}{*team, members, projects}, jsonFields)
 			}
 			out := cmd.OutOrStdout()
-			fmt.Fprintf(out, "%s\n%s\n\n조직의 모든 프로젝트: %s\n\n구성원:\n", team.Path, text(team.Description), allProjects(*team))
+			fmt.Fprintf(out, "%s\n%s\n\n조직의 모든 프로젝트: %s\n\n구성원:\n", team.Path, printable(text(team.Description)), allProjects(*team))
 			for _, m := range members {
-				fmt.Fprintf(out, "  %s\t%s\t%s\n", m.LoginID, m.Role, text(m.Name))
+				fmt.Fprintf(out, "  %s\t%s\t%s\n", m.LoginID, m.Role, oneLine(text(m.Name)))
 			}
 			fmt.Fprintln(out, "\n프로젝트:")
 			for _, p := range projects {
@@ -393,7 +393,7 @@ func parseTeamProject(args []string) (org, team, project string, err error) {
 		}
 		project = project[i+1:]
 	}
-	if project == "" {
+	if strings.TrimSpace(project) == "" {
 		return "", "", "", fmt.Errorf("프로젝트 이름이 비어 있습니다 (입력값: %q)", args[1])
 	}
 	return org, team, project, nil

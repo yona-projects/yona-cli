@@ -208,14 +208,24 @@ func (c *Config) UseHost(server string) error {
 // ErrNoHost는 로그인된 서버가 하나도 없을 때 반환된다.
 var ErrNoHost = fmt.Errorf("로그인된 yona 서버가 없습니다 — 먼저 'yona auth login'을 실행하세요")
 
+// environment는 환경 변수의 값이다. 정하지 않았으면 빈 문자열이고, 정했지만 비어 있으면 오류다. 비밀 값이
+// 빠진 CI가 저장된 전권 토큰이나 다른 서버로 조용히 넘어가지 않게 한다.
+func environment(name string) (string, error) {
+	value, set := os.LookupEnv(name)
+	if value = strings.TrimSpace(value); set && value == "" {
+		return "", fmt.Errorf("환경 변수 %s의 값이 비어 있습니다. 값을 넣거나 변수를 지우세요", name)
+	}
+	return value, nil
+}
+
 // ResolveServer는 명령행 --server 플래그, YONA_HOST 환경변수, 설정 파일의 current_host 순으로
 // 사용할 서버 URL을 결정한다.
 func ResolveServer(flagServer string) (string, error) {
 	if flagServer != "" {
 		return flagServer, nil
 	}
-	if envServer := os.Getenv(ServerEnvVar); envServer != "" {
-		return envServer, nil
+	if envServer, err := environment(ServerEnvVar); err != nil || envServer != "" {
+		return envServer, err
 	}
 	cfg, err := Load()
 	if err != nil {
@@ -237,7 +247,11 @@ func ResolveToken(flagServer, flagToken string) (server string, token string, er
 		}
 		return server, flagToken, nil
 	}
-	if envToken := os.Getenv(TokenEnvVar); envToken != "" {
+	envToken, err := environment(TokenEnvVar)
+	if err != nil {
+		return "", "", err
+	}
+	if envToken != "" {
 		server, err = ResolveServer(flagServer)
 		if err != nil {
 			return "", "", err

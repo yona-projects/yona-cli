@@ -51,7 +51,7 @@ yona auth logout
 yona auth login --server https://yona.example.com --with-token < token.txt
 ```
 
-CI나 봇처럼 권한을 좁히고 싶을 때는 필요한 범위만 고른 토큰을 발급받아 `--token`이나 `YONA_TOKEN`으로 넘긴다. 이 값은 설정 파일에 저장되지 않고 해당 호출에만 적용된다. `--token`에 빈 값을 주면 저장된 토큰을 쓰지 않고 오류로 끝난다.
+CI나 봇처럼 권한을 좁히고 싶을 때는 필요한 범위만 고른 토큰을 발급받아 `--token`이나 `YONA_TOKEN`으로 넘긴다. 이 값은 설정 파일에 저장되지 않고 해당 호출에만 적용된다. `--token`이나 `YONA_TOKEN`이 비어 있으면 저장된 토큰을 쓰지 않고 오류로 끝난다. `YONA_HOST`도 같다.
 
 ```bash
 yona issue list --repo acme/widgets --token <제한된 토큰>

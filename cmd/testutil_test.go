@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -18,8 +19,10 @@ import (
 func isolateConfigDir(t *testing.T) {
 	t.Helper()
 	t.Setenv(config.ConfigDirEnvVar, t.TempDir())
-	t.Setenv(config.ServerEnvVar, "")
-	t.Setenv(config.TokenEnvVar, "")
+	for _, name := range []string{config.ServerEnvVar, config.TokenEnvVar} {
+		t.Setenv(name, "") // 시험이 끝나면 원래 값으로 되돌리게 한 뒤 지운다
+		os.Unsetenv(name)
+	}
 	// 로그인이 Git 전역 설정에 자격 증명 도우미를 쓰므로 실제 ~/.gitconfig를 건드리지 않게 한다.
 	t.Setenv("GIT_CONFIG_GLOBAL", t.TempDir()+"/gitconfig")
 	t.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")

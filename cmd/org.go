@@ -80,7 +80,7 @@ func newOrgViewCmd(ctx *cmdContext) *cobra.Command {
 					Projects []api.Project `json:"projects"`
 				}{*org, projects}, jsonFields)
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "%s\n%s\n\n소속 프로젝트:\n", org.Name, org.Description)
+			fmt.Fprintf(cmd.OutOrStdout(), "%s\n%s\n\n소속 프로젝트:\n", org.Name, printable(org.Description))
 			for _, p := range projects {
 				fmt.Fprintf(cmd.OutOrStdout(), "  %s/%s\n", p.Owner, p.Name)
 			}

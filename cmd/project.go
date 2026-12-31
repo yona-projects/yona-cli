@@ -97,7 +97,7 @@ func newProjectViewCmd(ctx *cmdContext) *cobra.Command {
 			if cmd.Flags().Changed("json") {
 				return printJSON(cmd, p, jsonFields)
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "%s/%s (id=%d)\nVCS: %s\n범위: %s\n\n%s\n", p.Owner, p.Name, p.ID, p.VCS, p.Scope, p.Overview)
+			fmt.Fprintf(cmd.OutOrStdout(), "%s/%s (id=%d)\nVCS: %s\n범위: %s\n\n%s\n", p.Owner, p.Name, p.ID, p.VCS, p.Scope, printable(p.Overview))
 			return nil
 		},
 	}

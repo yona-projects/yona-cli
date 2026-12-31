@@ -92,7 +92,7 @@ func newIssueListCmd(ctx *cmdContext) *cobra.Command {
 	cmd.Flags().IntVar(&page, "page", 0, "쪽 번호 (1부터, 생략 시 1)")
 	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json number,title,state,closedAt,authorFirstTime)")
 	cmd.Flags().BoolVar(&web, "web", false, "API 호출 대신 이슈 목록 웹 페이지를 브라우저로 연다")
-	markFilters(cmd, "state", "assignee", "label", "author", "created-since", "created-until")
+	allowBlank(cmd, "state", "assignee", "label", "author", "created-since", "created-until")
 	return cmd
 }
 
@@ -131,7 +131,7 @@ func newIssueViewCmd(ctx *cmdContext) *cobra.Command {
 			if cmd.Flags().Changed("json") {
 				return printJSON(cmd, issue, jsonFields)
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "#%d %s\n상태: %s\n\n%s\n", issue.Number, issue.Title, issue.State, issue.Body)
+			fmt.Fprintf(cmd.OutOrStdout(), "#%d %s\n상태: %s\n\n%s\n", issue.Number, oneLine(issue.Title), issue.State, printable(issue.Body))
 			return nil
 		},
 	}
@@ -466,7 +466,7 @@ func newIssueStatusCmd(ctx *cmdContext) *cobra.Command {
 	cmd.Flags().StringVar(&filter, "filter", "", "한 구분만 본다 (assigned, created, commented, mentioned, favorite, shared, all)")
 	cmd.Flags().IntVar(&page, "page", 0, "쪽 번호 (1부터 시작, 생략 시 서버 기본값 1)")
 	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 구분 이름만 뽑아 JSON으로 출력 (예: --json assigned,mentioned)")
-	markFilters(cmd, "state", "filter")
+	allowBlank(cmd, "state", "filter")
 	return cmd
 }
 

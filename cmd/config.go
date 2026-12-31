@@ -53,6 +53,8 @@ func newConfigSetCmd() *cobra.Command {
 		Use:   "set <key> <value>",
 		Short: "설정값을 저장한다",
 		Args:  cobra.ExactArgs(2),
+		// 빈 값은 기본값으로 되돌린다.
+		Annotations: map[string]string{blankArgsAnnotation: "true"},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := requireKnownConfigKey(args[0]); err != nil {
 				return err

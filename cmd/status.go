@@ -3,6 +3,8 @@ package cmd
 import (
 	"fmt"
 	"io"
+	"net/url"
+	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/yona-projects/yona-cli/internal/api"
@@ -54,9 +56,23 @@ func newStatusCmd(ctx *cmdContext) *cobra.Command {
 func issueLines(issues []api.IssueSummary) []string {
 	lines := make([]string, 0, len(issues))
 	for _, issue := range issues {
-		lines = append(lines, fmt.Sprintf("#%d\t%s", issue.Number, oneLine(issue.Title)))
+		lines = append(lines, fmt.Sprintf("%s#%d\t%s", projectOf(issue.URL), issue.Number, oneLine(issue.Title)))
 	}
 	return lines
+}
+
+// projectOf는 이슈의 화면 주소(`…/{owner}/{project}/issue/{번호}`)에서 owner/project를 읽는다. 여러 프로젝트의
+// 이슈가 섞인 목록에서 어느 프로젝트의 것인지 알리는 데 쓴다. 모양이 다르면 빈 문자열이다.
+func projectOf(issueURL string) string {
+	u, err := url.Parse(issueURL)
+	if err != nil {
+		return ""
+	}
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	if n := len(parts); n >= 4 && parts[n-2] == "issue" {
+		return parts[n-4] + "/" + parts[n-3]
+	}
+	return ""
 }
 
 func pullRequestLines(prs []api.PullRequest) []string {

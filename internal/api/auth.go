@@ -57,7 +57,7 @@ func postDeviceForm(ctx context.Context, baseURL, path string, form url.Values) 
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
-	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	resp, err := (&http.Client{Timeout: 30 * time.Second, CheckRedirect: checkRedirect}).Do(req)
 	if err != nil {
 		return 0, nil, fmt.Errorf("POST %s 요청 실패: %w", path, err)
 	}
