@@ -296,8 +296,8 @@ func newPREditCmd(ctx *cmdContext) *cobra.Command {
 	cmd.Flags().BoolVar(&removeAssignee, "remove-assignee", false, "담당자 지정을 해제한다")
 	cmd.Flags().StringArrayVar(&addLabels, "add-label", nil, "추가할 라벨 이름 (반복 지정 가능)")
 	cmd.Flags().StringArrayVar(&removeLabels, "remove-label", nil, "제거할 라벨 이름 (반복 지정 가능)")
-	cmd.Flags().StringArrayVar(&addReviewers, "add-reviewer", nil, "리뷰를 요청할 로그인ID (반복 지정 또는 쉼표로 구분)")
-	cmd.Flags().StringArrayVar(&removeReviewers, "remove-reviewer", nil, "리뷰 요청을 취소할 로그인ID (반복 지정 또는 쉼표로 구분)")
+	cmd.Flags().StringArrayVar(&addReviewers, "add-reviewer", nil, "리뷰를 요청할 로그인ID나 팀(조직/팀) (반복 지정 또는 쉼표로 구분)")
+	cmd.Flags().StringArrayVar(&removeReviewers, "remove-reviewer", nil, "리뷰 요청을 취소할 로그인ID나 팀(조직/팀) (반복 지정 또는 쉼표로 구분)")
 	return cmd
 }
 

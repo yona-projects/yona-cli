@@ -57,6 +57,7 @@ func NewRootCmd() *cobra.Command {
 	root.AddCommand(newWikiCmd(ctx))
 	root.AddCommand(newSearchCmd(ctx))
 	root.AddCommand(newOrgCmd(ctx))
+	root.AddCommand(newTeamCmd(ctx))
 	root.AddCommand(newServerCmd(ctx))
 	root.AddCommand(newBrowseCmd(ctx))
 	root.AddCommand(newAdminCmd(ctx))

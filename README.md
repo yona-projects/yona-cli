@@ -117,7 +117,7 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 | `yona pr list [-R <owner/project>] [--state open\|closed\|merged\|all] [--author] [--review-requested] [--label] [--created-since] [--created-until] [--updated-before] [--merged-since] [--merged-until] [--sort updated\|created] [-L N] [--json fields] [--web]` | 목록. 기간 옵션은 이상과 미만(날짜만 쓰면 UTC 0시), `--json`에 `authorFirstTime`을 쓸 수 있다 |
 | `yona pr view <number> [-R ...] [--json fields] [--web]` | 조회 |
 | `yona pr create -R <owner/project> --title <제목> --from <owner/project> --from-branch <브랜치> --to-branch <브랜치>` | 생성(`--from`은 fork 프로젝트를 "owner/project" 형식으로 지정) |
-| `yona pr edit <number> [-R ...] [--title] [--body] [--add-reviewer ID[,ID]] [--remove-reviewer ID[,ID]]` | 제목/본문 수정(생략한 필드는 기존 값 유지) |
+| `yona pr edit <number> [-R ...] [--title] [--body] [--add-reviewer ID[,ID]] [--remove-reviewer ID[,ID]]` | 제목/본문 수정(생략한 필드는 기존 값 유지). 리뷰어에는 팀(`조직/팀`)도 쓸 수 있다 |
 | `yona pr merge <number> [-R ...] [--method merge\|squash\|rebase] [--commit-title] [--commit-message] [--json fields]` | 머지. `--method`를 생략하면 프로젝트의 기본 방식이고, 프로젝트가 허용하지 않은 방식은 서버가 거절한다. `--json`에 `mergedCommitIdTo`, `mergeMethod`를 쓸 수 있다 |
 | `yona pr close <number> [-R ...]` | 닫기 |
 | `yona pr reopen <number> [-R ...]` | 다시 열기 |
@@ -189,6 +189,22 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 | `yona org view <name> [--json fields]` | 조직 조회(소속 프로젝트 포함) |
 | `yona org create <name> [--description] [--json fields]` | 조직 생성(만든 사람이 조직 관리자가 된다) |
 | `yona org edit <name> [--name] [--description] [--json fields]` | 이름이나 설명 수정(지정한 항목만 바뀜, 조직 관리자만). 이름을 바꾸면 소속 프로젝트와 저장소의 주소도 바뀐다 |
+
+### `yona team`
+
+조직의 팀이다. Yona 2.1 이상의 서버가 필요하다. 토큰에는 `read:org`(조회)와 `write:org`(변경) 범위가 있어야 한다.
+
+| 명령 | 설명 |
+|---|---|
+| `yona team list <조직> [--json fields]` | 팀 목록(조직에 속한 사람만) |
+| `yona team view <조직>/<팀> [--json fields]` | 팀, 구성원, 프로젝트 권한 |
+| `yona team create <조직>/<팀> [--description] [--json fields]` | 팀 생성(만든 사람이 담당자가 된다) |
+| `yona team edit <조직>/<팀> [--name] [--description] [--notifications=true\|false] [--all-projects read\|write\|admin\|none]` | 지정한 항목만 수정. `--all-projects`는 비공개 프로젝트까지 조직의 모든 프로젝트를 열며 조직 관리자만 쓴다 |
+| `yona team delete <조직>/<팀> --yes` | 팀 삭제(조직 관리자만) |
+| `yona team member add <조직>/<팀> <로그인ID> [--role member\|maintainer]` | 조직 구성원을 팀에 넣거나 역할 변경. 조직 구성원이 아니면 거절된다 |
+| `yona team member remove <조직>/<팀> <로그인ID>` | 팀에서 빼기 |
+| `yona team project add <조직>/<팀> <프로젝트> --permission read\|write\|admin` | 프로젝트 권한 부여나 변경(그 프로젝트의 관리자만) |
+| `yona team project remove <조직>/<팀> <프로젝트>` | 직접 준 프로젝트 권한 회수 |
 
 ### `yona admin`
 

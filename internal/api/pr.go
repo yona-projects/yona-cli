@@ -59,6 +59,7 @@ type PullRequest struct {
 	Assignees          []UserSummary  `json:"assignees"`
 	Labels             []LabelSummary `json:"labels"`
 	RequestedReviewers []UserSummary  `json:"requestedReviewers"`
+	RequestedTeams     []TeamRef      `json:"requestedTeams"`
 	Approvals          ApprovalState  `json:"approvals"`
 	MergeMethod        string         `json:"mergeMethod"`
 	IsMerging          bool           `json:"isMerging"`
@@ -322,7 +323,7 @@ func (c *Client) AddPullRequestComment(ctx context.Context, owner, project strin
 }
 
 // RequestPullRequestReviewer는 `POST $P/pullrequests/{number}/requestedreviewers`로 사용자 한
-// 명에게 리뷰를 요청한다(본문 `{"reviewer": 로그인 ID}`). 없는 사용자, 후보가 아닌 사람(작성자,
+// 명이나 팀 하나(`조직/팀`)에 리뷰를 요청한다(본문 `{"reviewer": 로그인 ID}`). 없는 사용자, 후보가 아닌 사람(작성자,
 // 프로젝트나 조직에 속하지 않은 사람), 열려 있지 않은 풀 리퀘스트는 400이다.
 func (c *Client) RequestPullRequestReviewer(ctx context.Context, owner, project string, number int64, reviewer string) (*PullRequest, error) {
 	var out PullRequest
@@ -334,10 +335,13 @@ func (c *Client) RequestPullRequestReviewer(ctx context.Context, owner, project 
 }
 
 // CancelPullRequestReviewer는 `DELETE $P/pullrequests/{number}/requestedreviewers/{reviewer}`로
-// 대기 중인 리뷰 요청을 취소한다. 그 사용자가 없으면 404이고 대기 중이 아니면 그대로 성공이다.
+// 대기 중인 리뷰 요청을 취소한다. 팀(`조직/팀`)이면 `…/requestedreviewers/{org}/{team}`이다. 그 사용자나 팀이 없으면 404이고 대기 중이 아니면 그대로 성공이다.
 func (c *Client) CancelPullRequestReviewer(ctx context.Context, owner, project string, number int64, reviewer string) (*PullRequest, error) {
 	var out PullRequest
 	path := pullRequestPath(owner, project, number) + "/requestedreviewers/" + url.PathEscape(reviewer)
+	if i := strings.LastIndex(reviewer, "/"); i > 0 {
+		path = pullRequestPath(owner, project, number) + "/requestedreviewers/" + url.PathEscape(reviewer[:i]) + "/" + url.PathEscape(reviewer[i+1:])
+	}
 	if err := c.DoJSON(ctx, http.MethodDelete, path, nil, &out); err != nil {
 		return nil, err
 	}
