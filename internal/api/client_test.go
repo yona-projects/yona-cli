@@ -37,8 +37,7 @@ func TestDoJSON_MarshalsRequestBody(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		data, _ := io.ReadAll(r.Body)
 		gotBody = string(data)
-		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write([]byte(`{}`))
+		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer server.Close()
 

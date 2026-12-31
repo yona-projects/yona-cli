@@ -104,7 +104,7 @@ func describeDeviceError(path string, status int, data []byte) error {
 	if e.Code != "" {
 		return fmt.Errorf("POST %s: %s: %s", path, textsafe.Printable(e.Code), textsafe.Printable(e.Description))
 	}
-	return fmt.Errorf("POST %s: HTTP %d: %s", path, status, textsafe.Printable(strings.TrimSpace(string(data))))
+	return fmt.Errorf("POST %s: HTTP %d: %s", path, status, shorten(textsafe.Printable(strings.TrimSpace(string(data)))))
 }
 
 // maybeIssued는 토큰을 만든 답을 받지 못했을 수 있을 때의 안내다.

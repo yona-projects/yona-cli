@@ -238,9 +238,15 @@ type Login struct{ User, Token string }
 func FetchBranch(ctx context.Context, stdout, stderr interface{ Write([]byte) (int, error) }, remoteURL, branch string, login *Login) error {
 	args := []string{"fetch", remoteURL, "refs/heads/" + branch}
 	if login != nil {
+		at, err := url.Parse(remoteURL)
+		if err != nil || at.Host == "" {
+			return fmt.Errorf("복제 주소를 해석할 수 없습니다")
+		}
+		// 이 서버에만 건다. git은 이 설정을 하위 모듈과, 넘겨진 다른 호스트에도 쓰므로 호스트를 정하지 않으면 토큰이 샌다
+		key := "credential." + at.Scheme + "://" + at.Host + ".helper="
 		// 토큰은 명령줄이나 주소가 아니라 환경 변수로 넘긴다. 빈 도우미가 저장된 토큰을 쓰는 도우미를 끊는다
 		helper := `!f() { test "$1" = get && printf 'username=%s\npassword=%s\n' "$YONA_FETCH_USER" "$YONA_FETCH_TOKEN"; }; f`
-		args = append([]string{"-c", "credential.helper=", "-c", "credential.helper=" + helper}, args...)
+		args = append([]string{"-c", key, "-c", key + helper}, args...)
 	}
 	cmd := exec.CommandContext(ctx, "git", args...)
 	if login != nil {

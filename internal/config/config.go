@@ -248,6 +248,7 @@ func (c *Config) SetHostUser(server, token, user string) {
 // 서버가 여럿이면 하위 경로가 가장 길게 맞는 서버이다. 경로를 받지 못했는데 서버가 여럿이면 다른 서버에 토큰을 보내지 않도록
 // 찾지 못한 것으로 답하고, ambiguous에 그 서버들을 돌려준다.
 func (c *Config) LookupCredential(protocol, host, path string) (found Credential, ambiguous []string) {
+	path, _, _ = strings.Cut(path, "/info/") // LFS는 `프로젝트.git/info/lfs`로 묻는다
 	path = strings.Trim(path, "/") + "/"
 	origin := func(scheme, host string) string {
 		scheme, host = strings.ToLower(scheme), strings.ToLower(host)
@@ -264,6 +265,10 @@ func (c *Config) LookupCredential(protocol, host, path string) (found Credential
 		}
 		base := strings.Trim(u.Path, "/") + "/"
 		if path != "/" && base != "/" && !strings.HasPrefix(path, base) {
+			continue
+		}
+		// 하위 경로를 떼고 소유자와 프로젝트가 남지 않으면 그 서버의 것이 아니라 소유자의 이름이 하위 경로와 같은 것이다
+		if rest := strings.Trim(strings.TrimPrefix(path, base), "/"); path != "/" && base != "/" && !strings.Contains(rest, "/") {
 			continue
 		}
 		bases[base] = true

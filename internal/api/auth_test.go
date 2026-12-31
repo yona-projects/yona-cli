@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -191,4 +192,10 @@ func TestPollDeviceToken_ForgetsFailureAfterAnswer(t *testing.T) {
 	defer server.Close()
 	_, err := PollDeviceToken(context.Background(), server.URL, &DeviceCode{DeviceCode: "d", Interval: 5, ExpiresIn: 60}, func(time.Duration) {}, nil)
 	assert.Equal(t, ErrDeviceExpired, err)
+}
+
+func TestDeviceErrors_AreShort(t *testing.T) {
+	err := describeDeviceError("/x", 502, []byte(strings.Repeat("가", 5000)))
+	assert.Less(t, len([]rune(err.Error())), 700)
+	assert.ErrorContains(t, err, "HTTP 502")
 }

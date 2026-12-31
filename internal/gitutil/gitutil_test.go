@@ -3,7 +3,10 @@ package gitutil
 import (
 	"context"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -251,4 +254,33 @@ func TestCheckout_KeepsLocalCommits(t *testing.T) {
 	assert.Equal(t, mine, git("rev-parse", "pr-7"))
 	require.NoError(t, checkout(true))
 	assert.Equal(t, git("rev-parse", "feature"), git("rev-parse", "pr-7"))
+}
+
+// 이 호출에만 준 토큰은 그 서버에만 보낸다. 넘겨지는 다른 호스트나 하위 모듈의 호스트가 물어도 주지 않는다.
+func TestFetchBranch_GivesTokenOnlyToServer(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "gitconfig"))
+	t.Setenv("GIT_TERMINAL_PROMPT", "0")
+	t.Chdir(t.TempDir())
+	require.NoError(t, exec.Command("git", "init", "-q").Run())
+	var leaked []string
+	stranger := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, secret, ok := r.BasicAuth(); ok {
+			leaked = append(leaked, secret)
+		}
+		w.Header().Set("WWW-Authenticate", `Basic realm="x"`)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	t.Cleanup(stranger.Close)
+	// 인증을 묻지 않고 바로 넘긴다. 먼저 물으면 git은 이미 받은 토큰을 다른 호스트에 보내지 않아 새지 않는다
+	asked := 0
+	elsewhere := strings.Replace(stranger.URL, "127.0.0.1", "localhost", 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked++
+		http.Redirect(w, r, elsewhere+r.URL.RequestURI(), http.StatusFound)
+	}))
+	t.Cleanup(server.Close)
+	err := FetchBranch(context.Background(), io.Discard, io.Discard, server.URL+"/acme/web", "x", &Login{User: "jiho", Token: "SECRET"})
+	assert.Error(t, err)
+	assert.NotZero(t, asked)
+	assert.Empty(t, leaked)
 }

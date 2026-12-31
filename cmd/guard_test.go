@@ -496,8 +496,12 @@ func TestLongOperations_WaitForServer(t *testing.T) {
 	original := api.Timeout
 	api.Timeout = 50 * time.Millisecond
 	t.Cleanup(func() { api.Timeout = original })
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(150 * time.Millisecond)
+		if strings.HasSuffix(r.URL.Path, "/projects/b") && r.Method == http.MethodDelete {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		_, _ = w.Write([]byte(`{"imported":["A"],"failed":[],"number":5,"result":{},"file":{},"merged":true,"state":"merged"}`))
 	}))
 	t.Cleanup(server.Close)
@@ -1087,8 +1091,8 @@ func TestBackupImport_ExplainsWhatWasNotRestored(t *testing.T) {
 		has, hasNo []string
 	}{
 		{`{"imported":["N4USER"],"failed":[],"aborted":true}`, []string{"끝까지 읽지 못했습니다", "옛 데이터"}, []string{"비어 있"}},
-		{`{"imported":["N4USER"],"failed":["ISSUE"],"aborted":true}`, []string{"끝까지 읽지 못했습니다", "비어 있", "ISSUE"}, nil},
-		{`{"imported":["N4USER"],"failed":["ISSUE"],"aborted":false}`, []string{"비어 있", "ISSUE"}, []string{"옛 데이터"}},
+		{`{"imported":["N4USER"],"failed":["ISSUE"],"aborted":true}`, []string{"끝까지 읽지 못했습니다", "비어 있거나 옛 데이터", "ISSUE"}, nil},
+		{`{"imported":["N4USER"],"failed":["ISSUE"],"aborted":false}`, []string{"비어 있거나 옛 데이터", "ISSUE"}, []string{"끝까지"}},
 		{`{"imported":[],"failed":[],"aborted":false}`, []string{"가져온 테이블이 없습니다"}, nil},
 	} {
 		server, _ := newTeamServer(t, map[string]string{"POST /admin/import": c.answer})
@@ -1132,7 +1136,7 @@ func TestChanges_RejectAnswersThatDidNothing(t *testing.T) {
 	for _, body := range []string{"", "<html>login</html>", `{}`, `{"message":"maintenance"}`} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) }))
 		all := [][]string{{"team", "create", "acme/ux"}, {"admin", "backup", "import", file}}
-		if strings.HasPrefix(body, "<") {
+		{
 			all = append(all, []string{"team", "delete", "acme/ux", "--yes"}, []string{"project", "delete", "a/b", "--yes"})
 		}
 		for _, args := range all {
@@ -1251,7 +1255,7 @@ func TestPRCheckout_UsesGivenTokenForGit(t *testing.T) {
 // 서버가 변경을 아직 계산하지 않았거나 할 수 없는 것을 변경이 없는 것으로 알리지 않는다.
 func TestPRDiff_TellsWhenChangesAreUnknown(t *testing.T) {
 	isolateConfigDir(t)
-	for detail, unknown := range map[string]bool{`"mergedCommitIdFrom":null,"mergedCommitIdTo":null`: true, `"mergedCommitIdFrom":"a","mergedCommitIdTo":"a"`: false} {
+	for detail, unknown := range map[string]bool{`"mergedCommitIdFrom":null,"mergedCommitIdTo":null`: true, `"mergedCommitIdFrom":"a","mergedCommitIdTo":null`: true, `"isConflict":true,"mergedCommitIdFrom":"a","mergedCommitIdTo":"a"`: true, `"mergedCommitIdFrom":"a","mergedCommitIdTo":"a"`: false} {
 		server, _ := newTeamServer(t, map[string]string{"GET /owners/a/projects/b/pullrequests/5/files": `{"files":[]}`, "GET /owners/a/projects/b/pullrequests/5": `{"number":5,` + detail + `}`})
 		for _, extra := range [][]string{nil, {"--json", "path"}} {
 			_, err := runCLI(t, "", append([]string{"pr", "diff", "5", "-R", "a/b", "--server", server.URL, "--token", "t"}, extra...)...)

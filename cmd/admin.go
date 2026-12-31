@@ -82,13 +82,14 @@ func newAdminBackupImportCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			// 서버는 테이블마다 비운 것을 확정한 뒤 채운다. 채우다 되돌린 테이블은 옛 데이터가 아니라 비어 있다.
+			// 서버는 테이블마다 비운 것을 확정한 뒤 채운다. 채우다 되돌린 테이블은 비어 있고, 비우지 못한 테이블은 옛 데이터가
+			// 남아 있다. 응답은 둘을 가리지 않는다.
 			var problems []string
 			if result.Aborted {
 				problems = append(problems, "백업 파일이 깨져 끝까지 읽지 못했습니다")
 			}
 			if len(result.Failed) > 0 {
-				problems = append(problems, "다음 테이블은 가져오지 못해 지금 비어 있습니다: "+strings.Join(result.Failed, ", "))
+				problems = append(problems, "다음 테이블은 가져오지 못해 비어 있거나 옛 데이터가 남아 있습니다: "+strings.Join(result.Failed, ", "))
 			}
 			if result.Aborted {
 				problems = append(problems, "가져온 테이블에도 여기에도 없는 테이블은 옛 데이터 그대로입니다")

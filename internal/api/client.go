@@ -155,9 +155,7 @@ func (e *APIError) Error() string {
 		body = parsed.Message
 	}
 	body = textsafe.Printable(body)
-	if runes := []rune(body); len(runes) > 500 {
-		body = string(runes[:500]) + "..."
-	}
+	body = shorten(body)
 	if body == "" {
 		return fmt.Sprintf("%s %s: HTTP %d", e.Method, e.Path, e.StatusCode)
 	}
@@ -213,6 +211,14 @@ func (c *Client) RawRequest(ctx context.Context, method, path string, body io.Re
 	return resp, data, nil
 }
 
+// shorten은 오류에 싣는 응답을 500자까지 줄인다. 앞단의 서버는 긴 HTML로 답하기도 한다.
+func shorten(body string) string {
+	if runes := []rune(body); len(runes) > 500 {
+		return string(runes[:500]) + "..."
+	}
+	return body
+}
+
 // Failed는 성공(2xx)이 아닌 상태다. Location이 없는 3xx는 http.Client가 넘김으로 보지 않고 그대로 돌려주는데, 아무것도 처리되지
 // 않은 것이므로 실패로 본다.
 func Failed(status int) bool { return status < 200 || status > 299 }
@@ -238,20 +244,20 @@ func (c *Client) DoJSON(ctx context.Context, method, path string, reqBody interf
 	if Failed(resp.StatusCode) {
 		return &APIError{Method: method, Path: path, StatusCode: resp.StatusCode, Body: string(data)}
 	}
+	if out == nil {
+		// 답을 읽지 않는 요청(삭제)에 서버는 204로 답한다. 앞단의 서버나 다른 서버가 아무것도 하지 않고 답한 200과 가린다
+		if resp.StatusCode != http.StatusNoContent {
+			return fmt.Errorf("%s %s에 서버가 HTTP %d로 답해 처리되었는지 알 수 없습니다. 서버의 주소와 앞단의 서버를 확인하세요", method, path, resp.StatusCode)
+		}
+		return nil
+	}
 	return decode(method, path, data, out)
 }
 
 // decode는 성공한 답을 out에 읽는다. 앞단의 서버나 다른 서버가 아무것도 하지 않고 200으로 답한 것을 성공으로 알리지 않도록,
-// out이 있는데 비어 있거나 JSON이 아니거나 out의 항목이 하나도 없으면 오류다. out이 nil이면 답은 버리지만 비어 있거나 JSON이어야 한다.
+// out이 있는데 비어 있거나 JSON이 아니거나 out의 항목이 하나도 없으면 오류다.
 func decode(method, path string, data []byte, out interface{}) error {
-	empty := len(bytes.TrimSpace(data)) == 0
-	if out == nil {
-		if empty || json.Valid(data) {
-			return nil
-		}
-		return fmt.Errorf("%s %s 응답이 Yona의 것이 아닙니다. 서버의 주소와 앞단의 서버를 확인하세요", method, path)
-	}
-	if empty {
+	if len(bytes.TrimSpace(data)) == 0 {
 		return fmt.Errorf("%s %s 응답이 비어 있어 처리되었는지 알 수 없습니다. 서버의 주소와 앞단의 서버를 확인하세요", method, path)
 	}
 	if err := json.Unmarshal(data, out); err != nil {
