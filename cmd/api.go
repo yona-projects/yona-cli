@@ -58,7 +58,7 @@ func newAPICmd(ctx *cmdContext) *cobra.Command {
 			for _, h := range headers {
 				k, v, ok := strings.Cut(h, ":")
 				if !ok || strings.TrimSpace(k) == "" {
-					return fmt.Errorf(`--header 값은 "Key: Value" 형식이어야 합니다 (입력값: %q)`, h)
+					return fmt.Errorf(`--header 값은 "Key: Value" 형식이어야 합니다`) // 인증 헤더일 수 있어 값을 보이지 않는다
 				}
 				name := http.CanonicalHeaderKey(strings.TrimSpace(k))
 				if _, given := reqHeaders[name]; given {
@@ -162,7 +162,7 @@ func buildAPIRequestBody(fields []string, inputFile string, cmd *cobra.Command) 
 	for _, f := range fields {
 		k, v, ok := strings.Cut(f, "=")
 		if !ok || strings.TrimSpace(k) == "" {
-			return nil, fmt.Errorf(`--field 값은 "key=value" 형식이어야 합니다 (입력값: %q)`, f)
+			return nil, fmt.Errorf(`--field 값은 "key=value" 형식이어야 합니다`)
 		}
 		if _, repeated := obj[k]; repeated {
 			return nil, fmt.Errorf("--field %s을(를) 두 번 주었습니다. 목록은 --input으로 보내세요", k)

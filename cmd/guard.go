@@ -131,6 +131,9 @@ func run(root *cobra.Command) error {
 	return nil
 }
 
+// withTokenHint는 토큰을 --with-token의 값으로 적었을 때의 안내다. 적은 값은 토큰이므로 보이지 않는다.
+const withTokenHint = "--with-token은 값을 받지 않고 표준입력에서 토큰을 읽습니다. 직접 주려면 --token <값>을 쓰세요"
+
 // cobraErrors는 Cobra와 pflag가 영어로 알리는 입력 오류와 그 우리말이다.
 var cobraErrors = []struct {
 	pattern *regexp.Regexp
@@ -142,6 +145,7 @@ var cobraErrors = []struct {
 	{regexp.MustCompile(`^unknown shorthand flag: .* in (.*)$`), "없는 옵션입니다: $1"},
 	{regexp.MustCompile(`^bad flag syntax: (.*)$`), "옵션을 잘못 적었습니다: $1"},
 	{regexp.MustCompile(`^flag needs an argument: (?:'.*' in )?(.*)$`), "옵션에 값이 없습니다: $1"},
+	{regexp.MustCompile(`^invalid argument .* for "--with-token" flag: .*$`), withTokenHint},
 	{regexp.MustCompile(`^invalid argument (".*") for "(.*)" flag: .*$`), "옵션의 값이 틀렸습니다: $2 (입력값: $1)"},
 	{regexp.MustCompile(`(?s)^unknown command (".*?") for "(.*?)"(?:\n\nDid you mean this\?\n(.*))?$`), "${1}은(는) ${2}에 없는 명령입니다. $2 --help로 쓸 수 있는 명령을 볼 수 있습니다"},
 }
@@ -276,6 +280,9 @@ func spacedSwitch(cmd *cobra.Command, args []string) error {
 // noArguments는 인자를 받지 않는 명령의 확인이다. cobra.NoArgs는 남는 인자를 모르는 명령이라고 알린다.
 func noArguments(cmd *cobra.Command, args []string) error {
 	if len(args) > 0 {
+		if reading := cmd.Flags().Lookup("with-token"); reading != nil && reading.Changed {
+			return errors.New(withTokenHint)
+		}
 		if err := misreadJSON(cmd, args); err != nil {
 			return err
 		}
@@ -348,7 +355,8 @@ func rejectBlankFlags(cmd *cobra.Command) error {
 			return
 		}
 		if f.Name == "json" {
-			if f.Value.Type() == "string" && len(splitFields(f.Value.String())) == 0 {
+			// 이름을 빠뜨려 뒤의 `--token=...`을 이름으로 읽었을 수 있으므로 적은 것을 보이지 않는다
+			if f.Value.Type() == "string" && (len(splitFields(f.Value.String())) == 0 || strings.HasPrefix(f.Value.String(), "-")) {
 				found = noJSONNames(f.Annotations[jsonNamesAnnotation])
 			} else if f.Value.Type() == "string" {
 				names := slices.DeleteFunc(splitFields(f.Value.String()), func(name string) bool { return slices.Contains(f.Annotations[jsonHiddenAnnotation], name) })
