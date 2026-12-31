@@ -80,7 +80,7 @@ func TestPollDeviceToken_WaitsThroughPendingAndSlowDown(t *testing.T) {
 	assert.Equal(t, "urn:ietf:params:oauth:grant-type:device_code", gotGrant)
 	assert.Equal(t, "dev123", gotDevice)
 	assert.Equal(t, "yona_pat_abc", token.AccessToken)
-	assert.Equal(t, "repo read:org", token.Scope)
+	assert.Equal(t, "repo read:org", *token.Scope)
 	assert.Equal(t, []time.Duration{5 * time.Second, 5 * time.Second, 10 * time.Second}, sleeps, "첫 호출 전 간격, pending 뒤 간격, slow_down 뒤에는 5초 늘린 간격")
 }
 

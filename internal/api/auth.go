@@ -42,7 +42,8 @@ type DeviceCode struct {
 type DeviceToken struct {
 	AccessToken string `json:"access_token"`
 	TokenType   string `json:"token_type"`
-	Scope       string `json:"scope"`
+	// Scope는 받은 범위이다. 서버가 답하지 않으면 nil이고 요청한 대로 받은 것이다(RFC 6749 5.1절).
+	Scope *string `json:"scope"`
 }
 
 // deviceError는 기기 인증 경로가 400에 담아 주는 RFC 8628 오류다.

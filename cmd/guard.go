@@ -134,8 +134,8 @@ func run(root *cobra.Command) error {
 	return nil
 }
 
-// tokenShape는 Yona가 만든 토큰의 모양이다.
-var tokenShape = regexp.MustCompile(`yona_pat_\w+`)
+// tokenShape는 Yona가 만든 개인용 토큰, OAuth 액세스 토큰, 갱신 토큰의 모양이다.
+var tokenShape = regexp.MustCompile(`yona_(?:pat|oat|ort)_[\w-]+`)
 
 // maskTokens는 err의 글에 든 토큰을 가린다. 오류는 틀리게 적은 것을 되풀이해 보이는데, 그 자리에 토큰을 적었으면 CI의 기록에 남는다. 새 토큰은
 // 모양으로, 모양이 없는 옛 토큰은 저장한 로그인과 환경 변수의 값으로 알아본다. 토큰이 없으면 err 그대로이다.

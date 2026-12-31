@@ -181,9 +181,12 @@ func deviceLogin(cmd *cobra.Command, server, scopes string, noBrowser bool) (str
 	if err != nil {
 		return "", err
 	}
-	granted := strings.Fields(strings.ReplaceAll(token.Scope, ",", " "))
+	if token.Scope == nil {
+		return token.AccessToken, nil
+	}
+	granted := strings.Fields(strings.ReplaceAll(*token.Scope, ",", " "))
 	missing := slices.DeleteFunc(strings.Fields(scope), func(asked string) bool { return slices.Contains(granted, asked) })
-	if len(granted) > 0 && len(missing) > 0 { // 서버는 승인한 사람이 가질 수 없는 범위를 뺀다
+	if len(missing) > 0 { // 서버는 승인한 사람이 가질 수 없는 범위를 뺀다
 		fmt.Fprintf(cmd.ErrOrStderr(), "! 요청한 범위 가운데 받지 못한 것이 있습니다: %s. 승인한 사람이 가질 수 있는 범위만 받습니다.\n", oneLine(strings.Join(missing, " ")))
 	}
 	return token.AccessToken, nil

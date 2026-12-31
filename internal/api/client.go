@@ -220,6 +220,10 @@ func (c *Client) RawRequest(ctx context.Context, method, path string, body io.Re
 		return nil, nil, err
 	}
 	for k, v := range headers {
+		if strings.EqualFold(k, "Host") { // net/http는 머리글의 Host를 보내지 않는다
+			req.Host = v
+			continue
+		}
 		req.Header.Set(k, v)
 	}
 
