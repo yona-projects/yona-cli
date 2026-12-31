@@ -133,6 +133,7 @@ func newAuthLoginCmd(ctx *cmdContext) *cobra.Command {
 				return err
 			}
 			fmt.Fprintf(out, "✓ %s 서버에 %s(으)로 로그인했습니다.\n", server, nameText(user.LoginID))
+			tellEnvironment(cmd)
 
 			if _, err := credentialKeys(server); err != nil && !noGitSetup {
 				fmt.Fprintf(cmd.ErrOrStderr(), "! %v\n", err) // 나중에 설정해도 되지 않는 서버이다
@@ -229,12 +230,20 @@ func newAuthStatusCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			tellEnvironment(cmd)
 			if len(cfg.Hosts) == 0 {
-				fmt.Fprintln(cmd.OutOrStdout(), "로그인된 yona 서버가 없습니다. 'yona auth login'을 실행하세요.")
-				return nil
+				return config.ErrNoHost
+			}
+			servers := slices.Sorted(maps.Keys(cfg.Hosts))
+			if *ctx.server != "" {
+				server := config.CleanAddress(*ctx.server)
+				if _, ok := cfg.Hosts[server]; !ok {
+					return fmt.Errorf("%s 서버에는 로그인하지 않았습니다", server)
+				}
+				servers = []string{server}
 			}
 
-			for _, server := range slices.Sorted(maps.Keys(cfg.Hosts)) {
+			for _, server := range servers {
 				host := cfg.Hosts[server]
 				marker := "  "
 				if server == cfg.CurrentHost {
@@ -250,6 +259,15 @@ func newAuthStatusCmd(ctx *cmdContext) *cobra.Command {
 		},
 	}
 	return cmd
+}
+
+// tellEnvironment는 저장된 로그인보다 먼저 쓰는 환경 변수가 있으면 알린다.
+func tellEnvironment(cmd *cobra.Command) {
+	for _, name := range []string{config.TokenEnvVar, config.ServerEnvVar} {
+		if os.Getenv(name) != "" {
+			fmt.Fprintf(cmd.ErrOrStderr(), "! %s가 있어 저장된 로그인보다 먼저 씁니다.\n", name)
+		}
+	}
 }
 
 func maskToken(token string) string {

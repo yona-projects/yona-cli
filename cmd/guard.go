@@ -150,6 +150,14 @@ func guardGroups(cmd *cobra.Command) {
 	if len(cmd.Commands()) == 0 {
 		if cmd.Args == nil {
 			cmd.Args = noArguments
+			return
+		}
+		check := cmd.Args
+		cmd.Args = func(cmd *cobra.Command, args []string) error {
+			if check(cmd, args) != nil {
+				return fmt.Errorf("인자의 수가 맞지 않습니다(준 것: %d개, 사용법: %s)", len(args), cmd.UseLine())
+			}
+			return nil
 		}
 		return
 	}

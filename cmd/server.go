@@ -33,7 +33,7 @@ func newServerListCmd(ctx *cmdContext) *cobra.Command {
 				return err
 			}
 			if len(cfg.Hosts) == 0 {
-				fmt.Fprintln(cmd.OutOrStdout(), "로그인된 yona 서버가 없습니다. 'yona auth login'을 실행하세요.")
+				fmt.Fprintln(cmd.OutOrStdout(), "로그인된 yona 서버가 없습니다. 'yona auth login --server https://yona.example.com'처럼 로그인하세요.")
 				return nil
 			}
 			// auth status와 동일한 마스킹 방식(maskToken)을 재사용한다.

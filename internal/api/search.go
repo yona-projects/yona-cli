@@ -16,19 +16,20 @@ type SearchAuthor struct {
 
 // SearchItem은 검색 결과 한 항목(`SearchItem`)이다. 어떤 필드가 채워지는지는 검색 종류에 따라
 // 다르다. 이슈는 Number, Title, URL, Project(`소유자/이름`), Author, CreatedAt이고, 프로젝트는
-// Owner, Name, Overview, CreatedAt이다.
+// Owner, Name, Overview, OriginalProject(포크의 원본), CreatedAt이다.
 type SearchItem struct {
-	Number    *int64        `json:"number,omitempty"`
-	Title     string        `json:"title,omitempty"`
-	URL       string        `json:"url,omitempty"`
-	Snippets  []string      `json:"snippets,omitempty"`
-	Project   string        `json:"project,omitempty"`
-	Author    *SearchAuthor `json:"author,omitempty"`
-	CreatedAt string        `json:"createdAt,omitempty"`
-	LoginID   string        `json:"loginId,omitempty"`
-	Name      string        `json:"name,omitempty"`
-	Owner     string        `json:"owner,omitempty"`
-	Overview  string        `json:"overview,omitempty"`
+	Number          *int64              `json:"number,omitempty"`
+	Title           string              `json:"title,omitempty"`
+	URL             string              `json:"url,omitempty"`
+	Snippets        []string            `json:"snippets,omitempty"`
+	Project         string              `json:"project,omitempty"`
+	Author          *SearchAuthor       `json:"author,omitempty"`
+	CreatedAt       string              `json:"createdAt,omitempty"`
+	LoginID         string              `json:"loginId,omitempty"`
+	Name            string              `json:"name,omitempty"`
+	Owner           string              `json:"owner,omitempty"`
+	Overview        string              `json:"overview,omitempty"`
+	OriginalProject *OriginalProjectRef `json:"originalProject,omitempty"`
 }
 
 // SearchPage는 사이트 전체 검색(`GET /search`)의 응답 `SearchResponse`다. SearchType은 서버가

@@ -115,7 +115,7 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 | `yona issue close <number> [-R ...]` | 닫기 |
 | `yona issue reopen <number> [-R ...]` | 다시 열기 |
 | `yona issue transfer <number> [-R ...] --to <owner/project>` | 다른 프로젝트로 이동 |
-| `yona issue status [--state] [--filter] [--page] [--json fields]` | 담당/작성/댓글단/멘션된/즐겨찾기한/공유받은 이슈 현황. 모든 쪽을 읽으며 `--page`를 주면 그 쪽(10건)만 본다 |
+| `yona issue status [--state] [--filter] [--page] [--json fields]` | 담당/작성/댓글단/멘션된/즐겨찾기한/공유받은 이슈 현황. 모든 쪽을 읽으며 `--page`를 주면 그 쪽(10건)만 본다. `--filter all`은 댓글단 이슈와 공유받은 이슈를 뺀다 |
 
 ### `yona pr`
 

@@ -60,7 +60,7 @@ func newSearchIssuesCmd(ctx *cmdContext) *cobra.Command {
 	}
 	cmd.Flags().IntVar(&page, "page", 0, "쪽 번호 (1부터, 생략 시 1, 한 쪽은 20개)")
 	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json number,title,project)")
-	searchNames(cmd, "number", "title", "url", "snippets", "project", "author", "createdAt")
+	setJSONNames(cmd, "number", "title", "url", "snippets", "project", "author", "createdAt")
 	return cmd
 }
 
@@ -98,7 +98,7 @@ func newSearchProjectsCmd(ctx *cmdContext) *cobra.Command {
 	}
 	cmd.Flags().IntVar(&page, "page", 0, "쪽 번호 (1부터, 생략 시 1, 한 쪽은 20개)")
 	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json owner,name)")
-	searchNames(cmd, "owner", "name", "overview", "createdAt")
+	setJSONNames(cmd, "owner", "name", "overview", "originalProject", "createdAt")
 	return cmd
 }
 
@@ -137,7 +137,7 @@ func newSearchPullRequestsCmd(ctx *cmdContext) *cobra.Command {
 	cmd.Flags().StringVar(&state, "state", "", "상태로 필터링 (all, open, closed, 생략 시 서버 기본값)")
 	cmd.Flags().IntVar(&page, "page", 0, "쪽 번호 (1부터, 생략 시 1, 한 쪽은 20개)")
 	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json number,title,state)")
-	jsonNames(cmd, api.PullRequest{})
+	jsonNames(cmd, api.PullRequest{}, "authorFirstTime")
 	allowBlank(cmd, "state")
 	return cmd
 }

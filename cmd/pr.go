@@ -164,7 +164,7 @@ func newPRViewCmd(ctx *cmdContext) *cobra.Command {
 	}
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (생략 시 현재 디렉터리의 git origin remote로 자동감지)`)
 	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json number,title,state)")
-	jsonNames(cmd, api.PullRequest{})
+	jsonNames(cmd, api.PullRequest{}, "authorFirstTime")
 	cmd.Flags().BoolVar(&web, "web", false, "API 호출 대신 풀 리퀘스트 웹 페이지를 브라우저로 연다")
 	return cmd
 }
@@ -408,7 +408,7 @@ func newPRMergeCmd(ctx *cmdContext) *cobra.Command {
 	cmd.Flags().StringVar(&commitTitle, "commit-title", "", "병합 커밋(스쿼시)의 제목")
 	cmd.Flags().StringVar(&commitMessage, "commit-message", "", "병합 커밋(스쿼시)의 본문")
 	cmd.Flags().StringVar(&jsonFields, "json", "", "병합한 풀 리퀘스트에서 콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json state,mergeMethod,mergedCommitIdTo)")
-	jsonNames(cmd, api.PullRequest{})
+	jsonNames(cmd, api.PullRequest{}, "authorFirstTime")
 	return cmd
 }
 
@@ -698,6 +698,13 @@ func newPRCheckoutCmd(ctx *cmdContext) *cobra.Command {
 			pr, err := client.GetPullRequest(cmd.Context(), owner, project, number)
 			if err != nil {
 				return err
+			}
+			target, err := client.GetProject(cmd.Context(), owner, project)
+			if err != nil {
+				return err
+			}
+			if target.VCS != "" && !strings.EqualFold(target.VCS, "GIT") {
+				return fmt.Errorf("pr checkout은 Git 저장소만 받습니다. 이 프로젝트는 %s입니다", target.VCS)
 			}
 			remoteURL, branch, localBranch, err := planCheckout(pr, client.BaseURL, number)
 			if err != nil {

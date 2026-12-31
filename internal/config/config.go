@@ -344,7 +344,7 @@ func (c *Config) UseHost(server string) error {
 }
 
 // ErrNoHost는 로그인된 서버가 하나도 없을 때 반환된다.
-var ErrNoHost = fmt.Errorf("로그인된 yona 서버가 없습니다 — 먼저 'yona auth login'을 실행하세요")
+var ErrNoHost = fmt.Errorf("로그인된 yona 서버가 없습니다 — 먼저 'yona auth login --server https://yona.example.com'처럼 로그인하세요")
 
 // Environment는 환경 변수의 값이다. 정하지 않았으면 빈 문자열이고, 정했지만 비어 있으면 오류다. 비밀 값이
 // 빠진 CI가 저장된 전권 토큰이나 다른 서버로 조용히 넘어가지 않게 한다.

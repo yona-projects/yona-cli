@@ -177,10 +177,15 @@ func newIssueCreateCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			// 라벨 이름이 틀렸을 때 이슈만 덩그러니 만들어지지 않도록 이슈를 만들기 전에 번호로 바꾼다.
+			// 담당자나 라벨이 틀렸을 때 이슈만 만들어지고 알림이 가지 않도록 만들기 전에 확인한다.
+			if assignee != "" {
+				if err := client.CheckAssignable(cmd.Context(), owner, project, assignee); err != nil {
+					return err
+				}
+			}
 			var labelIDs []int64
 			if len(labels) > 0 {
-				labelIDs, err = client.ResolveLabelIDs(cmd.Context(), owner, project, labels)
+				labelIDs, err = client.ResolveIssueLabels(cmd.Context(), owner, project, labels)
 				if err != nil {
 					return err
 				}
@@ -507,9 +512,14 @@ func newIssueStatusCmd(ctx *cmdContext) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&state, "state", "", "상태로 거름 (open, closed, all, 생략 시 open)")
-	cmd.Flags().StringVar(&filter, "filter", "", "한 구분만 본다 (assigned, created, commented, mentioned, favorite, shared, all)")
+	cmd.Flags().StringVar(&filter, "filter", "", "한 구분만 본다 (assigned, created, commented, mentioned, favorite, shared, all. all은 댓글단 이슈와 공유받은 이슈를 뺀다)")
 	cmd.Flags().IntVar(&page, "page", 0, "이 쪽만 본다 (1부터 시작, 한 쪽은 10건. 생략하면 모두 읽는다)")
 	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 구분 이름만 뽑아 JSON으로 출력 (예: --json assigned,mentioned)")
+	names := []string{"all"}
+	for _, section := range issueStatusSections {
+		names = append(names, section.Filter)
+	}
+	setJSONNames(cmd, names...)
 	allowBlank(cmd, "state", "filter")
 	return cmd
 }

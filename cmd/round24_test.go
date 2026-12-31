@@ -146,6 +146,8 @@ func TestPRCheckout_UsesSavedTokenWithoutGitSetup(t *testing.T) {
 	var password string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
+		case strings.HasSuffix(r.URL.Path, "/projects/web"):
+			_, _ = w.Write([]byte(`{"vcs":"GIT"}`))
 		case strings.HasSuffix(r.URL.Path, "/pullrequests/7"):
 			fmt.Fprint(w, `{"number":7,"fromProject":{"owner":"acme","name":"web"},"fromBranch":"feature"}`)
 		case strings.HasSuffix(r.URL.Path, "/v1/user"):

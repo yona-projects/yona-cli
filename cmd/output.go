@@ -21,7 +21,7 @@ import (
 
 // parseNumberArg는 이슈/PR 번호 인자를 파싱한다.
 func parseNumberArg(arg string) (int64, error) {
-	n, err := strconv.ParseInt(arg, 10, 64)
+	n, err := strconv.ParseInt(strings.TrimPrefix(arg, "#"), 10, 64) // 목록은 #12로 보인다
 	if err != nil {
 		return 0, fmt.Errorf("번호는 숫자여야 합니다 (입력값: %q)", arg)
 	}
@@ -121,12 +121,13 @@ func escapeInvisible(encoded string) string {
 const jsonNamesAnnotation = "yona_json_names"
 
 // jsonNames는 `--json`이 받는 이름을 item의 항목으로 정한다. 다른 이름은 요청을 보내기 전에 거절한다([rejectBlankFlags]).
-func jsonNames(cmd *cobra.Command, item interface{}) {
-	_ = cmd.Flags().SetAnnotation("json", jsonNamesAnnotation, api.FieldNames(reflect.TypeOf(item)))
+// without은 item에 있지만 서버가 이 명령의 답에는 채우지 않는 항목이다.
+func jsonNames(cmd *cobra.Command, item interface{}, without ...string) {
+	setJSONNames(cmd, slices.DeleteFunc(api.FieldNames(reflect.TypeOf(item)), func(name string) bool { return slices.Contains(without, name) })...)
 }
 
-// searchNames는 `search`의 종류마다 서버가 채우는 [api.SearchItem]의 항목이다.
-func searchNames(cmd *cobra.Command, names ...string) {
+// setJSONNames는 `--json`이 받는 이름을 그대로 정한다.
+func setJSONNames(cmd *cobra.Command, names ...string) {
 	_ = cmd.Flags().SetAnnotation("json", jsonNamesAnnotation, names)
 }
 

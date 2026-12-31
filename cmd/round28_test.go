@@ -91,7 +91,7 @@ func TestJSON_RejectsUnknownFields(t *testing.T) {
 	// 모든 명령의 --json이 이름을 안다
 	var walk func(c *cobra.Command)
 	walk = func(c *cobra.Command) {
-		if f := c.Flags().Lookup("json"); f != nil && f.Value.Type() == "string" && c.CommandPath() != "yona issue status" {
+		if f := c.Flags().Lookup("json"); f != nil && f.Value.Type() == "string" {
 			assert.NotEmpty(t, f.Annotations[jsonNamesAnnotation], c.CommandPath())
 			_, example, _ := strings.Cut(f.Usage, "--json ")
 			for _, name := range splitFields(strings.TrimSuffix(example, ")")) {
@@ -169,6 +169,10 @@ func TestPRCheckout_AlwaysGivesToken(t *testing.T) {
 	require.NoError(t, exec.Command("git", "init", "-q").Run())
 	var password string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/projects/web") {
+			fmt.Fprint(w, `{"vcs":"GIT"}`)
+			return
+		}
 		if strings.HasSuffix(r.URL.Path, "/pullrequests/7") {
 			fmt.Fprint(w, `{"number":7,"fromProject":{"owner":"acme","name":"web"},"fromBranch":"feature"}`)
 			return

@@ -27,12 +27,13 @@ type LabelBrief struct {
 
 // CommentNode는 서버의 `CommentNode`(댓글)다. 한 줄 댓글은 부모 댓글의 ChildComments에 묶인다.
 type CommentNode struct {
-	ID            int64         `json:"id"`
-	Type          string        `json:"type"`
-	Author        UserBrief     `json:"author"`
-	CreatedAt     string        `json:"createdAt"`
-	Body          string        `json:"body"`
-	ChildComments []CommentNode `json:"childComments,omitempty"`
+	ID            int64                    `json:"id"`
+	Type          string                   `json:"type"`
+	Author        UserBrief                `json:"author"`
+	CreatedAt     string                   `json:"createdAt"`
+	Body          string                   `json:"body"`
+	Attachments   []map[string]interface{} `json:"attachments,omitempty"`
+	ChildComments []CommentNode            `json:"childComments,omitempty"`
 }
 
 // IssueDetail은 서버의 `IssueDetail`(이슈 한 건)이다. 한 건 조회와 수정, 댓글, 옮기기 응답이
@@ -167,6 +168,8 @@ func (c *Client) ListIssues(ctx context.Context, owner, project string, opts Iss
 // GetIssue는 `GET $P/issues/{number}`를 호출하고 `result`를 돌려준다.
 func (c *Client) GetIssue(ctx context.Context, owner, project string, number int64) (*IssueDetail, error) {
 	var out issueResult
+	// 서버는 담당자와 라벨이 없으면 항목을 빼므로, 목록처럼 빈 배열이 되게 한다
+	out.Result.Assignees, out.Result.Labels = []UserBrief{}, []LabelBrief{}
 	if err := c.DoJSON(ctx, http.MethodGet, issuePath(owner, project, number), nil, &out); err != nil {
 		return nil, err
 	}

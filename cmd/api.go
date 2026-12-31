@@ -123,6 +123,9 @@ func buildAPIRequestBody(fields []string, inputFile string, cmd *cobra.Command) 
 		if !ok {
 			return nil, fmt.Errorf(`--field 값은 "key=value" 형식이어야 합니다 (입력값: %q)`, f)
 		}
+		if _, repeated := obj[k]; repeated {
+			return nil, fmt.Errorf("--field %s을(를) 두 번 주었습니다. 목록은 --input으로 보내세요", k)
+		}
 		obj[k] = v
 	}
 	encoded, err := json.Marshal(obj)

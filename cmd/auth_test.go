@@ -85,10 +85,9 @@ func TestAuthLogout_ErrorsWhenNotLoggedIn(t *testing.T) {
 func TestAuthStatus_ReportsNoLoginWhenEmpty(t *testing.T) {
 	isolateConfigDir(t)
 
-	out, err := runCLI(t, "", "auth", "status")
+	_, err := runCLI(t, "", "auth", "status")
 
-	require.NoError(t, err)
-	assert.Contains(t, out, "로그인된 yona 서버가 없습니다")
+	assert.ErrorContains(t, err, "로그인된 yona 서버가 없습니다")
 }
 
 func TestAuthStatus_ListsHostsUserAndMasksToken(t *testing.T) {

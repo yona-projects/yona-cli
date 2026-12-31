@@ -2,8 +2,10 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 )
 
 // ProjectMenus는 서버의 `ProjectMenus`(프로젝트에서 켜 둔 메뉴)다.
@@ -153,4 +155,20 @@ func (c *Client) UpdateProject(ctx context.Context, owner, project string, req U
 // 모두 지우며 되돌릴 수 없다.
 func (c *Client) DeleteProject(ctx context.Context, owner, project string) error {
 	return c.Patient().DoJSON(ctx, http.MethodDelete, projectPath(owner, project), nil, nil)
+}
+
+// CheckAssignable은 loginID가 프로젝트의 담당자로 정할 수 있는 사람인지 본다(`GET $P/assignableusers`).
+func (c *Client) CheckAssignable(ctx context.Context, owner, project, loginID string) error {
+	var out struct {
+		Users []UserSummary `json:"users"`
+	}
+	if err := c.DoJSON(ctx, http.MethodGet, projectPath(owner, project)+"/assignableusers"+encodeQuery(url.Values{"query": {loginID}}), nil, &out); err != nil {
+		return err
+	}
+	for _, user := range out.Users {
+		if strings.EqualFold(user.LoginID, loginID) {
+			return nil
+		}
+	}
+	return fmt.Errorf("%q은(는) 이 프로젝트의 담당자로 정할 수 없습니다", loginID)
 }

@@ -6,6 +6,7 @@ import (
 	"github.com/yona-projects/yona-cli/internal/textsafe"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -116,6 +117,32 @@ func (c *Client) ResolveLabelIDs(ctx context.Context, owner, project string, nam
 	if err != nil {
 		return nil, err
 	}
+	return labelIDs(labels, names)
+}
+
+// ResolveIssueLabels는 이슈 하나에 붙일 라벨의 번호이다. 하나만 고를 수 있는 분류에서 둘을 고르면 오류다.
+func (c *Client) ResolveIssueLabels(ctx context.Context, owner, project string, names []string) ([]int64, error) {
+	labels, err := c.ListLabels(ctx, owner, project)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := labelIDs(labels, names)
+	if err != nil {
+		return nil, err
+	}
+	chosen := map[string]string{}
+	for _, l := range labels {
+		if l.IsExclusive && slices.Contains(ids, l.ID) {
+			if other := chosen[l.CategoryName()]; other != "" {
+				return nil, fmt.Errorf("분류 %q에서는 라벨을 하나만 고를 수 있습니다(%q, %q)", l.CategoryName(), other, l.Name)
+			}
+			chosen[l.CategoryName()] = l.Name
+		}
+	}
+	return ids, nil
+}
+
+func labelIDs(labels []Label, names []string) ([]int64, error) {
 	ids := make([]int64, 0, len(names))
 	for _, name := range names {
 		var matched []string

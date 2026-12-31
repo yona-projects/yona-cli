@@ -41,6 +41,10 @@ func TestPRCheckout_FetchesTheFromBranchAndChecksItOut(t *testing.T) {
 	gitIn(t, seed, "clone", "-q", "--bare", seed, bare)
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/projects/web") {
+			_, _ = w.Write([]byte(`{"vcs":"GIT"}`))
+			return
+		}
 		if r.URL.Path == "/-_-api/v1/user" {
 			_, _ = w.Write([]byte(`{"loginId":"jiho"}`))
 			return

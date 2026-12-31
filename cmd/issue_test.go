@@ -194,6 +194,8 @@ func TestIssueCreate_AssigneeAndLabelArePatchedAfterCreation(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests = append(requests, r.Method+" "+r.URL.Path)
 		switch {
+		case strings.HasSuffix(r.URL.Path, "/assignableusers"):
+			_, _ = w.Write([]byte(`{"users":[{"loginId":"bob"}]}`))
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/labels"):
 			_, _ = w.Write([]byte(`{"labels":[{"id":2,"labelName":"bug","labelColor":"#f00","isExclusive":false}]}`))
 		case r.Method == http.MethodPost:
@@ -214,7 +216,7 @@ func TestIssueCreate_AssigneeAndLabelArePatchedAfterCreation(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Contains(t, out, "#9")
-	assert.Equal(t, []string{"GET " + issueBase[:len(issueBase)-len("/issues")] + "/labels", "POST " + issueBase, "PATCH " + issueBase + "/9"}, requests)
+	assert.Equal(t, []string{"GET " + issueBase[:len(issueBase)-len("/issues")] + "/assignableusers", "GET " + issueBase[:len(issueBase)-len("/issues")] + "/labels", "POST " + issueBase, "PATCH " + issueBase + "/9"}, requests)
 	assert.JSONEq(t, `{"assignees":["bob"],"labels":[2]}`, patchBody)
 }
 
