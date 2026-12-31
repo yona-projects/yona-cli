@@ -258,7 +258,8 @@ func rejectBlankFlags(cmd *cobra.Command) error {
 			if f.Value.Type() == "string" && len(splitFields(f.Value.String())) == 0 {
 				found = noJSONNames(f.Annotations[jsonNamesAnnotation])
 			} else if f.Value.Type() == "string" {
-				found = checkJSONNames(splitFields(f.Value.String()), f.Annotations[jsonNamesAnnotation])
+				names := slices.DeleteFunc(splitFields(f.Value.String()), func(name string) bool { return slices.Contains(f.Annotations[jsonHiddenAnnotation], name) })
+				found = checkJSONNames(names, f.Annotations[jsonNamesAnnotation])
 			}
 			return
 		}

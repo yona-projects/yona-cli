@@ -259,10 +259,15 @@ func newPREditCmd(ctx *cmdContext) *cobra.Command {
 				return err
 			}
 
-			// 라벨 이름이 틀렸을 때 앞의 것만 바뀌지 않도록 먼저 번호로 바꾼다.
+			// 담당자나 라벨이 틀렸을 때 앞의 것만 바뀌지 않도록 먼저 확인한다.
+			if assignee != "" {
+				if assignee, err = client.ResolveAssignee(cmd.Context(), owner, project, assignee); err != nil {
+					return err
+				}
+			}
 			var attach, detach []int64
 			if len(addLabels) > 0 {
-				if attach, err = client.ResolveLabelIDs(cmd.Context(), owner, project, addLabels); err != nil {
+				if attach, err = client.ResolveIssueLabels(cmd.Context(), owner, project, addLabels); err != nil {
 					return err
 				}
 			}
@@ -400,6 +405,9 @@ func newPRMergeCmd(ctx *cmdContext) *cobra.Command {
 			merged, err := client.MergePullRequestWith(cmd.Context(), owner, project, number, api.MergeOptions{Method: method, CommitTitle: commitTitle, CommitMessage: commitMessage})
 			if err != nil {
 				return err
+			}
+			if merged.MergeMethod == "rebase" && (commitTitle != "" || commitMessage != "") {
+				fmt.Fprintln(cmd.ErrOrStderr(), "! 이 프로젝트의 기본 방식인 리베이스로 병합해 준 커밋 제목과 본문은 쓰지 않았습니다.")
 			}
 			if cmd.Flags().Changed("json") {
 				return printJSON(cmd, merged, jsonFields)

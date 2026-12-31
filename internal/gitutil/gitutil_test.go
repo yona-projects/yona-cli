@@ -2,6 +2,7 @@ package gitutil
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -326,6 +327,12 @@ func ownerAndProject(address, server string) (string, string, error) {
 
 // ~/.netrc에 같은 서버가 있어도 준 토큰을 쓴다. git은 401을 받으면 도우미보다 .netrc를 먼저 본다.
 func TestFetchBranch_PrefersLoginToNetrc(t *testing.T) {
+	version, err := exec.Command("git", "version").Output()
+	require.NoError(t, err)
+	var major, minor int
+	if _, err := fmt.Sscanf(string(version), "git version %d.%d", &major, &minor); err != nil || major < 2 || major == 2 && minor < 46 {
+		t.Skipf("git 2.46부터 있는 http.proactiveAuth가 필요하다: %s", version)
+	}
 	var users []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if user, password, ok := r.BasicAuth(); ok {

@@ -403,7 +403,7 @@ func TestIssueStatus_RejectsUnknownStateAndKeepsEmptyList(t *testing.T) {
 func TestPREdit_ReportsWhatWasAlreadyChanged(t *testing.T) {
 	isolateConfigDir(t)
 	base := "/owners/a/projects/b/pullrequests/5"
-	server, calls := newTeamServer(t, map[string]string{"PATCH " + base: `{"number":5}`, "DELETE " + base + "/requestedreviewers/dan": `{"number":5}`})
+	server, calls := newTeamServer(t, map[string]string{"GET /owners/a/projects/b/assignableusers": `{"users":[{"loginId":"nobody"}]}`, "PATCH " + base: `{"number":5}`, "DELETE " + base + "/requestedreviewers/dan": `{"number":5}`})
 	_, err := runCLI(t, "", "pr", "edit", "5", "-R", "a/b", "--title", "new", "--add-reviewer", "acme/nosuch,carol", "--remove-reviewer", "dan", "--server", server.URL, "--token", "t")
 	for _, want := range []string{"제목", "dan", "acme/nosuch", "carol"} {
 		assert.ErrorContains(t, err, want)

@@ -350,6 +350,10 @@ func TestPREdit_AssigneeSendsLoginIDArray(t *testing.T) {
 	var requests []string
 	var gotBody string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/assignableusers") {
+			_, _ = w.Write([]byte(`{"users":[{"loginId":"bob"}]}`))
+			return
+		}
 		requests = append(requests, r.Method+" "+r.URL.Path)
 		data, _ := io.ReadAll(r.Body)
 		gotBody = string(data)

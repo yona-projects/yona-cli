@@ -120,7 +120,7 @@ func (c *Client) ResolveLabelIDs(ctx context.Context, owner, project string, nam
 	return labelIDs(labels, names)
 }
 
-// ResolveIssueLabels는 이슈 하나에 붙일 라벨의 번호이다. 하나만 고를 수 있는 분류에서 둘을 고르면 오류다.
+// ResolveIssueLabels는 이슈나 풀 리퀘스트 하나에 붙일 라벨의 번호이다. 하나만 고를 수 있는 분류에서 둘을 고르면 오류다.
 func (c *Client) ResolveIssueLabels(ctx context.Context, owner, project string, names []string) ([]int64, error) {
 	labels, err := c.ListLabels(ctx, owner, project)
 	if err != nil {

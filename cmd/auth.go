@@ -221,6 +221,8 @@ func newAuthLogoutCmd(ctx *cmdContext) *cobra.Command {
 	return cmd
 }
 
+// newAuthStatusCmd는 저장된 로그인을 보이고, 다른 명령이 실제로 쓸 서버와 토큰([config.ResolveToken])에 `*`를 붙인다. 쓸 수 있는
+// 것이 없으면 오류로 끝난다.
 func newAuthStatusCmd(ctx *cmdContext) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "status",
@@ -230,42 +232,31 @@ func newAuthStatusCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			given, err := config.Environment(config.TokenEnvVar)
+			if err != nil {
+				return err
+			}
+			used, token, unusable := config.ResolveToken(*ctx.server, "")
 			tellEnvironment(cmd)
-			if os.Getenv(config.TokenEnvVar) != "" { // 저장된 로그인이 없어도 이것으로 쓸 수 있다
-				server, token, err := config.ResolveToken(*ctx.server, "")
-				if err != nil {
-					return err
-				}
-				fmt.Fprintf(cmd.OutOrStdout(), "* %s (%s)\n    토큰: %s\n", server, config.TokenEnvVar, maskToken(token))
-				if len(cfg.Hosts) == 0 {
-					return nil
-				}
+			out := cmd.OutOrStdout()
+			if given != "" && unusable == nil {
+				fmt.Fprintf(out, "* %s (%s)\n    토큰: %s\n", used, config.TokenEnvVar, maskToken(token))
 			}
-			if len(cfg.Hosts) == 0 {
-				return config.ErrNoHost
-			}
-			servers := slices.Sorted(maps.Keys(cfg.Hosts))
-			if *ctx.server != "" {
-				server := config.CleanAddress(*ctx.server)
-				if _, ok := cfg.Hosts[server]; !ok {
-					return fmt.Errorf("%s 서버에는 로그인하지 않았습니다", server)
+			for _, server := range slices.Sorted(maps.Keys(cfg.Hosts)) {
+				if *ctx.server != "" && server != config.CleanAddress(*ctx.server) {
+					continue
 				}
-				servers = []string{server}
-			}
-
-			for _, server := range servers {
-				host := cfg.Hosts[server]
-				marker := "  "
-				if server == cfg.CurrentHost && os.Getenv(config.TokenEnvVar) == "" {
+				host, marker := cfg.Hosts[server], "  "
+				if given == "" && unusable == nil && server == used {
 					marker = "* "
 				}
-				fmt.Fprintf(cmd.OutOrStdout(), "%s%s\n", marker, server)
+				fmt.Fprintf(out, "%s%s\n", marker, server)
 				if host.User != "" {
-					fmt.Fprintf(cmd.OutOrStdout(), "    사용자: %s\n", nameText(host.User))
+					fmt.Fprintf(out, "    사용자: %s\n", nameText(host.User))
 				}
-				fmt.Fprintf(cmd.OutOrStdout(), "    토큰: %s\n", maskToken(host.Token))
+				fmt.Fprintf(out, "    토큰: %s\n", maskToken(host.Token))
 			}
-			return nil
+			return unusable
 		},
 	}
 	return cmd
