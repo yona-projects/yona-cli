@@ -157,6 +157,13 @@ func writeGitFile(cfg *config.Config, file string) (enabled bool, err error) {
 	if err != nil {
 		exe = "yona"
 	}
+	helper := shellQuote(exe) + " auth git-credential"
+	if dir := os.Getenv(config.ConfigDirEnvVar); dir != "" { // 이 변수가 없는 곳(편집기 등)에서 부른 git도 같은 폴더를 읽게 한다
+		if dir, err = filepath.Abs(dir); err != nil {
+			return false, err
+		}
+		helper = config.ConfigDirEnvVar + "=" + shellQuote(dir) + " " + helper
+	}
 	var b strings.Builder
 	b.WriteString("# yona-cli가 만드는 파일이다. 로그인하고 로그아웃할 때마다 다시 쓴다.\n")
 	for _, server := range slices.Sorted(maps.Keys(cfg.Hosts)) {
@@ -168,7 +175,7 @@ func writeGitFile(cfg *config.Config, file string) (enabled bool, err error) {
 		for _, key := range keys {
 			// 빈 값은 앞에 걸린 다른 도우미(운영체제 키체인 등)를 이 서버에서만 끊는다. useHttpPath는 한 호스트의 서버들을 가리도록
 			// 저장소의 경로도 알려 주게 한다
-			fmt.Fprintf(&b, "[credential %s]\n\thelper = \n\thelper = %s\n\tuseHttpPath = true\n", gitQuote(key), gitQuote("!"+shellQuote(exe)+" auth git-credential"))
+			fmt.Fprintf(&b, "[credential %s]\n\thelper = \n\thelper = %s\n\tuseHttpPath = true\n", gitQuote(key), gitQuote("!"+helper))
 		}
 	}
 	if enabled {

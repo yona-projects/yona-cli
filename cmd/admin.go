@@ -59,7 +59,7 @@ func newAdminBackupExportCmd(ctx *cmdContext) *cobra.Command {
 			if err := config.ReplaceFile(output, data, backupMode); err != nil {
 				return fmt.Errorf("백업 파일을 쓸 수 없습니다(%s): %w", output, err)
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "백업을 %s에 저장했습니다 (%d bytes).\n", output, len(data))
+			fmt.Fprintf(cmd.ErrOrStderr(), "백업을 %s에 저장했습니다 (%d bytes).\n", output, len(data))
 			return nil
 		},
 	}

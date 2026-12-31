@@ -428,6 +428,9 @@ func verbatim(cmd *cobra.Command, s string) string {
 // writeRaw는 서버가 준 바이트를 그대로 내보낸다. 단말기에 보일 때만 숨은 문자를 드러내고 줄을 바꾼다.
 func writeRaw(cmd *cobra.Command, data []byte) error {
 	out := cmd.OutOrStdout()
+	if len(data) == 0 {
+		return nil // 본문이 없는 답이다. 빈 줄을 내지 않는다
+	}
 	if isTerminal(out) {
 		_, err := fmt.Fprintln(out, verbatim(cmd, string(data)))
 		return err

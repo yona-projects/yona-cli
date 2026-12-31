@@ -199,7 +199,7 @@ func DetectRepo(ctx context.Context, server string, others []string, explicit bo
 		}
 	}
 	if len(matched) == 0 && shown == "" {
-		return "", "", fmt.Errorf("이 저장소의 origin(%s)은 서버의 주소가 아닙니다", r.path)
+		return "", "", fmt.Errorf("이 저장소의 origin(%s)은 서버의 주소가 아닙니다", userInfo.ReplaceAllString(strings.TrimSpace(address), "$1"))
 	}
 	if len(matched) == 0 {
 		return "", "", fmt.Errorf("이 저장소(%s)는 지금 서버(%s)의 것이 아닙니다. 이름만 다른 같은 서버이면 -R로 프로젝트를 정하세요", shown, server)

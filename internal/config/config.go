@@ -152,6 +152,10 @@ func writable(path string) error {
 		if file, err = os.CreateTemp(filepath.Dir(path), ".config-*.tmp"); err == nil {
 			defer os.Remove(file.Name())
 		}
+		var where *fs.PathError
+		if errors.As(err, &where) { // 적지 않은 임시 파일의 이름 대신 폴더를 알린다
+			return fmt.Errorf("폴더 %s에 파일을 만들 수 없습니다: %w", filepath.Dir(path), where.Err)
+		}
 	}
 	if err != nil {
 		return err
@@ -388,7 +392,9 @@ var beforeAt = regexp.MustCompile(`^([a-zA-Z][a-zA-Z0-9+.-]*://)?.*@`)
 // CleanAddress는 저장하고 견줄 때 쓰는 주소다. 같은 서버이면 어떻게 적어도 같은 글자가 되게, 방식과 호스트를 소문자의 ASCII로
 // 바꾸고 사용자 이름, 기본 포트와 끝의 점, 슬래시를 뗀다. 주소로 읽을 수 없으면 앞뒤 공백과 끝의 슬래시만 뗀다.
 func CleanAddress(address string) string {
-	address = userInfo.ReplaceAllString(strings.TrimRight(strings.TrimSpace(address), "/"), "$1")
+	address = userInfo.ReplaceAllString(strings.TrimSpace(address), "$1")
+	// 브라우저의 주소 줄에서 베끼면 끝에 빈 `#`이나 `?`가 남기도 한다. 뒤에 무엇이 더 있으면 RequireAddress가 거절한다
+	address = strings.TrimRight(strings.TrimSuffix(strings.TrimSuffix(address, "#"), "?"), "/")
 	u, err := url.Parse(address)
 	if err != nil || u.Scheme == "" || u.Host == "" {
 		return address
