@@ -59,6 +59,12 @@ func newAuthLoginCmd(ctx *cmdContext) *cobra.Command {
 			"이미 발급받은 토큰이 있으면 --token <값> 또는 --with-token(표준입력)으로 저장한다.\n" +
 			"로그인하면 git clone/push가 저장된 토큰을 쓰도록 Git 자격 증명 도우미도 설정한다(--no-git-setup으로 생략).",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if tokenFlag != "" && withToken {
+				return fmt.Errorf("--token과 --with-token은 함께 쓸 수 없습니다")
+			}
+			if cmd.Flags().Changed("scopes") && (tokenFlag != "" || withToken) {
+				return fmt.Errorf("--scopes는 브라우저에서 승인할 때만 씁니다. --token이나 --with-token과 함께 쓸 수 없습니다")
+			}
 			server := *ctx.server
 			if server == "" {
 				value, err := config.Environment(config.ServerEnvVar)

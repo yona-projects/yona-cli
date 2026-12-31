@@ -178,8 +178,8 @@ func (c *Client) GetIssue(ctx context.Context, owner, project string, number int
 type CreateIssueItem struct {
 	Title string `json:"title"`
 	Body  string `json:"body,omitempty"`
-	// CreatedAt은 만든 시각이다(`yyyy-MM-dd a hh:mm:ss Z`, 영어 AM/PM). 서버(v1.6 계약)는 이 값이 없으면
-	// 이슈의 만든 시각을 비워 두어 기간 조건(`createdSince`)에 걸리지 않으므로 [Client.CreateIssue]가 비어 있으면 지금 시각으로 채운다.
+	// CreatedAt은 만든 시각이다(`yyyy-MM-dd a hh:mm:ss Z`, 영어 AM/PM). 지금 서버는 이 값이 없으면 지금 시각으로 채우지만, 예전 서버는
+	// 비워 두어 기간 조건(`createdSince`)에 걸리지 않으므로 [Client.CreateIssue]가 채운다.
 	CreatedAt string `json:"createdAt,omitempty"`
 }
 
@@ -187,6 +187,8 @@ type CreateIssueItem struct {
 // (`{"issues": [...]}`)로 받는다.
 type CreateIssuesRequest struct {
 	Issues []CreateIssueItem `json:"issues"`
+	// SendNotification이 참이면 지켜보는 사람과 본문에서 부른 사람에게 알린다. 서버의 기본은 가져오기용이라 알리지 않는다.
+	SendNotification bool `json:"sendNotification"`
 }
 
 // CreatedLocation은 여러 건을 한꺼번에 만든 결과의 한 항목(`CreatedLocation`)이다.
@@ -206,14 +208,14 @@ func (l CreatedLocation) Number() (int64, error) {
 	return n, nil
 }
 
-// CreateIssue는 `POST $P/issues`로 이슈 하나를 만들고 새 이슈의 번호를 돌려준다. 서버는 만든
+// CreateIssue는 `POST $P/issues`로 이슈 하나를 만들어 화면에서 만들 때처럼 알리고, 새 이슈의 번호를 돌려준다. 서버는 만든
 // 이슈의 주소만 `201`로 돌려주고 이슈 본문은 주지 않는다.
 func (c *Client) CreateIssue(ctx context.Context, owner, project string, item CreateIssueItem) (int64, error) {
 	if item.CreatedAt == "" {
 		item.CreatedAt = time.Now().Format("2006-01-02 PM 03:04:05 -0700")
 	}
 	var out []CreatedLocation
-	if err := c.DoJSON(ctx, http.MethodPost, issuesBasePath(owner, project), CreateIssuesRequest{Issues: []CreateIssueItem{item}}, &out); err != nil {
+	if err := c.DoJSON(ctx, http.MethodPost, issuesBasePath(owner, project), CreateIssuesRequest{Issues: []CreateIssueItem{item}, SendNotification: true}, &out); err != nil {
 		return 0, err
 	}
 	if len(out) == 0 {
@@ -257,7 +259,7 @@ func (c *Client) ReopenIssue(ctx context.Context, owner, project string, number 
 }
 
 // IssueCommentRequest는 `POST $P/issues/{number}/comments`의 본문 중 일반 흐름이다. `comment`가
-// 있으면 토큰 주인이 다는 댓글로 알림도 간다(`body`, `author`를 쓰는 흐름은 가져오기용이다).
+// 있으면 토큰 주인이 다는 댓글이다. 서버는 REST의 댓글로는 알림을 보내지 않는다(`body`, `author`를 쓰는 흐름은 가져오기용이다).
 type IssueCommentRequest struct {
 	Comment string `json:"comment"`
 }

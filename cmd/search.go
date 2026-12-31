@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/spf13/cobra"
+	"github.com/yona-projects/yona-cli/internal/api"
 )
 
 // newSearchCmd는 "gh search issues/prs/repos" 대응이다. 이슈와 프로젝트는 사이트 전체 검색
@@ -37,6 +38,7 @@ func newSearchIssuesCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			morePages(cmd, result.Page, result.TotalPages, 0)
 			if cmd.Flags().Changed("json") {
 				return printJSON(cmd, result.Items, jsonFields)
 			}
@@ -56,6 +58,7 @@ func newSearchIssuesCmd(ctx *cmdContext) *cobra.Command {
 	}
 	cmd.Flags().IntVar(&page, "page", 0, "쪽 번호 (1부터, 생략 시 1, 한 쪽은 20개)")
 	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json number,title,project)")
+	jsonNames(cmd, api.SearchItem{})
 	return cmd
 }
 
@@ -75,6 +78,7 @@ func newSearchProjectsCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			morePages(cmd, result.Page, result.TotalPages, 0)
 			if cmd.Flags().Changed("json") {
 				return printJSON(cmd, result.Items, jsonFields)
 			}
@@ -90,6 +94,7 @@ func newSearchProjectsCmd(ctx *cmdContext) *cobra.Command {
 	}
 	cmd.Flags().IntVar(&page, "page", 0, "쪽 번호 (1부터, 생략 시 1, 한 쪽은 20개)")
 	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json owner,name)")
+	jsonNames(cmd, api.SearchItem{})
 	return cmd
 }
 
@@ -109,6 +114,7 @@ func newSearchPullRequestsCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			morePages(cmd, result.Page, result.TotalPages, result.TotalCount)
 			if cmd.Flags().Changed("json") {
 				return printJSON(cmd, result.Items, jsonFields)
 			}
@@ -125,6 +131,7 @@ func newSearchPullRequestsCmd(ctx *cmdContext) *cobra.Command {
 	cmd.Flags().StringVar(&state, "state", "", "상태로 필터링 (all, open, closed, 생략 시 서버 기본값)")
 	cmd.Flags().IntVar(&page, "page", 0, "쪽 번호 (1부터, 생략 시 1, 한 쪽은 20개)")
 	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json number,title,state)")
+	jsonNames(cmd, api.PullRequest{})
 	allowBlank(cmd, "state")
 	return cmd
 }

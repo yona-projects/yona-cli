@@ -290,7 +290,7 @@ func decode(method, path string, data []byte, out interface{}) error {
 		return fmt.Errorf("%s %s 응답 JSON을 해석할 수 없습니다: %w", method, path, err)
 	}
 	var keys map[string]json.RawMessage
-	if known := fieldNames(reflect.TypeOf(out)); len(known) > 0 && json.Unmarshal(data, &keys) == nil {
+	if known := FieldNames(reflect.TypeOf(out)); len(known) > 0 && json.Unmarshal(data, &keys) == nil {
 		if !slices.ContainsFunc(known, func(name string) bool { _, ok := keys[name]; return ok }) {
 			return fmt.Errorf("%s %s 응답에 있어야 할 항목이 없어 처리되었는지 알 수 없습니다. 서버의 주소와 앞단의 서버를 확인하세요", method, path)
 		}
@@ -298,8 +298,8 @@ func decode(method, path string, data []byte, out interface{}) error {
 	return nil
 }
 
-// fieldNames는 구조체가 읽는 JSON 항목의 이름이다. 구조체가 아니면 비어 있다.
-func fieldNames(t reflect.Type) []string {
+// FieldNames는 구조체가 읽는 JSON 항목의 이름이다. 구조체가 아니면 비어 있다.
+func FieldNames(t reflect.Type) []string {
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
@@ -313,7 +313,7 @@ func fieldNames(t reflect.Type) []string {
 		switch {
 		case name == "-":
 		case field.Anonymous && name == "":
-			names = append(names, fieldNames(field.Type)...)
+			names = append(names, FieldNames(field.Type)...)
 		case name != "":
 			names = append(names, name)
 		}

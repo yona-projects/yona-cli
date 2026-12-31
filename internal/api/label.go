@@ -39,7 +39,7 @@ type LabelByName struct {
 }
 
 // CreateLabelRequest는 `POST $P/labels`의 본문 `LabelsCreateRequest`다. 서버는 라벨을 한 번에
-// 여러 개 받는다. 분류가 없으면 서버가 단일 선택이 아닌 분류로 만들며 이를 바꾸는 필드는 없다.
+// 여러 개 받는다. 분류가 없으면 서버가 단일 선택이 아닌 분류로 만든다. 단일 선택으로 만드는 `isExclusive`는 이 CLI가 쓰지 않는다.
 type CreateLabelRequest struct {
 	Labels []LabelByName `json:"labels"`
 }

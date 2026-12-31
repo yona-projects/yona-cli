@@ -51,7 +51,14 @@ func newOrgListCmd(ctx *cmdContext) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json name,role,description)")
+	jsonNames(cmd, api.Organization{})
 	return cmd
+}
+
+// orgDetail은 `org view --json`의 항목이다.
+type orgDetail struct {
+	api.Organization
+	Projects []api.Project `json:"projects"`
 }
 
 func newOrgViewCmd(ctx *cmdContext) *cobra.Command {
@@ -78,10 +85,7 @@ func newOrgViewCmd(ctx *cmdContext) *cobra.Command {
 				return err
 			}
 			if cmd.Flags().Changed("json") {
-				return printJSON(cmd, struct {
-					api.Organization
-					Projects []api.Project `json:"projects"`
-				}{*org, projects}, jsonFields)
+				return printJSON(cmd, orgDetail{*org, projects}, jsonFields)
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "%s\n%s\n\n소속 프로젝트:\n", org.Name, bodyText(cmd, org.Description))
 			for _, p := range projects {
@@ -91,6 +95,7 @@ func newOrgViewCmd(ctx *cmdContext) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json name,description,projects)")
+	jsonNames(cmd, orgDetail{})
 	return cmd
 }
 
@@ -123,6 +128,7 @@ func newOrgCreateCmd(ctx *cmdContext) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&description, "description", "", "조직 설명")
 	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json name,role)")
+	jsonNames(cmd, api.Organization{})
 	return cmd
 }
 
@@ -173,5 +179,6 @@ func newOrgEditCmd(ctx *cmdContext) *cobra.Command {
 	cmd.Flags().StringVar(&name, "name", "", "새 조직 이름 (소속 프로젝트와 저장소의 주소도 바뀐다)")
 	cmd.Flags().StringVar(&description, "description", "", "새 설명 (빈 값을 주면 설명을 비운다)")
 	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json name,description)")
+	jsonNames(cmd, api.Organization{})
 	return cmd
 }

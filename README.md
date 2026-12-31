@@ -68,7 +68,7 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 `gh` CLI와 동일한 관례를 따른다.
 
 - **`--repo`/`-R`**: 생략하면 현재 디렉터리의 `git remote get-url origin`으로 owner/project를 자동감지한다(지금 서버의 하위 경로를 떼고 마지막 조각을 프로젝트로, 앞의 모두를 owner로 본다). 다른 서버의 저장소이면 멈춘다. git 저장소 밖이면 오류를 반환한다.
-- **`--json <fields>`**: 콤마로 구분한 필드만 JSON으로 출력한다(예: `--json number,title,state`). 필드 목록은 필수다.
+- **`--json <fields>`**: 콤마로 구분한 필드만 JSON으로 출력한다(예: `--json number,title,state`). 필드 목록은 필수이고, 없는 이름을 주면 쓸 수 있는 이름을 알리고 끝난다.
 - **`-L, --limit <N>`**: 결과 개수를 제한한다.
 - **`--web`**: API 호출 대신 해당 리소스의 웹 페이지를 브라우저로 연다(`view`/`list` 계열).
 
@@ -220,10 +220,16 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 
 ### `yona admin`
 
+`yona admin backup`은 사이트 관리자의 토큰에 `site_admin` 범위가 있어야 한다. 기본 로그인은 이 범위를 요청하지 않으므로 `403`으로 끝난다. 같은 컴퓨터에서 다시 로그인하면 전의 토큰을 대신하므로 늘 쓰는 범위도 함께 적는다.
+
+```sh
+yona auth login --scopes "repo user admin:org admin:gpg_key admin:ssh_key admin:deploy_key site_admin"
+```
+
 | 명령 | 설명 |
 |---|---|
 | `yona admin backup export [-o <파일>]` | 전체 백업 다운로드(사이트 매니저 전용) |
-| `yona admin backup import <파일>` | 전체 복원(기존 데이터 완전 교체) |
+| `yona admin backup import <파일> --yes` | 전체 복원(기존 데이터 완전 교체) |
 | `yona admin webhook create --repo <owner/project> --url <URL> [--secret][--git-push][--type]` | 웹훅 생성 |
 | `yona admin webhook delete <id> --repo <owner/project>` | 웹훅 삭제 |
 | `yona admin webhook list --repo <owner/project> [--json fields]` | 웹훅 목록 |

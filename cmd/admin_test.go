@@ -75,7 +75,7 @@ func TestAdminBackupImport_UploadsFileToAdminImport(t *testing.T) {
 	backupFile := filepath.Join(t.TempDir(), "backup.json")
 	require.NoError(t, os.WriteFile(backupFile, []byte(`{"a":1}`), 0o600))
 
-	out, err := runCLI(t, "", "admin", "backup", "import", backupFile, "--server", server.URL, "--token", "t")
+	out, err := runCLI(t, "", "admin", "backup", "import", backupFile, "--yes", "--server", server.URL, "--token", "t")
 
 	require.NoError(t, err)
 	assert.Equal(t, "/-_-api/v1/admin/import", receivedPath)
@@ -94,7 +94,7 @@ func TestAdminBackupImport_ReportsRolledBackTables(t *testing.T) {
 	backupFile := filepath.Join(t.TempDir(), "backup.json")
 	require.NoError(t, os.WriteFile(backupFile, []byte(`{}`), 0o600))
 
-	_, err := runCLI(t, "", "admin", "backup", "import", backupFile, "--server", server.URL, "--token", "t")
+	_, err := runCLI(t, "", "admin", "backup", "import", backupFile, "--yes", "--server", server.URL, "--token", "t")
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "issue")
@@ -103,7 +103,7 @@ func TestAdminBackupImport_ReportsRolledBackTables(t *testing.T) {
 func TestAdminBackupImport_ErrorsWhenFileMissing(t *testing.T) {
 	isolateConfigDir(t)
 
-	_, err := runCLI(t, "", "admin", "backup", "import", "/no/such/file.json", "--server", "http://unused.invalid", "--token", "t")
+	_, err := runCLI(t, "", "admin", "backup", "import", "/no/such/file.json", "--yes", "--server", "http://unused.invalid", "--token", "t")
 
 	require.Error(t, err)
 }

@@ -298,7 +298,10 @@ func CheckoutNewBranchFromFetchHead(ctx context.Context, stdout, stderr interfac
 func OpenInBrowser(url string) error {
 	var cmd *exec.Cmd
 	if custom := browserOverride(); custom != "" {
-		parts := strings.Fields(custom)
+		parts, err := textsafe.SplitWords(custom)
+		if err != nil {
+			return fmt.Errorf("browser 설정을 읽을 수 없습니다: %w", err)
+		}
 		if len(parts) == 0 {
 			return fmt.Errorf("browser 설정값이 비어 있습니다")
 		}

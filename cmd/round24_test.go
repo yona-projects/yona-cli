@@ -47,7 +47,7 @@ func TestBackupImport_WarnsOnlyAfterSending(t *testing.T) {
 		"방식이 없는 주소": {file, "foo.example", false},
 		"보낸 뒤 끊김":   {file, server.URL, true},
 	} {
-		_, err := runCLI(t, "", "admin", "backup", "import", c.file, "--server", c.server, "--token", "t")
+		_, err := runCLI(t, "", "admin", "backup", "import", c.file, "--yes", "--server", c.server, "--token", "t")
 		require.Error(t, err, name)
 		assert.Equal(t, c.warned, strings.Contains(err.Error(), "일부만 바뀌었을"), "%s: %v", name, err)
 	}
@@ -81,7 +81,7 @@ func TestIssueStatus_RejectsUnknownSections(t *testing.T) {
 	for _, args := range [][]string{{"--filter", "bogus"}, {"--filter", "bogus", "--json", "assigned"}, {"--filter", "created", "--json", "assigned"}, {"--json", "number,title"}, {"--json", "assigned,titel"}} {
 		_, err := runCLI(t, "", append([]string{"issue", "status", "--server", "http://127.0.0.1:1", "--token", "t"}, args...)...)
 		if assert.Error(t, err, args) {
-			assert.Regexp(t, `favorite|구분의 이름을 줍니다\(created\)`, err.Error(), args)
+			assert.Regexp(t, `favorite|쓸 수 있는 이름: created$`, err.Error(), args)
 		}
 	}
 }

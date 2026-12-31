@@ -14,6 +14,7 @@ type ProjectMenus struct {
 	Review      bool `json:"review"`
 	Milestone   bool `json:"milestone"`
 	Board       bool `json:"board"`
+	Wiki        bool `json:"wiki"`
 }
 
 // ProjectMenuChanges는 서버의 `ProjectMenuChanges`다. 보낸 메뉴만 바뀌므로 바꾸지 않을 메뉴는
@@ -25,6 +26,7 @@ type ProjectMenuChanges struct {
 	Review      *bool `json:"review,omitempty"`
 	Milestone   *bool `json:"milestone,omitempty"`
 	Board       *bool `json:"board,omitempty"`
+	Wiki        *bool `json:"wiki,omitempty"`
 }
 
 // OriginalProjectRef는 포크의 원본 프로젝트(`OriginalProjectRef`)다.

@@ -47,6 +47,9 @@ func newIssueListCmd(ctx *cmdContext) *cobra.Command {
 				return err
 			}
 			if web {
+				if err := rejectWithWeb(cmd); err != nil {
+					return err
+				}
 				server, err := config.ResolveServer(*ctx.server)
 				if err != nil {
 					return err
@@ -70,6 +73,7 @@ func newIssueListCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			morePages(cmd, result.Page, result.TotalPages, result.TotalCount)
 			if cmd.Flags().Changed("json") {
 				return printJSON(cmd, result.Items, jsonFields)
 			}
@@ -93,6 +97,7 @@ func newIssueListCmd(ctx *cmdContext) *cobra.Command {
 	cmd.Flags().IntVarP(&limit, "limit", "L", 0, "한 쪽의 개수 (서버 pageSize, 1에서 100, 생략 시 서버 기본값)")
 	cmd.Flags().IntVar(&page, "page", 0, "쪽 번호 (1부터, 생략 시 1)")
 	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json number,title,state,closedAt,authorFirstTime)")
+	jsonNames(cmd, api.IssueSummary{})
 	cmd.Flags().BoolVar(&web, "web", false, "API 호출 대신 이슈 목록 웹 페이지를 브라우저로 연다")
 	allowBlank(cmd, "state", "assignee", "label", "author", "created-since", "created-until")
 	return cmd
@@ -139,6 +144,7 @@ func newIssueViewCmd(ctx *cmdContext) *cobra.Command {
 	}
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (생략 시 현재 디렉터리의 git origin remote로 자동감지)`)
 	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json number,title,state)")
+	jsonNames(cmd, api.IssueDetail{})
 	cmd.Flags().BoolVar(&web, "web", false, "API 호출 대신 이슈 웹 페이지를 브라우저로 연다")
 	return cmd
 }
@@ -460,10 +466,8 @@ func newIssueStatusCmd(ctx *cmdContext) *cobra.Command {
 			}
 			if cmd.Flags().Changed("json") { // 고르지 않은 구분은 읽지 않는다
 				wanted := splitFields(jsonFields)
-				for _, name := range wanted {
-					if !slices.Contains(known, name) {
-						return fmt.Errorf("--json에는 구분의 이름을 줍니다(%s). %q은(는) 없습니다", strings.Join(known, ", "), name)
-					}
+				if err := checkJSONNames(wanted, known); err != nil {
+					return err
 				}
 				sections = slices.DeleteFunc(slices.Clone(sections), func(s struct{ Filter, Heading string }) bool { return !slices.Contains(wanted, s.Filter) })
 			}

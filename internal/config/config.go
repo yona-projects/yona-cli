@@ -450,6 +450,9 @@ func ResolveServer(flagServer string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if cfg.CurrentHost == "" && len(cfg.Hosts) > 0 {
+		return "", fmt.Errorf("지금 쓸 서버를 정하지 않았습니다. 'yona server use <서버>'로 고르세요(로그인한 서버: %s)", strings.Join(slices.Sorted(maps.Keys(cfg.Hosts)), ", "))
+	}
 	if cfg.CurrentHost == "" {
 		return "", ErrNoHost
 	}
@@ -487,6 +490,9 @@ func ResolveToken(flagServer, flagToken string) (server string, token string, er
 		return "", "", err
 	}
 	host, ok := cfg.Hosts[server]
+	if !ok && len(cfg.Hosts) > 0 {
+		return "", "", fmt.Errorf("%s 서버에는 로그인하지 않았습니다. 주소를 확인하거나 'yona auth login --server %s'로 로그인하세요", server, server)
+	}
 	if !ok || host.Token == "" {
 		return "", "", ErrNoHost
 	}

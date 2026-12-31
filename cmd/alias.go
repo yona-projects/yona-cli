@@ -8,6 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/yona-projects/yona-cli/internal/config"
+	"github.com/yona-projects/yona-cli/internal/textsafe"
 )
 
 // newAliasCmd는 "gh alias set/list/delete" 대응이다. gh는 "!"로 시작하는 셸 명령 별칭도
@@ -35,8 +36,16 @@ func newAliasSetCmd() *cobra.Command {
 			if isBuiltinCommand(cmd.Root(), name) {
 				return fmt.Errorf("%q는 이미 내장 명령이라 별칭으로 쓸 수 없습니다", name)
 			}
-			if _, err := splitWords(expansion); err != nil {
+			if name == "" || strings.HasPrefix(name, "-") || strings.ContainsFunc(name, unicode.IsSpace) {
+				return fmt.Errorf("별칭의 이름(%q)은 공백 없이 한 낱말이어야 하고 -로 시작할 수 없습니다", name)
+			}
+			words, err := textsafe.SplitWords(expansion)
+			if err != nil {
 				return err
+			}
+			target, rest := descend(cmd.Root(), words)
+			if target == cmd.Root() || target.HasSubCommands() && len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+				return fmt.Errorf("%q는 yona의 명령이 아닙니다. yona를 빼고 issue list처럼 적으세요", expansion)
 			}
 			cfg, err := config.Load()
 			if err != nil {
@@ -104,43 +113,4 @@ func isBuiltinCommand(root *cobra.Command, name string) bool {
 		}
 	}
 	return false
-}
-
-// splitWords는 별칭을 셸처럼 낱말로 나눈다. 공백이 든 값은 따옴표로 감싸거나 공백 앞에 역슬래시를 적는다. Windows의 경로를 적을 수
-// 있도록 공백, 따옴표, 역슬래시 앞이 아닌 역슬래시는 그대로 둔다.
-func splitWords(text string) ([]string, error) {
-	var words []string
-	var word strings.Builder
-	var quote rune
-	started := false
-	runes := []rune(text)
-	for i := 0; i < len(runes); i++ {
-		r := runes[i]
-		switch {
-		case r == '\\' && quote != '\'' && i+1 < len(runes) && strings.ContainsRune(" \"'\\", runes[i+1]):
-			i++
-			word.WriteRune(runes[i])
-			started = true
-		case quote != 0 && r == quote:
-			quote = 0
-		case quote == 0 && (r == '"' || r == '\''):
-			quote, started = r, true
-		case quote == 0 && unicode.IsSpace(r):
-			if started {
-				words = append(words, word.String())
-				word.Reset()
-				started = false
-			}
-		default:
-			word.WriteRune(r)
-			started = true
-		}
-	}
-	if quote != 0 {
-		return nil, fmt.Errorf("별칭의 따옴표(%c)가 닫히지 않았습니다", quote)
-	}
-	if started {
-		words = append(words, word.String())
-	}
-	return words, nil
 }

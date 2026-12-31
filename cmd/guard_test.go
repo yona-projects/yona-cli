@@ -509,7 +509,7 @@ func TestLongOperations_WaitForServer(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "backup.json")
 	require.NoError(t, os.WriteFile(file, []byte("{}"), 0o600))
 	for _, args := range [][]string{
-		{"admin", "backup", "export"}, {"admin", "backup", "import", file}, {"pr", "merge", "5", "-R", "a/b"}, {"project", "fork", "a/b"},
+		{"admin", "backup", "export"}, {"admin", "backup", "import", file, "--yes"}, {"pr", "merge", "5", "-R", "a/b"}, {"project", "fork", "a/b"},
 		{"org", "edit", "acme", "--name", "x"}, {"project", "edit", "a/b", "--name", "x"}, {"project", "delete", "a/b", "--yes"}, {"wiki", "attach", file, "-R", "a/b"}, {"wiki", "file", "a.txt", "-R", "a/b"}, {"api", "/x"},
 		{"pr", "create", "-R", "a/b", "--title", "t", "--from", "a/b", "--from-branch", "x", "--to-branch", "y"}, {"issue", "transfer", "5", "-R", "a/b", "--to", "c/d"},
 	} {
@@ -1051,7 +1051,7 @@ func TestBackupImport_ExplainsWhatWasNotRestored(t *testing.T) {
 		{`{"imported":[],"failed":[],"aborted":false}`, []string{"가져온 테이블이 없습니다"}, nil},
 	} {
 		server, _ := newTeamServer(t, map[string]string{"POST /admin/import": c.answer})
-		out, err := runCLI(t, "", "admin", "backup", "import", file, "--server", server.URL, "--token", "t")
+		out, err := runCLI(t, "", "admin", "backup", "import", file, "--yes", "--server", server.URL, "--token", "t")
 		require.Error(t, err, c.answer)
 		assert.NotContains(t, out, "복원했습니다")
 		for _, want := range c.has {
@@ -1090,7 +1090,7 @@ func TestChanges_RejectAnswersThatDidNothing(t *testing.T) {
 	require.NoError(t, os.WriteFile(file, []byte("{}"), 0o600))
 	for _, body := range []string{"", "<html>login</html>", `{}`, `{"message":"maintenance"}`} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) }))
-		all := [][]string{{"team", "create", "acme/ux"}, {"admin", "backup", "import", file}, {"team", "delete", "acme/ux", "--yes"}, {"project", "delete", "a/b", "--yes"}}
+		all := [][]string{{"team", "create", "acme/ux"}, {"admin", "backup", "import", file, "--yes"}, {"team", "delete", "acme/ux", "--yes"}, {"project", "delete", "a/b", "--yes"}}
 		for _, args := range all {
 			out, err := runCLI(t, "", append(args, "--server", server.URL, "--token", "t")...)
 			assert.Error(t, err, "%q %v %s", body, args, out)
@@ -1364,14 +1364,14 @@ func TestBackupImport_WarnsThatFailureMayBePartial(t *testing.T) {
 			}
 			w.WriteHeader(status)
 		}))
-		_, err := runCLI(t, "", "admin", "backup", "import", file, "--server", server.URL, "--token", "t")
+		_, err := runCLI(t, "", "admin", "backup", "import", file, "--yes", "--server", server.URL, "--token", "t")
 		require.Error(t, err)
 		assert.Equal(t, partial, strings.Contains(err.Error(), "일부만 바뀌었을 수"), "%d %v", status, err)
 		server.Close()
 	}
 	closed := httptest.NewServer(http.NotFoundHandler())
 	closed.Close()
-	_, err := runCLI(t, "", "admin", "backup", "import", file, "--server", closed.URL, "--token", "t")
+	_, err := runCLI(t, "", "admin", "backup", "import", file, "--yes", "--server", closed.URL, "--token", "t")
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "일부만 바뀌었을 수", "닿지 않은 요청은 아무것도 바꾸지 않았다")
 }

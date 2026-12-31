@@ -216,6 +216,8 @@ func rejectBlankFlags(cmd *cobra.Command) error {
 		if f.Name == "json" {
 			if f.Value.Type() == "string" && len(splitFields(f.Value.String())) == 0 {
 				found = errNoJSONFields
+			} else if f.Value.Type() == "string" {
+				found = checkJSONNames(splitFields(f.Value.String()), f.Annotations[jsonNamesAnnotation])
 			}
 			return
 		}

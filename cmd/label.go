@@ -55,12 +55,13 @@ func newLabelListCmd(ctx *cmdContext) *cobra.Command {
 	}
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (생략 시 현재 디렉터리의 git origin remote로 자동감지)`)
 	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json id,labelName,labelColor)")
+	jsonNames(cmd, api.Label{})
 	return cmd
 }
 
 // newLabelCreateCmd는 라벨 하나를 만든다. 서버는 라벨을 배열(`{"labels": [...]}`)로 받고 분류가
-// 없으면 단일 선택이 아닌 분류로 새로 만든다. 분류를 단일 선택으로 만드는 필드가 서버에 없어
-// 예전의 --exclusive 플래그는 없앴다. 응답은 항목마다 상태(201 만듦, 409 이미 있음)를 주며
+// 없으면 단일 선택이 아닌 분류로 새로 만든다. 단일 선택 분류는 웹의 라벨 화면이나
+// `yona api`(`isExclusive`)로 만든다. 응답은 항목마다 상태(201 만듦, 409 이미 있음)를 주며
 // 만든 라벨의 번호는 주지 않는다.
 func newLabelCreateCmd(ctx *cmdContext) *cobra.Command {
 	var repo, name, color, category string

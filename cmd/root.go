@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/yona-projects/yona-cli/internal/api"
 	"github.com/yona-projects/yona-cli/internal/config"
+	"github.com/yona-projects/yona-cli/internal/textsafe"
 )
 
 // Version은 "yona --version"이 출력하는 값이다. 릴리즈 빌드에서는 goreleaser 등이
@@ -116,7 +117,7 @@ func expandAlias(args []string, root *cobra.Command) []string {
 	if !ok {
 		return args
 	}
-	words, err := splitWords(expansion)
+	words, err := textsafe.SplitWords(expansion)
 	if err != nil {
 		return args
 	}

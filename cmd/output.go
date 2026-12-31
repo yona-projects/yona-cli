@@ -5,12 +5,15 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf16"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
+	"github.com/yona-projects/yona-cli/internal/api"
 	"github.com/yona-projects/yona-cli/internal/config"
 	"github.com/yona-projects/yona-cli/internal/gitutil"
 	"github.com/yona-projects/yona-cli/internal/textsafe"
@@ -112,6 +115,47 @@ func escapeInvisible(encoded string) string {
 		b.WriteRune(r)
 	}
 	return b.String()
+}
+
+// jsonNamesAnnotation은 `--json`이 받는 항목의 이름을 적어 두는 표시이다.
+const jsonNamesAnnotation = "yona_json_names"
+
+// jsonNames는 `--json`이 받는 이름을 item의 항목으로 정한다. 다른 이름은 요청을 보내기 전에 거절한다([rejectBlankFlags]).
+func jsonNames(cmd *cobra.Command, item interface{}) {
+	_ = cmd.Flags().SetAnnotation("json", jsonNamesAnnotation, api.FieldNames(reflect.TypeOf(item)))
+}
+
+// checkJSONNames는 `--json`에 모르는 이름이 있으면 쓸 수 있는 이름과 함께 오류를 돌려준다.
+func checkJSONNames(names, known []string) error {
+	for _, name := range names {
+		if len(known) > 0 && !slices.Contains(known, name) {
+			return fmt.Errorf("--json에 쓸 수 없는 이름입니다: %q. 쓸 수 있는 이름: %s", name, strings.Join(known, ", "))
+		}
+	}
+	return nil
+}
+
+// morePages는 뒤에 쪽이 더 있으면 표준 오류로 알린다. 첫 쪽을 전체로 알지 않게 한다. total을 모르면 0이다.
+func morePages(cmd *cobra.Command, page, totalPages int, total int64) {
+	if page = max(page, 1); page >= totalPages {
+		return
+	}
+	count := ""
+	if total > 0 {
+		count = fmt.Sprintf(" 모두 %d건입니다.", total)
+	}
+	fmt.Fprintf(cmd.ErrOrStderr(), "%d쪽 가운데 %d쪽입니다.%s 다음 쪽은 --page %d로 봅니다.\n", totalPages, page, count, page+1)
+}
+
+// rejectWithWeb은 --web과 함께 준 조건을 거절한다. 조건 없이 목록의 화면을 열면 걸러진 것으로 안다.
+func rejectWithWeb(cmd *cobra.Command) error {
+	var found error
+	cmd.Flags().Visit(func(f *pflag.Flag) {
+		if found == nil && cmd.LocalNonPersistentFlags().Lookup(f.Name) != nil && f.Name != "web" && f.Name != "repo" {
+			found = fmt.Errorf("--web은 --%s와(과) 함께 쓸 수 없습니다. 웹 화면에서 조건을 고르세요", f.Name)
+		}
+	})
+	return found
 }
 
 func splitFields(fields string) []string {

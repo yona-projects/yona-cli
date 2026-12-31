@@ -77,6 +77,7 @@ func newTeamListCmd(ctx *cmdContext) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json path,memberCount,allProjectsPermission)")
+	jsonNames(cmd, api.Team{})
 	return cmd
 }
 
@@ -128,11 +129,7 @@ func newTeamViewCmd(ctx *cmdContext) *cobra.Command {
 			}
 
 			if cmd.Flags().Changed("json") {
-				return printJSON(cmd, struct {
-					api.Team
-					Members  []api.TeamMember  `json:"members"`
-					Projects []api.TeamProject `json:"projects"`
-				}{*team, members, projects}, jsonFields)
+				return printJSON(cmd, teamDetail{*team, members, projects}, jsonFields)
 			}
 			out := cmd.OutOrStdout()
 			fmt.Fprintf(out, "%s\n%s\n\n조직의 모든 프로젝트: %s\n\n구성원:\n", team.Path, bodyText(cmd, text(team.Description)), allProjects(*team))
@@ -147,6 +144,7 @@ func newTeamViewCmd(ctx *cmdContext) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json path,members,projects)")
+	jsonNames(cmd, teamDetail{})
 	return cmd
 }
 
@@ -181,6 +179,7 @@ func newTeamCreateCmd(ctx *cmdContext) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&description, "description", "", "팀 설명")
 	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json path,role)")
+	jsonNames(cmd, api.Team{})
 	return cmd
 }
 
@@ -245,6 +244,7 @@ func newTeamEditCmd(ctx *cmdContext) *cobra.Command {
 	cmd.Flags().BoolVar(&notifications, "notifications", true, "팀을 멘션하면 구성원에게 알릴지 (끄려면 --notifications=false)")
 	cmd.Flags().StringVar(&everywhere, "all-projects", "", "조직의 모든 프로젝트에 가질 권한: read, write, admin, none")
 	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json path,allProjectsPermission)")
+	jsonNames(cmd, api.Team{})
 	return cmd
 }
 
@@ -440,4 +440,11 @@ func warnAboutScope(cmd *cobra.Command, client *api.Client) {
 	} else {
 		fmt.Fprintln(cmd.ErrOrStderr(), "주의: 이 토큰으로는 프로젝트가 나오지 않습니다. 보려면 read:repo나 repo 범위가, 공개 프로젝트만 보려면 public_repo 범위가 필요합니다.")
 	}
+}
+
+// teamDetail은 `team view --json`의 항목이다.
+type teamDetail struct {
+	api.Team
+	Members  []api.TeamMember  `json:"members"`
+	Projects []api.TeamProject `json:"projects"`
 }
