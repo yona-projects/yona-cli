@@ -244,9 +244,10 @@ func (c *Client) DoJSON(ctx context.Context, method, path string, reqBody interf
 	return nil
 }
 
-// DownloadRaw는 GET 요청의 원문 바이트를 그대로 반환한다(예: 사이트 백업 export).
+// DownloadRaw는 GET 요청의 원문 바이트를 그대로 반환한다(예: 사이트 백업 export). 넘겨지는 주소는 따라가지 않는다. 같은
+// 호스트의 로그인 화면도 200으로 답하므로 따라가면 그것을 파일로 저장한다.
 func (c *Client) DownloadRaw(ctx context.Context, path string) ([]byte, error) {
-	resp, data, err := c.Patient().RawRequest(ctx, http.MethodGet, path, nil, nil)
+	resp, data, err := c.Patient().RefusingRedirects().RawRequest(ctx, http.MethodGet, path, nil, nil)
 	if err != nil {
 		return nil, err
 	}

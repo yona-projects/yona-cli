@@ -41,7 +41,10 @@ var userInfo = regexp.MustCompile(`^([a-zA-Z][a-zA-Z0-9+.-]*://)[^/]*@`)
 
 func parseRemote(address string) (remote, error) {
 	address = userInfo.ReplaceAllString(strings.TrimSpace(address), "$1")
-	clean := func(path string) string { return strings.TrimSuffix(strings.Trim(path, "/"), ".git") }
+	// 위키의 저장소는 `프로젝트.wiki.git`이다. 서버는 `.wiki`로 끝나는 프로젝트 이름을 받지 않는다
+	clean := func(path string) string {
+		return strings.TrimSuffix(strings.TrimSuffix(strings.Trim(path, "/"), ".git"), ".wiki")
+	}
 	if strings.Contains(address, "://") {
 		u, err := url.Parse(address)
 		if err != nil {

@@ -57,6 +57,7 @@ func newTeamListCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			warnAboutScope(cmd, client)
 			if cmd.Flags().Changed("json") {
 				return printJSON(cmd, teams, jsonFields)
 			}
@@ -117,14 +118,7 @@ func newTeamViewCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			// 서버는 토큰으로 볼 수 없는 프로젝트를 이름도 수도 알리지 않는다. 확인하지 못하면 알리지 않고 넘어간다
-			if me, err := client.GetCurrentUser(cmd.Context()); err == nil && len(me.Scopes) > 0 && !slices.Contains(me.Scopes, "repo") && !slices.Contains(me.Scopes, "read:repo") {
-				if slices.Contains(me.Scopes, "public_repo") {
-					fmt.Fprintln(cmd.ErrOrStderr(), "주의: 이 토큰으로는 비공개 프로젝트는 나오지 않습니다. 보려면 read:repo나 repo 범위가 필요합니다.")
-				} else {
-					fmt.Fprintln(cmd.ErrOrStderr(), "주의: 이 토큰으로는 프로젝트가 나오지 않습니다. 보려면 read:repo나 repo 범위가, 공개 프로젝트만 보려면 public_repo 범위가 필요합니다.")
-				}
-			}
+			warnAboutScope(cmd, client)
 
 			if cmd.Flags().Changed("json") {
 				return printJSON(cmd, struct {
@@ -417,4 +411,18 @@ func parseTeamProject(args []string) (org, team, project string, err error) {
 		return "", "", "", fmt.Errorf("프로젝트 이름이 비어 있습니다 (입력값: %q)", args[1])
 	}
 	return org, team, project, nil
+}
+
+// warnAboutScope는 토큰의 범위 때문에 팀의 프로젝트와 그 수에서 빠지는 것이 있을 수 있으면 알린다. 서버는 토큰으로 볼 수
+// 없는 프로젝트를 이름도 수도 알리지 않는다. 범위를 확인하지 못하면 알리지 않고 넘어간다.
+func warnAboutScope(cmd *cobra.Command, client *api.Client) {
+	me, err := client.GetCurrentUser(cmd.Context())
+	if err != nil || len(me.Scopes) == 0 || slices.Contains(me.Scopes, "repo") || slices.Contains(me.Scopes, "read:repo") {
+		return
+	}
+	if slices.Contains(me.Scopes, "public_repo") {
+		fmt.Fprintln(cmd.ErrOrStderr(), "주의: 이 토큰으로는 비공개 프로젝트는 나오지 않습니다. 보려면 read:repo나 repo 범위가 필요합니다.")
+	} else {
+		fmt.Fprintln(cmd.ErrOrStderr(), "주의: 이 토큰으로는 프로젝트가 나오지 않습니다. 보려면 read:repo나 repo 범위가, 공개 프로젝트만 보려면 public_repo 범위가 필요합니다.")
+	}
 }

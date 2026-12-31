@@ -192,7 +192,7 @@ func TestDetectRepo_StopsForOtherServer(t *testing.T) {
 		explicit       bool
 		want           string
 	}{
-		{"https://x.example.com/acme/backend/web", x, false, "acme/backend/web"}, {"git@x.example.com:acme/web.git", x, false, "acme/web"}, {"git@work:acme/web.git", x, false, "acme/web"},
+		{"https://x.example.com/acme/backend/web", x, false, "acme/backend/web"}, {"https://x.example.com/acme/web.wiki.git", x, false, "acme/web"}, {"git@x.example.com:acme/web.wiki.git", x, false, "acme/web"}, {"git@x.example.com:acme/web.git", x, false, "acme/web"}, {"git@work:acme/web.git", x, false, "acme/web"},
 		{"https://y.example.com/yona/acme/web", x, false, "!" + y}, {"git@github.com:acme/web.git", x, false, "!github.com"}, {"git@home:acme/web.git", x, false, "!home"}, {"https://bot:SECRET@github.com/acme/web", x, true, "!github.com"},
 		{"https://y.example.com/yona/acme/web", root, false, "!" + y}, {"https://y.example.com/yona2/acme/web", y2, false, "acme/web"}, {"https://y.example.com/acme/web", root, false, "acme/web"},
 		{"http://x.example.com/acme/web", "http://x.example.com", false, "acme/web"}, {"https://x.example.com:443/acme/web", x, false, "acme/web"}, {"git@x.example.com:acme/web.git", "http://x.example.com/", false, "acme/web"}, {"/srv/mirror/acme/web.git", x, false, "!srv/mirror/acme/web"},

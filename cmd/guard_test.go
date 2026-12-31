@@ -286,7 +286,7 @@ func TestEmptyEnvironment_IsRejected(t *testing.T) {
 			assert.NoError(t, err, "옵션으로 주면 환경 변수를 보지 않는다")
 		})
 	}
-	assert.Len(t, *calls, 3)
+	assert.Len(t, *calls, 6, "목록과 토큰의 범위를 세 번씩 묻는다")
 }
 
 func TestPREdit_ResolvesLabelsBeforeChangingAnything(t *testing.T) {
@@ -415,15 +415,15 @@ func TestPREdit_ReportsWhatWasAlreadyChanged(t *testing.T) {
 func TestRawContent_IsCleanedOnlyOnTerminal(t *testing.T) {
 	isolateConfigDir(t)
 	server, _ := newTeamServer(t, map[string]string{
-		"GET /owners/a/projects/b/wiki/pages/Home": `{"page":{"name":"Home","title":"Home","content":"글\u001b[2K\u202e"}}`, "GET /owners/a/projects/b/wiki/files/a.txt": "파일\x1b[2K\u202e", "GET /admin/export": "답\x1b[2K\u202e", "GET /raw": "답\x1b[2K\u202e",
+		"GET /owners/a/projects/b/wiki/pages/Home": `{"page":{"name":"Home","title":"Home","content":"글\u001b[2K\u202e"}}`, "GET /owners/a/projects/b/wiki/files/a.txt": "파일\x1b[2K\u202e", "GET /admin/export": `["답` + "\u202e" + `"]`, "GET /raw": "답\x1b[2K\u202e",
 		"GET /owners/a/projects/b/pullrequests/5/files": `{"files":[{"path":"a\u200b\n","status":"modified","patch":"+줄\u001b[2K\u202e"}]}`,
 	})
 	original := isTerminal
 	t.Cleanup(func() { isTerminal = original })
 	for _, terminal := range []bool{true, false} {
 		isTerminal = func(any) bool { return terminal }
-		for _, args := range [][]string{{"wiki", "view", "Home"}, {"pr", "diff", "5"}, {"wiki", "file", "a.txt"}, {"api", "/-_-api/v1/raw"}, {"admin", "backup", "export"}} {
-			if args[0] != "api" && args[0] != "admin" {
+		for _, args := range [][]string{{"wiki", "view", "Home"}, {"pr", "diff", "5"}, {"wiki", "file", "a.txt"}, {"api", "/-_-api/v1/raw"}} {
+			if args[0] != "api" {
 				args = append(args, "-R", "a/b")
 			}
 			out, err := runCLI(t, "", append(args, "--server", server.URL, "--token", "t")...)
@@ -435,6 +435,9 @@ func TestRawContent_IsCleanedOnlyOnTerminal(t *testing.T) {
 				assert.Contains(t, out, "a<U+200B><U+000A>", "파일 이름의 숨은 문자는 파일로 보낼 때도 드러낸다")
 			}
 		}
+		out, err := runCLI(t, "", "admin", "backup", "export", "--server", server.URL, "--token", "t")
+		require.NoError(t, err)
+		assert.Equal(t, !terminal, strings.Contains(out, "\u202e"))
 	}
 	broken := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
@@ -528,7 +531,7 @@ func TestNamesFromOthers_AreCleaned(t *testing.T) {
 			assert.JSONEq(t, `[{"description":"\u202e\u009b\u007f"}]`, out, "JSON의 값은 그대로이다")
 		}
 	}
-	assert.Len(t, *calls, 4)
+	assert.Len(t, *calls, 5)
 }
 
 // 서브 조직의 프로젝트는 마지막 `/`에서 나눈다.
@@ -946,4 +949,92 @@ func TestAPI_HeaderNameIgnoresCase(t *testing.T) {
 		require.NoError(t, err)
 	}
 	assert.NotContains(t, got, "application/json")
+}
+
+// 이름이 같은 라벨이 여러 분류에 있으면 고르지 않고 멈춘다. `분류/이름`으로 정한다.
+func TestLabels_StopWhenNameIsAmbiguous(t *testing.T) {
+	isolateConfigDir(t)
+	server, calls := newTeamServer(t, map[string]string{
+		"GET /owners/a/projects/b/labels":     `{"labels":[{"id":1,"labelName":"high","category":"Priority"},{"id":2,"labelName":"high","category":"Severity"},{"id":3,"labelName":"a/b","category":"x"}]}`,
+		"PATCH /owners/a/projects/b/issues/5": `{"number":5}`,
+	})
+	edit := func(label string) error {
+		_, err := runCLI(t, "", "issue", "edit", "5", "-R", "a/b", "--label", label, "--server", server.URL, "--token", "t")
+		return err
+	}
+	err := edit("high")
+	assert.ErrorContains(t, err, "Priority/high")
+	assert.ErrorContains(t, err, "Severity/high")
+	require.NoError(t, edit("Severity/high"))
+	assert.Contains(t, (*calls)[len(*calls)-1].Body, "[2]")
+	require.NoError(t, edit("a/b"))
+	assert.Contains(t, (*calls)[len(*calls)-1].Body, "[3]")
+}
+
+// 같은 호스트의 로그인 화면으로 넘겨져도 그것을 백업이나 위키 파일로 저장하지 않는다.
+func TestDownloads_RejectLoginPage(t *testing.T) {
+	isolateConfigDir(t)
+	direct := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !direct && r.URL.Path != "/login" {
+			http.Redirect(w, r, "/login", http.StatusFound)
+			return
+		}
+		_, _ = w.Write([]byte("<html>login</html>"))
+	}))
+	t.Cleanup(server.Close)
+	file := filepath.Join(t.TempDir(), "out")
+	for _, args := range [][]string{{"admin", "backup", "export", "-o", file}, {"wiki", "file", "a.png", "-R", "a/b"}} {
+		_, err := runCLI(t, "", append(args, "--server", server.URL, "--token", "t")...)
+		assert.Error(t, err, args)
+		assert.NoFileExists(t, file)
+	}
+	direct = true
+	_, err := runCLI(t, "", "admin", "backup", "export", "-o", file, "--server", server.URL, "--token", "t")
+	assert.ErrorContains(t, err, "JSON")
+	assert.NoFileExists(t, file)
+}
+
+// 로그아웃하면 git 설정도 거둔다. 빈 도우미 줄이 남으면 다른 도우미도 쓰지 못한다. 같은 호스트의 다른 서버가 남아 있으면 둔다.
+func TestLogout_RemovesGitHelper(t *testing.T) {
+	isolateConfigDir(t)
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "gitconfig"))
+	cfg := &config.Config{}
+	cfg.SetHostUser("https://y.example.com/yona", "one", "u")
+	cfg.SetHostUser("https://y.example.com/yona2", "two", "u")
+	require.NoError(t, config.Save(cfg))
+	_, err := runCLI(t, "", "auth", "setup-git")
+	require.NoError(t, err)
+	settings := func() string {
+		out, _ := exec.Command("git", "config", "--global", "--list").Output()
+		return string(out)
+	}
+	_, err = runCLI(t, "", "auth", "logout", "--server", "https://y.example.com/yona")
+	require.NoError(t, err)
+	assert.Contains(t, settings(), "git-credential")
+	_, err = runCLI(t, "", "auth", "logout", "--server", "https://y.example.com/yona2")
+	require.NoError(t, err)
+	assert.NotContains(t, settings(), "y.example.com")
+	// 사용자가 직접 정한 도우미는 지우지 않는다
+	cfg.SetHostUser("https://z.example.com", "z", "u")
+	require.NoError(t, config.Save(cfg))
+	require.NoError(t, exec.Command("git", "config", "--global", "credential.https://z.example.com.helper", "store").Run())
+	_, err = runCLI(t, "", "auth", "logout", "--server", "https://z.example.com")
+	require.NoError(t, err)
+	assert.Contains(t, settings(), "credential.https://z.example.com.helper=store")
+}
+
+func TestTeamList_WarnsAboutTokenScope(t *testing.T) {
+	isolateConfigDir(t)
+	server, _ := newTeamServer(t, map[string]string{"GET /user": `{"loginId":"jiho","scopes":["read:org"]}`, "GET /orgs/acme/teams": `{"result":[{"name":"ux","path":"acme/ux","projectCount":0}]}`})
+	_, warned, err := runCLISplit(t, "team", "list", "acme", "--server", server.URL, "--token", "t")
+	require.NoError(t, err)
+	assert.Contains(t, warned, "read:repo")
+}
+
+func TestIsTerminal_IsNotEveryDevice(t *testing.T) {
+	file, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	require.NoError(t, err)
+	defer file.Close()
+	assert.False(t, isTerminal(file))
 }

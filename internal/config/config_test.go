@@ -3,6 +3,9 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
+	"runtime"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -345,4 +348,25 @@ func TestSave_ResolvesRelativeLinkFromRealDirectory(t *testing.T) {
 		assert.Equal(t, current, loaded.CurrentHost)
 		assert.NoFileExists(t, filepath.Join(root, "home/secrets/yona.yml"))
 	}
+}
+
+// 새 파일로 바꿔도 소유자와 그룹이 그대로이다. root로 한 번 부른 뒤 원래 사용자가 읽지 못하게 되지 않는다.
+func TestSave_KeepsOwner(t *testing.T) {
+	groups, err := os.Getgroups()
+	require.NoError(t, err)
+	other := slices.IndexFunc(groups, func(g int) bool { return g != os.Getegid() })
+	if runtime.GOOS == "windows" || other < 0 {
+		t.Skip("바꿀 수 있는 다른 그룹이 없다")
+	}
+	t.Setenv(ConfigDirEnvVar, t.TempDir())
+	require.NoError(t, Save(&Config{CurrentHost: "a"}))
+	path, err := Path()
+	require.NoError(t, err)
+	require.NoError(t, os.Chown(path, -1, groups[other]))
+	before, err := os.Stat(path)
+	require.NoError(t, err)
+	require.NoError(t, Save(&Config{CurrentHost: "b"}))
+	after, err := os.Stat(path)
+	require.NoError(t, err)
+	assert.Equal(t, reflect.ValueOf(before.Sys()).Elem().FieldByName("Gid").Uint(), reflect.ValueOf(after.Sys()).Elem().FieldByName("Gid").Uint())
 }

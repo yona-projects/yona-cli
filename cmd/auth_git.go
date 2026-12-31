@@ -106,6 +106,31 @@ func setupGitCredential(server string) error {
 	return runGit("config", "--global", "credential."+key+".useHttpPath", "true")
 }
 
+// removeGitCredential은 로그아웃한 서버에 [setupGitCredential]이 둔 설정을 거둔다. 남겨 두면 빈 도우미 줄이 다른 도우미를
+// 끊어, git이 부를 때마다 비밀번호를 묻는다. 같은 호스트의 다른 서버가 cfg에 있거나 도우미가 이 CLI의 것이 아니면 둔다.
+func removeGitCredential(server string, cfg *config.Config) error {
+	key, err := credentialKey(server)
+	if err != nil {
+		return err
+	}
+	for other := range cfg.Hosts {
+		if same, err := credentialKey(other); err == nil && strings.EqualFold(same, key) {
+			return nil
+		}
+	}
+	name := "credential." + key + ".helper"
+	helpers, err := exec.Command("git", "config", "--global", "--get-all", name).Output()
+	if err != nil || !strings.Contains(string(helpers), " auth git-credential") {
+		return nil // git이 없거나 설정하지 않았다
+	}
+	for _, setting := range []string{name, "credential." + key + ".useHttpPath"} {
+		if err := runGit("config", "--global", "--unset-all", setting); err != nil && !isGitExit(err, 5) {
+			return err
+		}
+	}
+	return nil
+}
+
 // shellQuote는 경로를 작은따옴표로 감싼다(Git은 "!" 도우미를 셸로 실행한다).
 func shellQuote(path string) string {
 	return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"

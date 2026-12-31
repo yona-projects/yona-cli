@@ -5,6 +5,8 @@ package api
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -15,7 +17,11 @@ import (
 // 내용) 바이트를 그대로 돌려준다. 사이트 관리자이면서 `site_admin` 범위가 있는 토큰만 쓸 수
 // 있다. Git 저장소 디렉터리와 첨부 파일 본문은 들어 있지 않다.
 func (c *Client) ExportBackup(ctx context.Context) ([]byte, error) {
-	return c.DownloadRaw(ctx, apiPrefix+"/admin/export")
+	data, err := c.DownloadRaw(ctx, apiPrefix+"/admin/export")
+	if err == nil && !json.Valid(data) {
+		return nil, fmt.Errorf("서버의 답이 백업(JSON)이 아닙니다. 로그인 화면일 수 있습니다")
+	}
+	return data, err
 }
 
 // ImportResult는 `POST /admin/import`의 응답 `SiteImportResult`다. 테이블마다 따로 확정하거나

@@ -178,7 +178,9 @@ func deviceLogin(cmd *cobra.Command, server, scopes string, noBrowser bool) (str
 		}
 	}
 	fmt.Fprintln(out, "  승인을 기다리는 중입니다...")
-	token, err := api.PollDeviceToken(cmd.Context(), server, code, pollSleep)
+	token, err := api.PollDeviceToken(cmd.Context(), server, code, pollSleep, func(err error) {
+		fmt.Fprintf(cmd.ErrOrStderr(), "! 서버가 답하지 않아 코드가 만료될 때까지 다시 묻습니다(%v). 멈추려면 Ctrl+C를 누르세요.\n", err)
+	})
 	if err != nil {
 		return "", err
 	}
@@ -212,6 +214,9 @@ func newAuthLogoutCmd(ctx *cmdContext) *cobra.Command {
 			cfg.RemoveHost(server)
 			if err := config.Save(cfg); err != nil {
 				return err
+			}
+			if err := removeGitCredential(server, cfg); err != nil {
+				fmt.Fprintf(cmd.ErrOrStderr(), "! Git 자격 증명 도우미의 설정을 거두지 못했습니다: %v\n", err)
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "%s 서버에서 로그아웃했습니다.\n", server)
 			return nil
