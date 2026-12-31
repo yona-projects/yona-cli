@@ -215,7 +215,7 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 | `yona team create <조직>/<팀> [--description] [--json fields]` | 팀 생성(조직에 속한 사람이 만들면 담당자가 된다). 조직 설정에서 조직 관리자만 만들도록 막을 수 있다 |
 | `yona team edit <조직>/<팀> [--name] [--description] [--notifications=true\|false] [--all-projects read\|write\|admin\|none] [--json fields]` | 지정한 항목만 수정. `--all-projects`는 비공개 프로젝트까지 조직의 모든 프로젝트를 열며 조직 관리자만 쓴다 |
 | `yona team delete <조직>/<팀> --yes` | 팀 삭제(조직 관리자만) |
-| `yona team member add <조직>/<팀> <로그인ID> [--role member\|maintainer]` | 조직 구성원을 팀에 넣거나 역할 변경. 조직 구성원이 아니면 거절된다 |
+| `yona team member add <조직>/<팀> <로그인ID> [--role member\|maintainer]` | 조직 구성원을 팀에 넣거나 역할 변경. 조직 구성원이 아니면 거절된다. 조직 구성원이 아니거나 활성 계정이 아니면 서버가 거절한다 |
 | `yona team member remove <조직>/<팀> <로그인ID>` | 팀에서 빼기 |
 | `yona team project add <조직>/<팀> <프로젝트> --permission read\|write\|admin` | 프로젝트 권한 부여나 변경(그 프로젝트의 관리자와 조직 관리자) |
 | `yona team project remove <조직>/<팀> <프로젝트>` | 직접 준 프로젝트 권한 회수 |

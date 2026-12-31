@@ -111,7 +111,7 @@ func (c *Client) ListTeamMembers(ctx context.Context, org, team string) ([]TeamM
 }
 
 // SetTeamMember는 `PUT …/members/{loginId}`를 호출해 팀에 넣거나 역할을 바꾼다. role이 비어 있으면 보내지
-// 않으며, 새로 넣는 사람은 member이고 이미 있는 사람은 그대로이다. 조직 구성원이 아니면 409이다.
+// 않으며, 새로 넣는 사람은 member이고 이미 있는 사람은 그대로이다. 조직 구성원이 아니거나 활성 계정이 아니면 409이다.
 func (c *Client) SetTeamMember(ctx context.Context, org, team, loginID, role string) (*TeamMember, error) {
 	body := map[string]string{}
 	if role != "" {

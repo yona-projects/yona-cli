@@ -80,6 +80,10 @@ func newAliasListCmd() *cobra.Command {
 			for name := range cfg.Aliases {
 				names = append(names, name)
 			}
+			if len(names) == 0 {
+				fmt.Fprintln(cmd.OutOrStdout(), "등록된 별칭이 없습니다.")
+				return nil
+			}
 			sort.Strings(names)
 			for _, name := range names {
 				fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", name, cfg.Aliases[name])

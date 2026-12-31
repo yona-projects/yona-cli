@@ -295,7 +295,7 @@ func newTeamMemberCmd(ctx *cmdContext) *cobra.Command {
 		Short: "조직 구성원을 팀에 넣거나 팀 안의 역할을 바꾼다",
 		Long: `조직 구성원을 팀에 넣는다. --role을 주면 이미 있는 사람의 역할도 바꾼다.
 
-조직 구성원이 아닌 사람은 서버가 거절한다(409). 먼저 조직에 넣어야 한다.`,
+조직 구성원이 아닌 사람은 서버가 거절한다(409). 먼저 조직에 넣어야 한다. 잠긴 계정처럼 활성 계정이 아니어도 거절한다(409).`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			org, team, err := parseTeam(args[0])
