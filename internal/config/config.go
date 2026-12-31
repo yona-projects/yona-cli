@@ -439,11 +439,20 @@ func ResolveServer(flagServer string) (string, error) {
 	return cfg.CurrentHost, nil
 }
 
+// serverForToken은 [ResolveServer]와 같되, 토큰을 받았는데 서버를 모르면 로그인하라고 하지 않고 서버를 정하라고 알린다.
+func serverForToken(flagServer string) (string, error) {
+	server, err := ResolveServer(flagServer)
+	if errors.Is(err, ErrNoHost) {
+		return "", fmt.Errorf("토큰은 있지만 어느 서버의 것인지 모릅니다. --server나 환경 변수 %s에 서버 주소를 주세요", ServerEnvVar)
+	}
+	return server, err
+}
+
 // ResolveToken은 --token 플래그, YONA_TOKEN 환경변수, 설정 파일에 저장된 서버별 토큰 순으로
 // 사용할 토큰을 결정한다.
 func ResolveToken(flagServer, flagToken string) (server string, token string, err error) {
 	if flagToken != "" {
-		server, err = ResolveServer(flagServer)
+		server, err = serverForToken(flagServer)
 		if err != nil {
 			return "", "", err
 		}
@@ -454,7 +463,7 @@ func ResolveToken(flagServer, flagToken string) (server string, token string, er
 		return "", "", err
 	}
 	if envToken != "" {
-		server, err = ResolveServer(flagServer)
+		server, err = serverForToken(flagServer)
 		if err != nil {
 			return "", "", err
 		}

@@ -29,6 +29,20 @@ func newStatusCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// 서버는 구역마다 최근의 것 몇 건만 준다. 전체로 알지 않게 알린다
+			for _, section := range []struct {
+				name, heading string
+				open, shown   int
+			}{
+				{"assignedIssues", "담당 이슈", status.AssignedIssues.OpenCount, len(status.AssignedIssues.Items)},
+				{"assignedPullRequests", "담당 풀 리퀘스트", status.AssignedPullRequests.OpenCount, len(status.AssignedPullRequests.Items)},
+				{"reviewRequests", "리뷰 요청", status.ReviewRequests.OpenCount, len(status.ReviewRequests.Items)},
+				{"mentionedIssues", "멘션된 이슈", status.MentionedIssues.OpenCount, len(status.MentionedIssues.Items)},
+			} {
+				if section.open > section.shown && showsAny(cmd, jsonFields, section.name) {
+					fmt.Fprintf(cmd.ErrOrStderr(), "%s: 보이지 않은 열린 것이 %d건 더 있습니다.\n", section.heading, section.open-section.shown)
+				}
+			}
 			if cmd.Flags().Changed("json") {
 				return printJSON(cmd, status, jsonFields)
 			}

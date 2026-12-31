@@ -158,7 +158,7 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 | 명령 | 설명 |
 |---|---|
 | `yona tag list [-R <owner/project>] [--json fields]` | 목록(lightweight/annotated 구분) |
-| `yona tag create <name> [-R ...] [--target] [--message]` | 생성(`--message`를 주면 annotated 태그, 생략하면 lightweight 태그) |
+| `yona tag create <name> [-R ...] [--target] [--message]` | 생성(`--message`를 주면 annotated 태그, 생략하면 lightweight 태그). Mercurial 프로젝트에서는 태그를 만들거나 지울 때마다 기본 브랜치에 커밋이 하나 늘고, `--message`는 그 커밋의 글이다 |
 | `yona tag delete <name> [-R ...]` | 삭제(매니저/조직관리자 권한 필요) |
 
 ### `yona wiki`
@@ -244,7 +244,7 @@ yona auth login --scopes "repo user admin:org admin:gpg_key admin:ssh_key admin:
 
 | 명령 | 설명 |
 |---|---|
-| `yona api <path> [-X <메서드>] [-f key=value] [-H "Key: Value"] [--input <파일>]` | CLI가 감싸지 않은 엔드포인트를 직접 호출한다. `-X`를 생략하면 본문이 있을 때 POST, 없으면 GET이다. `--input -`는 표준입력이다 |
+| `yona api <path> [-X <메서드>] [-f key=value] [-H "Key: Value"] [--input <파일>]` | CLI가 감싸지 않은 엔드포인트를 직접 호출한다. `-X`를 생략하면 본문이 있을 때 POST, 없으면 GET이다. `--input -`는 표준입력이다. `-f`의 값은 언제나 문자열이므로 참, 거짓이나 숫자는 `--input`으로 보낸다 |
 
 ```bash
 yona api /-_-api/v1/owners/acme/projects

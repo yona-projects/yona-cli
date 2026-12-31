@@ -26,11 +26,18 @@ import (
 // 저장소 밖이거나 origin이 없으면 오류를 반환한다.
 func RemoteOriginURL(ctx context.Context) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", "remote", "get-url", "origin")
+	cmd.Env = append(os.Environ(), "LC_ALL=C") // 까닭을 가리려고 영어로 받는다
 	out, err := cmd.Output()
 	if errors.Is(err, exec.ErrNotFound) {
 		return "", fmt.Errorf("git이 설치되어 있지 않습니다")
 	}
 	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			if said := strings.TrimSpace(string(exit.Stderr)); said != "" && !strings.Contains(said, "not a git repository") && !strings.Contains(said, "No such remote") {
+				return "", fmt.Errorf("git이 저장소를 읽지 못했습니다: %s", textsafe.Printable(said))
+			}
+		}
 		return "", fmt.Errorf("git 저장소가 아니거나 origin이 없습니다")
 	}
 	return strings.TrimSpace(string(out)), nil
@@ -336,7 +343,7 @@ func OpenInBrowser(url string) error {
 		}
 	}
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("브라우저를 열 수 없습니다: %w", err)
+		return fmt.Errorf("브라우저를 열 수 없습니다: %w. 직접 여세요: %s", err, url)
 	}
 	// 브라우저 프로세스가 끝날 때까지 기다리지 않는다(fire-and-forget) — 다만 좀비 프로세스가
 	// 남지 않도록 백그라운드에서 종료를 거둬들인다.

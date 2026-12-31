@@ -93,7 +93,7 @@ func newAPICmd(ctx *cmdContext) *cobra.Command {
 	}
 
 	cmd.Flags().StringVarP(&method, "method", "X", "", "HTTP 메서드 (생략 시 --field나 --input이 있으면 POST, 없으면 GET)")
-	cmd.Flags().StringArrayVarP(&fields, "field", "f", nil, `JSON 요청 본문 필드, "key=value" 형식 (여러 번 지정 가능)`)
+	cmd.Flags().StringArrayVarP(&fields, "field", "f", nil, `JSON 요청 본문 필드, "key=value" 형식 (여러 번 지정 가능. 값은 언제나 문자열이다. 참, 거짓이나 숫자는 --input으로 보낸다)`)
 	cmd.Flags().StringArrayVarP(&headers, "header", "H", nil, `추가 HTTP 헤더, "Key: Value" 형식 (여러 번 지정 가능)`)
 	cmd.Flags().StringVar(&inputFile, "input", "", `요청 본문을 파일에서 그대로 읽는다("-"는 표준입력). --field와 함께 쓸 수 없다`)
 	return cmd

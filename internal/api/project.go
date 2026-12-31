@@ -178,7 +178,12 @@ func (c *Client) ResolveAssignee(ctx context.Context, owner, project, loginID st
 	case failed == nil && user.LoginID != "":
 		return user.LoginID, nil
 	case errors.As(failed, &refused) && refused.StatusCode == http.StatusForbidden:
-		return loginID, nil // 토큰의 범위로는 볼 수 없다. 서버가 확인한다
+		// 토큰의 범위로는 사용자를 볼 수 없다. 담당자로 찾아 보면 없는 사람은 서버가 400으로 답한다
+		_, failed := c.ListIssues(ctx, owner, project, IssueListOptions{Assignee: loginID, Limit: 1})
+		if errors.As(failed, &refused) && refused.StatusCode == http.StatusBadRequest {
+			return "", err
+		}
+		return loginID, nil
 	}
 	return "", err
 }

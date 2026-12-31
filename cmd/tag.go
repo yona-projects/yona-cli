@@ -13,7 +13,7 @@ import (
 func newTagCmd(ctx *cmdContext) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "tag",
-		Short: "git 태그 조회/생성/삭제",
+		Short: "저장소의 태그 조회/생성/삭제",
 	}
 	cmd.AddCommand(newTagListCmd(ctx))
 	cmd.AddCommand(newTagCreateCmd(ctx))
@@ -71,7 +71,9 @@ func newTagCreateCmd(ctx *cmdContext) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "create <name>",
 		Short: "새 태그를 만든다(--message를 주면 annotated 태그, 생략하면 lightweight 태그)",
-		Args:  cobra.ExactArgs(1),
+		Long: "새 태그를 만든다. Git 프로젝트에서 --message를 주면 annotated 태그, 생략하면 lightweight 태그이다. " +
+			"Mercurial 프로젝트에서는 태그를 만들거나 지울 때마다 기본 브랜치에 커밋이 하나 늘고, --message는 그 커밋의 글이다.",
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			owner, project, err := resolveRepo(cmd, repo)
 			if err != nil {
