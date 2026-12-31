@@ -122,8 +122,7 @@ func newWikiViewCmd(ctx *cmdContext) *cobra.Command {
 			if cmd.Flags().Changed("json") {
 				return printJSON(cmd, page, jsonFields)
 			}
-			fmt.Fprintln(cmd.OutOrStdout(), verbatim(cmd, page.Content))
-			return nil
+			return writeRaw(cmd, []byte(page.Content))
 		},
 	}
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (생략 시 현재 디렉터리의 git origin remote로 자동감지)`)

@@ -110,7 +110,7 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 | `yona issue list [-R <owner/project>] [--state] [--assignee] [--label] [--author] [--created-since] [--created-until] [-L N] [--page] [--json fields] [--web]` | 목록. `--created-since`는 이상, `--created-until`은 미만(날짜만 쓰면 UTC 0시). `--json`에 `closedAt`, `authorFirstTime`을 쓸 수 있다 |
 | `yona issue view <number> [-R ...] [--json fields] [--web]` | 조회 |
 | `yona issue create -R <owner/project> --title <제목> [--body] [--assignee] [--label]` | 생성 |
-| `yona issue edit <number> [-R ...] [--title] [--body] [--assignee\|--remove-assignee] [--label]` | 수정(생략한 항목은 그대로). `--label`은 라벨 전체를 지정한 것으로 바꾼다. 이름이 같은 라벨이 여러 분류에 있으면 `분류/이름`이나 `#번호`로 적는다 |
+| `yona issue edit <number> [-R ...] [--title] [--body] [--assignee\|--remove-assignee] [--label]` | 수정(생략한 항목은 그대로). `--label`은 라벨 전체를 지정한 것으로 바꾼다. 이름이 같은 라벨이 여러 분류에 있으면 `분류/이름`이나 따옴표로 감싼 번호(`'#12'`)로 적는다 |
 | `yona issue comment <number> [-R ...] --body <내용>` | 댓글 작성 |
 | `yona issue close <number> [-R ...]` | 닫기 |
 | `yona issue reopen <number> [-R ...]` | 다시 열기 |

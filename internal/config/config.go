@@ -181,7 +181,7 @@ func target(path string) string {
 var createTemp = os.CreateTemp
 
 // replaceFile은 옆에 새 파일을 다 쓴 뒤 이름을 바꾼다. 디스크가 차서 쓰지 못해도 있던 토큰이 남는다. 읽기 전용 파일은
-// 바꾸지 않고, 심볼릭 링크는 가리키는 파일을 바꾼다. 소유자와 그룹은 그대로 둔다. 옆에 파일을 만들 수 없는 곳(파일 하나만 붙인 컨테이너)에서는 직접 쓴다.
+// 바꾸지 않고, 심볼릭 링크는 가리키는 파일을 바꾼다. 소유자와 그룹, 권한은 그대로 둔다. 옆에 파일을 만들 수 없는 곳(파일 하나만 붙인 컨테이너)에서는 직접 쓴다.
 func replaceFile(path string, data []byte) error {
 	path = target(path)
 	existing, statErr := os.Stat(path)
@@ -205,7 +205,7 @@ func replaceFile(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	if statErr == nil && keepOwner(temp.Name(), existing) != nil {
+	if statErr == nil && (keepOwner(temp.Name(), existing) != nil || os.Chmod(temp.Name(), existing.Mode().Perm()) != nil) {
 		return os.WriteFile(path, data, 0o600)
 	}
 	if os.Rename(temp.Name(), path) != nil {

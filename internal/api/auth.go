@@ -165,8 +165,9 @@ func PollDeviceToken(ctx context.Context, baseURL string, code *DeviceCode, slee
 			if limit <= 0 {
 				return nil, err
 			}
-			if failure == nil && onRetry != nil {
+			if onRetry != nil {
 				onRetry(err)
+				onRetry = nil
 			}
 			failure = err
 			interval += 5 * time.Second
@@ -180,8 +181,10 @@ func PollDeviceToken(ctx context.Context, baseURL string, code *DeviceCode, slee
 			return &out, nil
 		}
 		switch e.Code {
-		case "authorization_pending":
+		case "authorization_pending": // 아직 승인되지 않았으므로 앞에서 잃은 답에도 토큰은 없었다
+			failure = nil
 		case "slow_down":
+			failure = nil
 			interval += 5 * time.Second
 		case "access_denied":
 			// 사용자가 거절했을 때와 서버가 토큰을 만들 수 없을 때(개수 한도 등)가 같은 오류이므로 이유를 함께 보인다.

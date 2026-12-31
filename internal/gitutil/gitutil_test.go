@@ -184,7 +184,7 @@ func TestDetectRepo_StopsForOtherServer(t *testing.T) {
 	original := sshHost
 	t.Cleanup(func() { sshHost = original })
 	sshHost = func(_ context.Context, alias string) string {
-		return map[string]string{"work": "x.example.com", "home": "z.example.com", "y.example.com": "10.0.0.5"}[alias]
+		return map[string]string{"work": "x.example.com", "home": "z.example.com", "y.example.com": "10.0.0.5", "six": "fd00::5"}[alias]
 	}
 	x, y, y2, root := "https://x.example.com", "https://y.example.com/yona", "https://y.example.com/yona2", "https://y.example.com"
 	for _, c := range []struct {
@@ -198,6 +198,7 @@ func TestDetectRepo_StopsForOtherServer(t *testing.T) {
 		{"https://y.example.com/yona/acme/web", root, false, "!" + y}, {"https://y.example.com/yona2/acme/web", y2, false, "acme/web"}, {"https://y.example.com/acme/web", root, false, "acme/web"},
 		{"http://x.example.com/acme/web", "http://x.example.com", false, "acme/web"}, {"https://x.example.com:443/acme/web", x, false, "acme/web"}, {"git@x.example.com:acme/web.git", "http://x.example.com/", false, "acme/web"}, {"/srv/mirror/acme/web.git", x, false, "!srv/mirror/acme/web"},
 		{"git@y.example.com:acme/web.git", x, false, "!" + y2}, {"git@y.example.com:acme/web.git", x, true, "!" + y2}, {"git@[::1]:acme/web.git", "http://[::1]:9000", false, "acme/web"}, {"[::1]:acme/web.git", "http://[::1]:9000", false, "acme/web"}, {"git@github.com:acme/web.git", x, true, "!-R"},
+		{"https://y.example.com/yona/web", root, false, "yona/web"}, {"https://y.example.com/yona/acme/web", root, true, "yona/acme/web"}, {"git@six:acme/web.git", "http://[fd00::5]:9000", false, "acme/web"},
 		{"git@y.example.com:acme/web.git", y, false, "!--server"}, {"git@y.example.com:acme/web.git", y, true, "acme/web"}, {"git@github.com:acme/web.git", "", false, "acme/web"},
 	} {
 		require.NoError(t, exec.Command("git", "remote", "set-url", "origin", c.origin).Run())

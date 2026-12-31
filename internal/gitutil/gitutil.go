@@ -184,6 +184,9 @@ func DetectRepo(ctx context.Context, server string, others []string, explicit bo
 	known := slices.ContainsFunc(candidates, func(c string) bool { _, ok := r.under(c); return ok })
 	if !known && !r.web {
 		if host := sshHost(ctx, r.at.Hostname()); host != "" {
+			if net.ParseIP(host) != nil && strings.Contains(host, ":") {
+				host = "[" + host + "]"
+			}
 			r.at = &url.URL{Scheme: r.at.Scheme, Host: host}
 		}
 	}
@@ -191,7 +194,8 @@ func DetectRepo(ctx context.Context, server string, others []string, explicit bo
 	var matched []string
 	for _, candidate := range candidates {
 		known := slices.ContainsFunc(matched, func(m string) bool { return sameServer(m, candidate) })
-		if _, ok := r.under(candidate); ok && !known {
+		// 하위 경로를 떼고 소유자와 프로젝트가 남지 않으면 그 서버의 것이 아니라 소유자의 이름이 하위 경로와 같은 것이다
+		if rest, ok := r.under(candidate); ok && !known && strings.Contains(rest, "/") {
 			matched = append(matched, candidate)
 		}
 	}
@@ -210,7 +214,7 @@ func DetectRepo(ctx context.Context, server string, others []string, explicit bo
 			best = candidate
 		}
 	}
-	if best != server {
+	if best != server && !(explicit && matched[0] == server) {
 		return "", "", fmt.Errorf("이 저장소는 %s의 것인데 지금 서버는 %s입니다. --server %s를 주거나 yona server use로 바꾸세요", best, server, best)
 	}
 	owner, project, err = r.split(server)

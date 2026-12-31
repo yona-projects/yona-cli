@@ -82,6 +82,10 @@ func newAdminBackupImportCmd(ctx *cmdContext) *cobra.Command {
 				return err
 			}
 			// 서버는 테이블마다 따로 확정하거나 되돌린다. 되돌린 테이블이 있으면 일부만 복원된 것이다.
+			if result.Aborted {
+				fmt.Fprintf(cmd.OutOrStdout(), "가져온 테이블: %s\n", strings.Join(result.Imported, ", "))
+				return fmt.Errorf("백업 파일이 깨져 끝까지 읽지 못했습니다. 읽지 못한 테이블은 옛 데이터 그대로입니다(되돌린 테이블: %s)", strings.Join(result.Failed, ", "))
+			}
 			if len(result.Failed) > 0 {
 				fmt.Fprintf(cmd.OutOrStdout(), "가져온 테이블: %s\n", strings.Join(result.Imported, ", "))
 				return fmt.Errorf("일부 테이블을 가져오지 못해 되돌렸습니다: %s", strings.Join(result.Failed, ", "))

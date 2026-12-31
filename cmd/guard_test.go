@@ -1074,3 +1074,34 @@ func TestLogin_RejectsServerThatDoesNotNameOwner(t *testing.T) {
 		server.Close()
 	}
 }
+
+func TestBackupImport_FailsWhenServerStopped(t *testing.T) {
+	isolateConfigDir(t)
+	server, _ := newTeamServer(t, map[string]string{"POST /admin/import": `{"imported":["N4USER"],"failed":[],"aborted":true}`})
+	file := filepath.Join(t.TempDir(), "b.json")
+	require.NoError(t, os.WriteFile(file, []byte("{"), 0o600))
+	out, err := runCLI(t, "", "admin", "backup", "import", file, "--server", server.URL, "--token", "t")
+	assert.ErrorContains(t, err, "끝까지 읽지 못했습니다")
+	assert.Contains(t, out, "N4USER")
+	assert.NotContains(t, out, "복원했습니다")
+}
+
+func TestWikiView_IsByteExact(t *testing.T) {
+	isolateConfigDir(t)
+	server, _ := newTeamServer(t, map[string]string{"GET /owners/a/projects/b/wiki/pages/Home": `{"page":{"name":"Home","title":"Home","content":"글\n"}}`})
+	out, err := runCLI(t, "", "wiki", "view", "Home", "-R", "a/b", "--server", server.URL, "--token", "t")
+	require.NoError(t, err)
+	assert.Equal(t, "글\n", out)
+}
+
+func TestEscapeInvisible_CoversSeparators(t *testing.T) {
+	assert.Equal(t, `"a\u0085b\u2800c\u2028d\u202ee가👩"`, escapeInvisible("\"a\u0085b\u2800c\u2028d\u202ee가👩\""))
+}
+
+// 따옴표 없는 #은 셸에서 주석이 된다.
+func TestLabelAdvice_IsQuoted(t *testing.T) {
+	isolateConfigDir(t)
+	server, _ := newTeamServer(t, map[string]string{"GET /owners/a/projects/b/labels": `{"labels":[{"id":1,"labelName":"high","category":"P"},{"id":2,"labelName":"high","category":"S"}]}`})
+	_, err := runCLI(t, "", "issue", "edit", "5", "-R", "a/b", "--label", "high", "--server", server.URL, "--token", "t")
+	assert.ErrorContains(t, err, "'#1'")
+}

@@ -95,7 +95,7 @@ func printJSON(cmd *cobra.Command, v interface{}, fields string) error {
 func escapeInvisible(encoded string) string {
 	var b strings.Builder
 	for _, r := range encoded {
-		if r >= 0x7f && textsafe.Printable(string(r)) == "" {
+		if r >= 0x7f && textsafe.Printable(string(r)) != string(r) {
 			for _, unit := range utf16.Encode([]rune{r}) {
 				fmt.Fprintf(&b, `\u%04x`, unit)
 			}

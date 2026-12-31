@@ -176,3 +176,19 @@ func TestPollDeviceToken_ReportsWhyItKeptFailing(t *testing.T) {
 		assert.ErrorContains(t, notices[0], "HTTP 500")
 	}
 }
+
+// 서버가 아직 승인되지 않았다고 답했으면 토큰은 발급되지 않은 것이다.
+func TestPollDeviceToken_ForgetsFailureAfterAnswer(t *testing.T) {
+	polls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if polls++; polls == 1 {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"authorization_pending"}`))
+	}))
+	defer server.Close()
+	_, err := PollDeviceToken(context.Background(), server.URL, &DeviceCode{DeviceCode: "d", Interval: 5, ExpiresIn: 60}, func(time.Duration) {}, nil)
+	assert.Equal(t, ErrDeviceExpired, err)
+}

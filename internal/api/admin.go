@@ -29,6 +29,8 @@ func (c *Client) ExportBackup(ctx context.Context) ([]byte, error) {
 type ImportResult struct {
 	Imported []string `json:"imported"`
 	Failed   []string `json:"failed"`
+	// Aborted는 파일이 깨졌거나 JSON 객체가 아니어서 끝까지 읽지 못했으면 참이다. 읽지 못한 테이블은 옛 데이터 그대로이다.
+	Aborted bool `json:"aborted"`
 }
 
 // ImportBackup은 `POST /admin/import`에 `data` 파트(multipart)로 백업 파일을 올린다. 기존 데이터가
