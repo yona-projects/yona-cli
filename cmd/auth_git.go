@@ -80,6 +80,24 @@ func credentialKey(server string) (string, error) {
 	return u.Scheme + "://" + u.Host, nil
 }
 
+// ownHelper는 이 CLI의 도우미인 값을 찾는 정규식이다.
+const ownHelper = " auth git-credential$"
+
+// needsSharedHelper는 주소로 거는 설정을 쓸 수 없는 서버이면 참이다. git은 호스트 이름의 밑줄을 %5F로 바꾸어 견주므로
+// 맞지 않는다. 그런 서버에는 모든 주소에 쓰는 도우미를 더한다. 도우미는 로그인한 서버가 아니면 답하지 않는다.
+func needsSharedHelper(server string) bool {
+	u, err := url.Parse(server)
+	return err == nil && strings.Contains(u.Host, "_")
+}
+
+// unsetGit은 전역 설정의 값을 지운다. 없으면 아무 일도 하지 않는다.
+func unsetGit(args ...string) error {
+	if err := runGit(append([]string{"config", "--global", "--unset-all"}, args...)...); err != nil && !isGitExit(err, 5) {
+		return err
+	}
+	return nil
+}
+
 // setupGitCredential은 Git 전역 설정에 "credential.<서버>.helper"를 둔다. 첫 줄은 빈 값으로 이미 걸린 다른
 // 도우미(운영체제 키체인 등)를 끊고, 둘째 줄이 이 CLI의 도우미다. 여러 번 실행해도 두 줄만 남는다.
 // 한 호스트의 서버들을 하위 경로로 가리도록 Git이 저장소의 경로도 알려 주게 한다(useHttpPath).
@@ -93,8 +111,14 @@ func setupGitCredential(server string) error {
 		exe = "yona"
 	}
 	helper := "!" + shellQuote(exe) + " auth git-credential"
+	if needsSharedHelper(server) {
+		if err := unsetGit("credential.helper", ownHelper); err != nil {
+			return err
+		}
+		return runGit("config", "--global", "--add", "credential.helper", helper)
+	}
 	name := "credential." + key + ".helper"
-	if err := runGit("config", "--global", "--unset-all", name); err != nil && !isGitExit(err, 5) {
+	if err := unsetGit(name); err != nil {
 		return err
 	}
 	if err := runGit("config", "--global", "--add", name, ""); err != nil {
@@ -113,6 +137,14 @@ func removeGitCredential(server string, cfg *config.Config) error {
 	if err != nil {
 		return err
 	}
+	if needsSharedHelper(server) {
+		for other := range cfg.Hosts {
+			if needsSharedHelper(other) {
+				return nil
+			}
+		}
+		return unsetGit("credential.helper", ownHelper)
+	}
 	for other := range cfg.Hosts {
 		if same, err := credentialKey(other); err == nil && strings.EqualFold(same, key) {
 			return nil
@@ -124,7 +156,7 @@ func removeGitCredential(server string, cfg *config.Config) error {
 		return nil // git이 없거나 설정하지 않았다
 	}
 	for _, setting := range []string{name, "credential." + key + ".useHttpPath"} {
-		if err := runGit("config", "--global", "--unset-all", setting); err != nil && !isGitExit(err, 5) {
+		if err := unsetGit(setting); err != nil {
 			return err
 		}
 	}

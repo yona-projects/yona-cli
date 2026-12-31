@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -1135,10 +1136,7 @@ func TestChanges_RejectAnswersThatDidNothing(t *testing.T) {
 	require.NoError(t, os.WriteFile(file, []byte("{}"), 0o600))
 	for _, body := range []string{"", "<html>login</html>", `{}`, `{"message":"maintenance"}`} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) }))
-		all := [][]string{{"team", "create", "acme/ux"}, {"admin", "backup", "import", file}}
-		{
-			all = append(all, []string{"team", "delete", "acme/ux", "--yes"}, []string{"project", "delete", "a/b", "--yes"})
-		}
+		all := [][]string{{"team", "create", "acme/ux"}, {"admin", "backup", "import", file}, {"team", "delete", "acme/ux", "--yes"}, {"project", "delete", "a/b", "--yes"}}
 		for _, args := range all {
 			out, err := runCLI(t, "", append(args, "--server", server.URL, "--token", "t")...)
 			assert.Error(t, err, "%q %v %s", body, args, out)
@@ -1280,4 +1278,94 @@ func TestLabelCreate_FailsWhenNothingWasCreated(t *testing.T) {
 		_, err := runCLI(t, "", "label", "create", "--name", "x", "--color", "#fff", "--category", "c", "-R", "a/b", "--server", server.URL, "--token", "t")
 		assert.Equal(t, ok, err == nil, "%s %v", answer, err)
 	}
+}
+
+// 받아 온 쪽에서 거르고 남은 것이 없다고 이슈가 없는 것은 아니다. 열린 이슈를 모두 찾는다.
+func TestIssueStatus_ReadsEveryPage(t *testing.T) {
+	isolateConfigDir(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		size, page := 10, 1
+		_, _ = fmt.Sscan(r.URL.Query().Get("pageNum"), &size)
+		_, _ = fmt.Sscan(r.URL.Query().Get("page"), &page)
+		var rows []string
+		for n := (page - 1) * size; n < min(page*size, 250); n++ { // 마지막 셋만 열려 있다
+			state := "CLOSED"
+			if n >= 247 {
+				state = "OPEN"
+			}
+			rows = append(rows, fmt.Sprintf(`{"number":%d,"title":"t","state":%q,"owner":"a","project":{"name":"b"}}`, n, state))
+		}
+		_, _ = w.Write([]byte(`{"result":[` + strings.Join(rows, ",") + `]}`))
+	}))
+	t.Cleanup(server.Close)
+	base := []string{"issue", "status", "--filter", "assigned", "--server", server.URL, "--token", "t"}
+	out, err := runCLI(t, "", base...)
+	require.NoError(t, err)
+	assert.Contains(t, out, "(3건)")
+	assert.Contains(t, out, "a/b#249")
+	out, err = runCLI(t, "", append(base, "--page", "2", "--state", "all")...)
+	require.NoError(t, err)
+	assert.Contains(t, out, "(10건)", "쪽을 정하면 그 쪽만 본다")
+}
+
+// gh처럼 보낼 본문이 있으면 POST이다. GET으로 보내면 서버가 본문을 무시하고 200으로 답한다.
+func TestAPI_BodyMeansPost(t *testing.T) {
+	isolateConfigDir(t)
+	var got string
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got = r.Method }))
+	t.Cleanup(server.Close)
+	file := filepath.Join(t.TempDir(), "b.json")
+	require.NoError(t, os.WriteFile(file, []byte("{}"), 0o600))
+	for _, c := range []struct {
+		args []string
+		want string
+	}{{[]string{"-f", "a=b"}, "POST"}, {[]string{"--input", file}, "POST"}, {nil, "GET"}, {[]string{"-X", "PATCH", "-f", "a=b"}, "PATCH"}} {
+		_, err := runCLI(t, "", append([]string{"api", "/x", "--server", server.URL, "--token", "t"}, c.args...)...)
+		require.NoError(t, err)
+		assert.Equal(t, c.want, got, c.args)
+	}
+	_, err := runCLI(t, "", "api", "/x", "-X", "GET", "-f", "a=b", "--server", server.URL, "--token", "t")
+	assert.Error(t, err)
+}
+
+func TestLabelAdvice_DoesNotRepeatWhatFailed(t *testing.T) {
+	isolateConfigDir(t)
+	server, _ := newTeamServer(t, map[string]string{"GET /owners/a/projects/b/labels": `{"labels":[{"id":12,"labelName":"bug","category":"T"},{"id":3,"labelName":"#12","category":"T"}]}`})
+	_, err := runCLI(t, "", "issue", "edit", "5", "-R", "a/b", "--label", "#12", "--server", server.URL, "--token", "t")
+	assert.ErrorContains(t, err, "여럿")
+	assert.NotContains(t, err.Error(), "'#12'")
+}
+
+func TestTeamEdit_WarnsWhenCountIsAsked(t *testing.T) {
+	isolateConfigDir(t)
+	server, _ := newTeamServer(t, map[string]string{"GET /user": `{"loginId":"jiho","scopes":["write:org"]}`, "PATCH /orgs/acme/teams/ux": `{"result":{"path":"acme/ux","projectCount":0}}`})
+	for fields, warns := range map[string]bool{"path,projectCount": true, "path": false} {
+		_, warned, err := runCLISplit(t, "team", "edit", "acme/ux", "--description", "x", "--json", fields, "--server", server.URL, "--token", "t")
+		require.NoError(t, err)
+		assert.Equal(t, warns, strings.Contains(warned, "read:repo"), fields)
+	}
+}
+
+// git은 호스트 이름의 밑줄을 %5F로 바꾸어 견주므로 주소로 거는 설정이 맞지 않는다. Docker Compose의 이름에 흔하다.
+func TestSetupGit_WorksForHostWithUnderscore(t *testing.T) {
+	isolateConfigDir(t)
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "gitconfig"))
+	t.Setenv("GIT_TERMINAL_PROMPT", "0")
+	cfg := &config.Config{}
+	cfg.SetHostUser("http://my_yona:9000", "one", "u")
+	cfg.SetHostUser("https://plain.example.com", "two", "u")
+	require.NoError(t, config.Save(cfg))
+	for range 2 {
+		_, err := runCLI(t, "", "auth", "setup-git")
+		require.NoError(t, err)
+	}
+	settings := func() string {
+		out, _ := exec.Command("git", "config", "--global", "--list").Output()
+		return string(out)
+	}
+	assert.Len(t, regexp.MustCompile(`(?m)^credential\.helper=!`).FindAllString(settings(), -1), 1, settings())
+	_, err := runCLI(t, "", "auth", "logout", "--server", "http://my_yona:9000")
+	require.NoError(t, err)
+	assert.NotRegexp(t, `(?m)^credential\.helper=`, settings())
+	assert.Contains(t, settings(), "credential.https://plain.example.com.helper=!")
 }

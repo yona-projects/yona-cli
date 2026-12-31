@@ -425,7 +425,7 @@ var issueStatusSections = []struct{ Filter, Heading string }{
 // 번에 한 구분(assigned, created, mentioned, favorite, commented, shared, all)만 주므로 --filter를
 // 생략하면 여섯 구분을 차례로 불러 구분별로 보여 주고, 지정하면 그 구분만 부른다. 서버에 상태
 // 조건과 열림/닫힘 집계가 없어 --state는 받아 온 쪽 안에서 클라이언트가 거르며(기본 open) 구분
-// 제목에는 거른 뒤의 개수를 적는다. --page는 서버의 page(1부터)이다.
+// 제목에는 거른 뒤의 개수를 적는다. --page는 서버의 page(1부터)이고, 주면 그 쪽만 본다. 생략하면 모든 쪽을 읽는다.
 func newIssueStatusCmd(ctx *cmdContext) *cobra.Command {
 	var state, filter, jsonFields string
 	var page int
@@ -449,11 +449,27 @@ func newIssueStatusCmd(ctx *cmdContext) *cobra.Command {
 			}
 			result := map[string][]api.MyIssue{}
 			for _, section := range sections {
-				issues, err := client.ListMyIssues(cmd.Context(), section.Filter, page, 0)
-				if err != nil {
-					return err
+				if page > 0 {
+					issues, err := client.ListMyIssues(cmd.Context(), section.Filter, page, 0)
+					if err != nil {
+						return err
+					}
+					result[section.Filter] = filterIssuesByState(issues, state)
+					continue
 				}
-				result[section.Filter] = filterIssuesByState(issues, state)
+				// 서버는 상태를 가리지 않고 최근 수정 순서로 준다. 첫 쪽만 거르면 뒤에 있는 열린 이슈를 없는 것으로 알린다
+				found := []api.MyIssue{}
+				for current := 1; ; current++ {
+					issues, err := client.ListMyIssues(cmd.Context(), section.Filter, current, myIssuesPerPage)
+					if err != nil {
+						return err
+					}
+					found = append(found, filterIssuesByState(issues, state)...)
+					if len(issues) < myIssuesPerPage {
+						break
+					}
+				}
+				result[section.Filter] = found
 			}
 			if cmd.Flags().Changed("json") {
 				return printJSON(cmd, result, jsonFields)
@@ -467,7 +483,7 @@ func newIssueStatusCmd(ctx *cmdContext) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&state, "state", "", "상태로 거름 (open, closed, all, 생략 시 open — 받아 온 쪽 안에서 거른다)")
 	cmd.Flags().StringVar(&filter, "filter", "", "한 구분만 본다 (assigned, created, commented, mentioned, favorite, shared, all)")
-	cmd.Flags().IntVar(&page, "page", 0, "쪽 번호 (1부터 시작, 생략 시 서버 기본값 1)")
+	cmd.Flags().IntVar(&page, "page", 0, "이 쪽만 본다 (1부터 시작, 한 쪽은 10건. 생략하면 모두 읽는다)")
 	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 구분 이름만 뽑아 JSON으로 출력 (예: --json assigned,mentioned)")
 	allowBlank(cmd, "state", "filter")
 	return cmd
@@ -498,3 +514,6 @@ func printIssueStatusSection(out io.Writer, heading string, issues []api.MyIssue
 	}
 	fmt.Fprintln(out)
 }
+
+// myIssuesPerPage는 내 이슈를 모두 읽을 때 한 번에 받는 수이다.
+const myIssuesPerPage = 100

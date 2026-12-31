@@ -6,6 +6,7 @@ import (
 	"github.com/yona-projects/yona-cli/internal/textsafe"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -131,7 +132,16 @@ func (c *Client) ResolveLabelIDs(ctx context.Context, owner, project string, nam
 			return nil, fmt.Errorf("라벨 %q를 찾을 수 없습니다(프로젝트에 먼저 `yona label create`로 만들어야 합니다)", name)
 		}
 		if len(matched) > 1 {
-			return nil, fmt.Errorf("%q에 맞는 라벨이 여럿입니다. `분류/이름`이나 따옴표로 감싼 번호('#%d')로 적으세요: %s", name, ids[len(ids)-len(matched)], textsafe.VisibleName(strings.Join(matched, ", ")))
+			// 번호와 같은 이름의 라벨이 있으면 번호로 적어도 다시 여럿이다
+			advice := "`분류/이름`"
+			for _, id := range ids[len(ids)-len(matched):] {
+				number := "#" + strconv.FormatInt(id, 10)
+				if !slices.ContainsFunc(labels, func(l Label) bool { return l.Name == number }) {
+					advice += "이나 따옴표로 감싼 번호('" + number + "')"
+					break
+				}
+			}
+			return nil, fmt.Errorf("%q에 맞는 라벨이 여럿입니다. %s로 적으세요: %s", name, advice, textsafe.VisibleName(strings.Join(matched, ", ")))
 		}
 	}
 	return ids, nil

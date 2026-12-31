@@ -277,7 +277,7 @@ func TestLookupCredential_ChoosesServerBySubPath(t *testing.T) {
 		for _, c := range []struct{ host, path, want string }{
 			{"y.example.com", "yona2/acme/web.git", "two"}, {"y.example.com", "yona/acme/web.git", "one"}, {"y.example.com", "acme/web.git", "root"}, {"y.example.com:443", "yona/acme/web", "one"},
 			{"y.example.com", "yona/proj", "root"}, {"y.example.com", "yona/proj.git/info/lfs", "root"}, {"y.example.com", "yona/acme/web.git/info/lfs", "one"},
-			{"y.example.com", "yona/info/web.git", "one"}, {"y.example.com", "yona/acme/info/info/lfs", "one"}, {"y.example.com", "yona/acme/info.git/info/lfs/locks", "one"},
+			{"y.example.com", "yona/info/web.git", "one"}, {"y.example.com", "yona/info/lfs-server", "one"}, {"y.example.com", "yona/acme/info/lfs.git", "one"}, {"y.example.com", "yona/acme/info/lfs", "one"}, {"y.example.com", "yona/acme/info/info/lfs", "one"}, {"y.example.com", "yona/acme/info.git/info/lfs/locks", "one"},
 			{"y.example.com", "", ""}, {"z.example.com", "", "z"}, {"z.example.com", "other/acme/web.git", ""},
 		} {
 			found, _ := cfg.LookupCredential("https", c.host, c.path)

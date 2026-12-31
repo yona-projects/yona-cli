@@ -227,6 +227,9 @@ func newTeamEditCmd(ctx *cmdContext) *cobra.Command {
 				return err
 			}
 			if cmd.Flags().Changed("json") {
+				if slices.Contains(splitFields(jsonFields), "projectCount") {
+					warnAboutScope(cmd, client)
+				}
 				return printJSON(cmd, updated, jsonFields)
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "팀 %s 설정을 수정했습니다.\n", updated.Path)

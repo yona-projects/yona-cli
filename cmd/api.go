@@ -59,6 +59,15 @@ func newAPICmd(ctx *cmdContext) *cobra.Command {
 			}
 
 			method = strings.ToUpper(method)
+			if method == "" {
+				method = http.MethodGet
+				if body != nil {
+					method = http.MethodPost
+				}
+			}
+			if body != nil && (method == http.MethodGet || method == http.MethodHead) {
+				return fmt.Errorf("%s 요청은 본문을 보내지 않습니다. --field나 --input을 빼거나 -X로 다른 메서드를 주세요", method)
+			}
 			client = client.Patient()
 			if method == http.MethodGet || method == http.MethodHead {
 				// 같은 호스트의 로그인 화면도 200으로 답한다. 따라가면 그것을 결과로 보이고 성공으로 끝난다
@@ -79,7 +88,7 @@ func newAPICmd(ctx *cmdContext) *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVarP(&method, "method", "X", http.MethodGet, "HTTP 메서드")
+	cmd.Flags().StringVarP(&method, "method", "X", "", "HTTP 메서드 (생략 시 --field나 --input이 있으면 POST, 없으면 GET)")
 	cmd.Flags().StringArrayVarP(&fields, "field", "f", nil, `JSON 요청 본문 필드, "key=value" 형식 (여러 번 지정 가능)`)
 	cmd.Flags().StringArrayVarP(&headers, "header", "H", nil, `추가 HTTP 헤더, "Key: Value" 형식 (여러 번 지정 가능)`)
 	cmd.Flags().StringVar(&inputFile, "input", "", `요청 본문을 파일에서 그대로 읽는다("-"는 표준입력). --field와 함께 쓸 수 없다`)

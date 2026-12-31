@@ -115,7 +115,7 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 | `yona issue close <number> [-R ...]` | 닫기 |
 | `yona issue reopen <number> [-R ...]` | 다시 열기 |
 | `yona issue transfer <number> [-R ...] --to <owner/project>` | 다른 프로젝트로 이동 |
-| `yona issue status [--state] [--filter] [--page] [--json fields]` | 담당/작성/댓글단/멘션된/즐겨찾기한/공유받은 이슈 현황 |
+| `yona issue status [--state] [--filter] [--page] [--json fields]` | 담당/작성/댓글단/멘션된/즐겨찾기한/공유받은 이슈 현황. 모든 쪽을 읽으며 `--page`를 주면 그 쪽(10건)만 본다 |
 
 ### `yona pr`
 
@@ -236,7 +236,7 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 
 | 명령 | 설명 |
 |---|---|
-| `yona api <path> [-X <메서드>] [-f key=value] [-H "Key: Value"] [--input <파일>]` | CLI가 감싸지 않은 엔드포인트를 직접 호출한다. `--input -`는 표준입력이다 |
+| `yona api <path> [-X <메서드>] [-f key=value] [-H "Key: Value"] [--input <파일>]` | CLI가 감싸지 않은 엔드포인트를 직접 호출한다. `-X`를 생략하면 본문이 있을 때 POST, 없으면 GET이다. `--input -`는 표준입력이다 |
 
 ```bash
 yona api /-_-api/v1/owners/acme/projects

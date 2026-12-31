@@ -235,14 +235,18 @@ func (login *Login) command(ctx context.Context, remoteURL string, args ...strin
 	if at.Scheme == "http" && api.Port(at) == "80" {
 		servers = append(servers, "https://"+strings.TrimSuffix(at.Host, ":80"))
 	}
-	helper := `!f() { test "$1" = get && printf 'username=%s\npassword=%s\n' "$YONA_GIT_USER" "$YONA_GIT_TOKEN"; }; f`
+	helper := `!f() { test "$1" = get || return 0; while read -r line && test -n "$line"; do case "$line" in protocol=*) scheme=${line#protocol=};; host=*) host=${line#host=};; esac; done; ` +
+		`case " $YONA_GIT_SERVERS " in *" $scheme://$host "*) printf 'username=%s\npassword=%s\n' "$YONA_GIT_USER" "$YONA_GIT_TOKEN";; esac; }; f`
 	var settings []string
 	for _, server := range servers {
 		key := "credential." + server + ".helper="
+		if strings.Contains(at.Host, "_") {
+			key = "credential.helper=" // git이 밑줄을 %5F로 바꾸어 견주므로 주소로 걸 수 없다. 도우미가 호스트를 확인한다
+		}
 		settings = append(settings, "-c", key, "-c", key+helper)
 	}
 	cmd := exec.CommandContext(ctx, "git", append(settings, args...)...)
-	cmd.Env = append(os.Environ(), "YONA_GIT_USER="+login.User, "YONA_GIT_TOKEN="+login.Token)
+	cmd.Env = append(os.Environ(), "YONA_GIT_USER="+login.User, "YONA_GIT_TOKEN="+login.Token, "YONA_GIT_SERVERS="+strings.Join(servers, " "))
 	return cmd, nil
 }
 
