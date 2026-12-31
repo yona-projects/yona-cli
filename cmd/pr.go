@@ -261,7 +261,7 @@ func newPREditCmd(ctx *cmdContext) *cobra.Command {
 
 			// 담당자나 라벨이 틀렸을 때 앞의 것만 바뀌지 않도록 먼저 확인한다.
 			if assignee != "" {
-				if assignee, err = client.ResolveAssignee(cmd.Context(), owner, project, assignee); err != nil {
+				if assignee, err = client.ResolvePullRequestAssignee(cmd.Context(), owner, project, number, assignee); err != nil {
 					return err
 				}
 			}
@@ -393,7 +393,7 @@ func newPRMergeCmd(ctx *cmdContext) *cobra.Command {
 				return fmt.Errorf("--method는 merge, squash, rebase 중 하나여야 합니다 (입력값: %q)", method)
 			}
 			for _, name := range []string{"commit-title", "commit-message"} {
-				if method == "rebase" && cmd.Flags().Changed(name) {
+				if method == "rebase" && strings.TrimSpace(cmd.Flag(name).Value.String()) != "" {
 					return fmt.Errorf("--%s은(는) --method rebase와 함께 쓸 수 없습니다. 리베이스는 커밋을 그대로 옮깁니다", name)
 				}
 			}

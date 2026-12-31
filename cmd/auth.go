@@ -236,11 +236,15 @@ func newAuthStatusCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			used, token, unusable := config.ResolveToken(*ctx.server, "")
+			source := config.TokenEnvVar
+			if *ctx.token != "" {
+				given, source = *ctx.token, "--token"
+			}
+			used, token, unusable := config.ResolveToken(*ctx.server, *ctx.token)
 			tellEnvironment(cmd)
 			out := cmd.OutOrStdout()
 			if given != "" && unusable == nil {
-				fmt.Fprintf(out, "* %s (%s)\n    토큰: %s\n", used, config.TokenEnvVar, maskToken(token))
+				fmt.Fprintf(out, "* %s (%s)\n    토큰: %s\n", used, source, maskToken(token))
 			}
 			for _, server := range slices.Sorted(maps.Keys(cfg.Hosts)) {
 				if *ctx.server != "" && server != config.CleanAddress(*ctx.server) {
@@ -265,7 +269,8 @@ func newAuthStatusCmd(ctx *cmdContext) *cobra.Command {
 // tellEnvironment는 저장된 로그인보다 먼저 쓰는 환경 변수가 있으면 알린다.
 func tellEnvironment(cmd *cobra.Command) {
 	for _, name := range []string{config.TokenEnvVar, config.ServerEnvVar} {
-		if os.Getenv(name) != "" {
+		overridden := name == config.ServerEnvVar && cmd.Flag("server").Changed // 옵션이 환경 변수보다 먼저다
+		if os.Getenv(name) != "" && !overridden {
 			fmt.Fprintf(cmd.ErrOrStderr(), "! %s가 있어 저장된 로그인보다 먼저 씁니다.\n", name)
 		}
 	}

@@ -57,9 +57,9 @@ type IssueDetail struct {
 	MilestoneTitle string                   `json:"milestoneTitle,omitempty"`
 	DueDate        string                   `json:"dueDate,omitempty"`
 	RefURL         string                   `json:"refUrl"`
-	Attachments    []map[string]interface{} `json:"attachments,omitempty"`
-	Comments       []CommentNode            `json:"comments,omitempty"`
-	Events         []map[string]interface{} `json:"events,omitempty"`
+	Attachments    []map[string]interface{} `json:"attachments"`
+	Comments       []CommentNode            `json:"comments"`
+	Events         []map[string]interface{} `json:"events"`
 }
 
 // issueResult는 `{"result": IssueDetail}` 껍데기다.
@@ -168,8 +168,9 @@ func (c *Client) ListIssues(ctx context.Context, owner, project string, opts Iss
 // GetIssue는 `GET $P/issues/{number}`를 호출하고 `result`를 돌려준다.
 func (c *Client) GetIssue(ctx context.Context, owner, project string, number int64) (*IssueDetail, error) {
 	var out issueResult
-	// 서버는 담당자와 라벨이 없으면 항목을 빼므로, 목록처럼 빈 배열이 되게 한다
+	// 서버는 비어 있는 목록의 항목을 빼므로, 목록처럼 빈 배열이 되게 한다
 	out.Result.Assignees, out.Result.Labels = []UserBrief{}, []LabelBrief{}
+	out.Result.Comments, out.Result.Attachments, out.Result.Events = []CommentNode{}, []map[string]interface{}{}, []map[string]interface{}{}
 	if err := c.DoJSON(ctx, http.MethodGet, issuePath(owner, project, number), nil, &out); err != nil {
 		return nil, err
 	}

@@ -18,7 +18,7 @@ func TestPREdit_ChecksLikeIssues(t *testing.T) {
 	var changes []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case strings.HasSuffix(r.URL.Path, "/assignableusers"):
+		case strings.HasSuffix(r.URL.Path, "/assigneecandidates"):
 			fmt.Fprint(w, `{"users":[{"loginId":"kim"}]}`)
 		case strings.HasSuffix(r.URL.Path, "/labels") && r.Method == http.MethodGet:
 			fmt.Fprint(w, `{"labels":[{"id":1,"labelName":"high","category":"P","isExclusive":true},{"id":2,"labelName":"low","category":"P","isExclusive":true}]}`)

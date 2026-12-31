@@ -287,7 +287,12 @@ func CheckoutNewBranchFromFetchHead(ctx context.Context, stdout, stderr interfac
 			return fmt.Errorf("로컬 브랜치 %s에 받은 브랜치에 없는 커밋이 있습니다. 버리고 다시 받으려면 --force를 주세요", textsafe.VisibleName(branchName))
 		}
 	}
-	cmd, err := login.command(ctx, remoteURL, "checkout", "-B", branchName, "FETCH_HEAD")
+	args := []string{"checkout", "-B", branchName, "FETCH_HEAD"}
+	if !configuresLFS(ctx) {
+		// 정하지 않으면 git-lfs는 origin에 묻는데, 포크가 더한 파일은 거기에 없다
+		args = append([]string{"-c", "lfs.url=" + strings.TrimSuffix(remoteURL, ".git") + ".git/info/lfs"}, args...)
+	}
+	cmd, err := login.command(ctx, remoteURL, args...)
 	if err != nil {
 		return err
 	}
@@ -297,6 +302,12 @@ func CheckoutNewBranchFromFetchHead(ctx context.Context, stdout, stderr interfac
 		return fmt.Errorf("git checkout -B %s FETCH_HEAD 실패: %w", textsafe.VisibleName(branchName), err)
 	}
 	return nil
+}
+
+// configuresLFS는 사용자의 설정이나 받은 브랜치의 .lfsconfig가 LFS의 주소를 정했으면 참이다.
+func configuresLFS(ctx context.Context) bool {
+	return exec.CommandContext(ctx, "git", "config", "--get", "lfs.url").Run() == nil ||
+		exec.CommandContext(ctx, "git", "config", "--blob", "FETCH_HEAD:.lfsconfig", "--get", "lfs.url").Run() == nil
 }
 
 // OpenInBrowser는 url을 브라우저로 연다(--web/yona browse 공용). BROWSER 환경변수 또는

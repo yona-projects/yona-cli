@@ -125,6 +125,7 @@ var cobraErrors = []struct {
 }{
 	{regexp.MustCompile(`^unknown flag: (.*)$`), "없는 옵션입니다: $1"},
 	{regexp.MustCompile(`^unknown shorthand flag: .* in (.*)$`), "없는 옵션입니다: $1"},
+	{regexp.MustCompile(`^bad flag syntax: (.*)$`), "옵션을 잘못 적었습니다: $1"},
 	{regexp.MustCompile(`^flag needs an argument: (?:'.*' in )?(.*)$`), "옵션에 값이 없습니다: $1"},
 	{regexp.MustCompile(`^invalid argument (".*") for "(.*)" flag: .*$`), "옵션의 값이 틀렸습니다: $2 (입력값: $1)"},
 	{regexp.MustCompile(`(?s)^unknown command (".*?") for "(.*?)"(?:\n\nDid you mean this\?\n(.*))?$`), "${1}은(는) ${2}에 없는 명령입니다. $2 --help로 쓸 수 있는 명령을 볼 수 있습니다"},

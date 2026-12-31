@@ -163,10 +163,20 @@ const maxAssignable = 100
 // ResolveAssignee는 담당자로 정할 사람의 로그인 ID를 서버에 등록된 표기로 돌려준다(`GET $P/assignableusers`). 정할 수 없는
 // 사람이면 오류다. 후보가 많아 다 오지 않았으면 적은 그대로 돌려주어 서버가 확인하게 한다.
 func (c *Client) ResolveAssignee(ctx context.Context, owner, project, loginID string) (string, error) {
+	return c.resolveAssignee(ctx, projectPath(owner, project)+"/assignableusers", loginID)
+}
+
+// ResolvePullRequestAssignee는 [Client.ResolveAssignee]와 같되 풀 리퀘스트의 후보에서 찾는다(`GET $P/pullrequests/{number}/assigneecandidates`).
+// 코드를 구성원에게만 연 프로젝트에서는 이슈의 후보보다 적다.
+func (c *Client) ResolvePullRequestAssignee(ctx context.Context, owner, project string, number int64, loginID string) (string, error) {
+	return c.resolveAssignee(ctx, pullRequestPath(owner, project, number)+"/assigneecandidates", loginID)
+}
+
+func (c *Client) resolveAssignee(ctx context.Context, candidates, loginID string) (string, error) {
 	var out struct {
 		Users []UserSummary `json:"users"`
 	}
-	if err := c.DoJSON(ctx, http.MethodGet, projectPath(owner, project)+"/assignableusers"+encodeQuery(url.Values{"query": {loginID}}), nil, &out); err != nil {
+	if err := c.DoJSON(ctx, http.MethodGet, candidates+encodeQuery(url.Values{"query": {loginID}}), nil, &out); err != nil {
 		return "", err
 	}
 	for _, user := range out.Users {
@@ -177,5 +187,5 @@ func (c *Client) ResolveAssignee(ctx context.Context, owner, project, loginID st
 	if len(out.Users) >= maxAssignable {
 		return loginID, nil
 	}
-	return "", fmt.Errorf("%q은(는) 이 프로젝트의 담당자로 정할 수 없습니다", loginID)
+	return "", fmt.Errorf("%q은(는) 담당자로 정할 수 없습니다", loginID)
 }

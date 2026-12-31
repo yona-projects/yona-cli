@@ -494,6 +494,11 @@ func newIssueStatusCmd(ctx *cmdContext) *cobra.Command {
 					if err != nil {
 						return err
 					}
+					if len(issues) == myIssuesPage {
+						fmt.Fprintf(cmd.ErrOrStderr(), "%s: 뒤에 더 있을 수 있습니다. 다음 쪽은 --page %d로 봅니다.\n", section.Heading, page+1)
+					} else if len(issues) == 0 && page > 1 {
+						fmt.Fprintf(cmd.ErrOrStderr(), "%s: %d쪽에는 이슈가 없습니다. 앞쪽을 보세요.\n", section.Heading, page)
+					}
 					result[section.Filter] = filterIssuesByState(issues, state)
 					continue
 				}
@@ -553,6 +558,9 @@ func printIssueStatusSection(out io.Writer, heading string, issues []api.MyIssue
 	}
 	fmt.Fprintln(out)
 }
+
+// myIssuesPage는 쪽을 정해 볼 때 서버가 한 번에 주는 수이다.
+const myIssuesPage = 10
 
 // myIssuesPerPage는 내 이슈를 모두 읽을 때 한 번에 받는 수이다.
 const myIssuesPerPage = 100

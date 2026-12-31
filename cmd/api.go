@@ -73,6 +73,9 @@ func newAPICmd(ctx *cmdContext) *cobra.Command {
 				// 같은 호스트의 로그인 화면도 200으로 답한다. 따라가면 그것을 결과로 보이고 성공으로 끝난다
 				client = client.RefusingRedirects()
 			}
+			if name, query, ok := strings.Cut(path, "?"); ok {
+				path = name + "?" + encodeRest(query)
+			}
 			resp, data, err := client.RawRequest(cmd.Context(), method, path, body, reqHeaders)
 			if err != nil {
 				return err
@@ -93,6 +96,19 @@ func newAPICmd(ctx *cmdContext) *cobra.Command {
 	cmd.Flags().StringArrayVarP(&headers, "header", "H", nil, `추가 HTTP 헤더, "Key: Value" 형식 (여러 번 지정 가능)`)
 	cmd.Flags().StringVar(&inputFile, "input", "", `요청 본문을 파일에서 그대로 읽는다("-"는 표준입력). --field와 함께 쓸 수 없다`)
 	return cmd
+}
+
+// encodeRest는 물음표 뒤의 공백과 ASCII가 아닌 글자를 %로 적는다. 서버가 받지 않는 글자이다. 이미 적은 %와 구분 기호는 그대로 둔다.
+func encodeRest(query string) string {
+	var b strings.Builder
+	for i := 0; i < len(query); i++ {
+		if c := query[i]; c <= ' ' || c >= 0x7f {
+			fmt.Fprintf(&b, "%%%02X", c)
+		} else {
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
 }
 
 func buildAPIRequestBody(fields []string, inputFile string, cmd *cobra.Command) (io.Reader, error) {
