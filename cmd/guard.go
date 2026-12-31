@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -11,6 +12,8 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+
+	"github.com/yona-projects/yona-cli/internal/config"
 	"github.com/yona-projects/yona-cli/internal/textsafe"
 )
 
@@ -123,12 +126,37 @@ func setMistyped(root *cobra.Command, message string) {
 // run은 명령을 실행한다. 도움말을 보였지만 이름이 틀렸으면 오류로 끝낸다.
 func run(root *cobra.Command) error {
 	if err := root.Execute(); err != nil {
-		return inKorean(err)
+		return maskTokens(inKorean(err))
 	}
 	if message := root.Annotations[mistypedAnnotation]; message != "" {
-		return errors.New(message)
+		return maskTokens(errors.New(message))
 	}
 	return nil
+}
+
+// tokenShape는 Yona가 만든 토큰의 모양이다.
+var tokenShape = regexp.MustCompile(`yona_pat_\w+`)
+
+// maskTokens는 err의 글에 든 토큰을 가린다. 오류는 틀리게 적은 것을 되풀이해 보이는데, 그 자리에 토큰을 적었으면 CI의 기록에 남는다. 새 토큰은
+// 모양으로, 모양이 없는 옛 토큰은 저장한 로그인과 환경 변수의 값으로 알아본다. 토큰이 없으면 err 그대로이다.
+func maskTokens(err error) error {
+	message := err.Error()
+	masked := tokenShape.ReplaceAllString(message, "***")
+	tokens := []string{os.Getenv(config.TokenEnvVar)}
+	if saved, loadErr := config.Load(); loadErr == nil {
+		for _, host := range saved.Hosts {
+			tokens = append(tokens, host.Token)
+		}
+	}
+	for _, token := range tokens {
+		if len(token) >= 8 { // 짧은 것은 토큰이 아니라 보통 낱말일 수 있다
+			masked = strings.ReplaceAll(masked, token, "***")
+		}
+	}
+	if masked == message {
+		return err
+	}
+	return errors.New(masked)
 }
 
 // withTokenHint는 토큰을 --with-token의 값으로 적었을 때의 안내다. 적은 값은 토큰이므로 보이지 않는다.
@@ -142,8 +170,10 @@ var cobraErrors = []struct {
 	{regexp.MustCompile(`^unknown flag: --version$`), "--version은 yona --version처럼 혼자 씁니다"},
 	{regexp.MustCompile(`^unknown flag: (.*)$`), "없는 옵션입니다: $1"},
 	{regexp.MustCompile(`^unknown shorthand flag: .* in (-_-.*)$`), "경로는 앞에 /를 붙여 적으세요: /$1"},
-	{regexp.MustCompile(`^unknown shorthand flag: .* in (.*)$`), "없는 옵션입니다: $1"},
-	{regexp.MustCompile(`^bad flag syntax: (.*)$`), "옵션을 잘못 적었습니다: $1"},
+	// `-token=...`처럼 줄표를 하나만 적었을 수 있어 뒤의 값은 보이지 않는다
+	{regexp.MustCompile(`(?s)^unknown shorthand flag: '([!-~])' in .*$`), "없는 옵션입니다: -$1"},
+	{regexp.MustCompile(`(?s)^unknown shorthand flag: .* in (-.).*$`), "없는 옵션입니다: $1"},
+	{regexp.MustCompile(`(?s)^bad flag syntax: ([^=]*).*$`), "옵션을 잘못 적었습니다: $1"},
 	{regexp.MustCompile(`^flag needs an argument: (?:'.*' in )?(.*)$`), "옵션에 값이 없습니다: $1"},
 	{regexp.MustCompile(`^invalid argument .* for "--with-token" flag: .*$`), withTokenHint},
 	{regexp.MustCompile(`^invalid argument (".*") for "(.*)" flag: .*$`), "옵션의 값이 틀렸습니다: $2 (입력값: $1)"},
@@ -291,7 +321,8 @@ func noArguments(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	if len(args) > 0 {
-		return fmt.Errorf("%s은(는) 인자를 받지 않습니다 (입력값: %q, 사용법: %s)", cmd.CommandPath(), args[0], cmd.UseLine())
+		// `--token`을 빠뜨린 토큰일 수 있어 적은 것을 보이지 않는다
+		return fmt.Errorf("%s은(는) 인자를 받지 않습니다 (사용법: %s)", cmd.CommandPath(), cmd.UseLine())
 	}
 	return nil
 }

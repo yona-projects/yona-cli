@@ -82,7 +82,7 @@ func Execute() error {
 	root := NewRootCmd()
 	args, err := expandAlias(os.Args[1:], root)
 	if err != nil {
-		return err
+		return maskTokens(err)
 	}
 	root.SetArgs(args)
 	return run(root)
@@ -119,11 +119,19 @@ func wrongPlace(root *cobra.Command, arg string) error {
 		return errors.New("--version은 yona --version처럼 혼자 씁니다")
 	} else if known != nil {
 		if !strings.HasPrefix(option, "--") {
-			option = option[:2]
+			option = short(option)
 		}
 		return fmt.Errorf("%s 옵션은 그 옵션을 받는 명령의 뒤에 적으세요", option)
 	}
+	if !strings.HasPrefix(option, "--") {
+		option = short(option)
+	}
 	return fmt.Errorf("없는 옵션입니다: %s", option)
+}
+
+// short는 줄표 하나로 적은 option의 첫 글자까지이다. `-t토큰`처럼 붙여 적은 값을 보이지 않는다.
+func short(option string) string {
+	return string([]rune(option)[:min(2, len([]rune(option)))])
 }
 
 // expandAlias는 "yona alias set"으로 등록한 별칭을 실제 명령행으로 치환한다("yona pv 123" ->
@@ -169,7 +177,7 @@ func checkValues(args []string, root *cobra.Command) error {
 			continue
 		}
 		if next, _ := leadingOption(root, args[at]); next != nil {
-			return fmt.Errorf("옵션에 값이 없습니다: --%s", option.Name)
+			return fmt.Errorf("옵션에 값이 없습니다: --%s. 옵션처럼 생긴 글을 값으로 주려면 --%s=<글>처럼 붙여 적으세요", option.Name, option.Name)
 		}
 	}
 	return nil

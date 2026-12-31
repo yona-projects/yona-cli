@@ -44,8 +44,8 @@ type UserStatus struct {
 	Notifications        []StatusNotification     `json:"notifications"`
 }
 
-// GetUserStatus는 `GET /user/status`를 호출한다. 비공개 프로젝트까지 걸리므로 `repo` 범위가
-// 필요하다.
+// GetUserStatus는 `GET /user/status`를 호출한다. 비공개 프로젝트까지 걸리므로 `read:repo`나
+// `repo` 범위가 필요하다.
 func (c *Client) GetUserStatus(ctx context.Context) (*UserStatus, error) {
 	var out UserStatus
 	if err := c.DoJSON(ctx, http.MethodGet, apiPrefix+"/user/status", nil, &out); err != nil {
