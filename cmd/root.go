@@ -85,7 +85,16 @@ func Execute() error {
 // 방어하기 위해 여기서도 다시 확인한다.
 func expandAlias(args []string, root *cobra.Command) []string {
 	at := 0
-	for at < len(args) && strings.HasPrefix(args[at], "--") {
+	helping := false
+	for at < len(args) && (args[at] == "help" || strings.HasPrefix(args[at], "-")) {
+		if args[at] == "help" || args[at] == "--help" || args[at] == "-h" {
+			helping = true
+			at++
+			continue
+		}
+		if !strings.HasPrefix(args[at], "--") {
+			return args
+		}
 		flag, _, joined := strings.Cut(args[at][2:], "=")
 		known := root.PersistentFlags().Lookup(flag)
 		if known == nil {
@@ -107,5 +116,11 @@ func expandAlias(args []string, root *cobra.Command) []string {
 	if !ok {
 		return args
 	}
-	return slices.Concat(args[:at], strings.Fields(expansion), args[at+1:])
+	words := strings.Fields(expansion)
+	if helping { // 도움말은 명령의 이름만 본다
+		if i := slices.IndexFunc(words, func(w string) bool { return strings.HasPrefix(w, "-") }); i >= 0 {
+			words = words[:i]
+		}
+	}
+	return slices.Concat(args[:at], words, args[at+1:])
 }

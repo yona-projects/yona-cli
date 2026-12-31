@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/spf13/cobra"
 	"github.com/yona-projects/yona-cli/internal/config"
@@ -35,7 +37,8 @@ func newServerListCmd(ctx *cmdContext) *cobra.Command {
 				return nil
 			}
 			// auth status와 동일한 마스킹 방식(maskToken)을 재사용한다.
-			for server, host := range cfg.Hosts {
+			for _, server := range slices.Sorted(maps.Keys(cfg.Hosts)) {
+				host := cfg.Hosts[server]
 				marker := "  "
 				if server == cfg.CurrentHost {
 					marker = "* "

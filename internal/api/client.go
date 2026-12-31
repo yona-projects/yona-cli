@@ -236,10 +236,24 @@ func (c *Client) DoJSON(ctx context.Context, method, path string, reqBody interf
 	if Failed(resp.StatusCode) {
 		return &APIError{Method: method, Path: path, StatusCode: resp.StatusCode, Body: string(data)}
 	}
-	if out != nil && len(bytes.TrimSpace(data)) > 0 {
-		if err := json.Unmarshal(data, out); err != nil {
-			return fmt.Errorf("%s %s 응답 JSON을 해석할 수 없습니다: %w", method, path, err)
+	return decode(method, path, data, out)
+}
+
+// decode는 성공한 답을 out에 읽는다. 앞단의 서버나 다른 서버가 아무것도 하지 않고 200으로 답한 것을 성공으로 알리지 않도록,
+// out이 있는데 비어 있거나 JSON이 아니면 오류다. out이 nil이면 답은 버리지만 비어 있거나 JSON이어야 한다.
+func decode(method, path string, data []byte, out interface{}) error {
+	empty := len(bytes.TrimSpace(data)) == 0
+	if out == nil {
+		if empty || json.Valid(data) {
+			return nil
 		}
+		return fmt.Errorf("%s %s 응답이 Yona의 것이 아닙니다. 서버의 주소와 앞단의 서버를 확인하세요", method, path)
+	}
+	if empty {
+		return fmt.Errorf("%s %s 응답이 비어 있어 처리되었는지 알 수 없습니다. 서버의 주소와 앞단의 서버를 확인하세요", method, path)
+	}
+	if err := json.Unmarshal(data, out); err != nil {
+		return fmt.Errorf("%s %s 응답 JSON을 해석할 수 없습니다: %w", method, path, err)
 	}
 	return nil
 }
@@ -289,10 +303,5 @@ func (c *Client) UploadMultipartJSON(ctx context.Context, path, fieldName, fileN
 	if err != nil {
 		return err
 	}
-	if out != nil && len(bytes.TrimSpace(data)) > 0 {
-		if err := json.Unmarshal(data, out); err != nil {
-			return fmt.Errorf("POST %s 응답 JSON을 해석할 수 없습니다: %w", path, err)
-		}
-	}
-	return nil
+	return decode(http.MethodPost, path, data, out)
 }

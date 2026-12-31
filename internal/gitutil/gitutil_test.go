@@ -198,7 +198,7 @@ func TestDetectRepo_StopsForOtherServer(t *testing.T) {
 		{"https://y.example.com/yona/acme/web", root, false, "!" + y}, {"https://y.example.com/yona2/acme/web", y2, false, "acme/web"}, {"https://y.example.com/acme/web", root, false, "acme/web"},
 		{"http://x.example.com/acme/web", "http://x.example.com", false, "acme/web"}, {"https://x.example.com:443/acme/web", x, false, "acme/web"}, {"git@x.example.com:acme/web.git", "http://x.example.com/", false, "acme/web"}, {"/srv/mirror/acme/web.git", x, false, "!srv/mirror/acme/web"},
 		{"git@y.example.com:acme/web.git", x, false, "!" + y2}, {"git@y.example.com:acme/web.git", x, true, "!" + y2}, {"git@[::1]:acme/web.git", "http://[::1]:9000", false, "acme/web"}, {"[::1]:acme/web.git", "http://[::1]:9000", false, "acme/web"}, {"git@github.com:acme/web.git", x, true, "!-R"},
-		{"https://y.example.com/yona/web", root, false, "yona/web"}, {"https://y.example.com/yona/acme/web", root, true, "yona/acme/web"}, {"git@six:acme/web.git", "http://[fd00::5]:9000", false, "acme/web"},
+		{"https://y.example.com/yona/acme/web", x, true, "!YONA_HOST"}, {"https://y.example.com/yona/web", root, false, "yona/web"}, {"https://y.example.com/yona/acme/web", root, true, "yona/acme/web"}, {"git@six:acme/web.git", "http://[fd00::5]:9000", false, "acme/web"},
 		{"git@y.example.com:acme/web.git", y, false, "!--server"}, {"git@y.example.com:acme/web.git", y, true, "acme/web"}, {"git@github.com:acme/web.git", "", false, "acme/web"},
 	} {
 		require.NoError(t, exec.Command("git", "remote", "set-url", "origin", c.origin).Run())
@@ -220,6 +220,35 @@ func TestCheckoutErrors_ShowHiddenCharacters(t *testing.T) {
 	require.NoError(t, exec.Command("git", "init", "-q").Run())
 	err := FetchBranch(context.Background(), io.Discard, io.Discard, ".", "x\u202ey")
 	assert.ErrorContains(t, err, "x<U+202E>y")
-	err = CheckoutNewBranchFromFetchHead(context.Background(), io.Discard, io.Discard, "x\u202ey")
+	err = CheckoutNewBranchFromFetchHead(context.Background(), io.Discard, io.Discard, "x\u202ey", false)
 	assert.ErrorContains(t, err, "x<U+202E>y")
+}
+
+// 다시 받을 때 로컬에만 있는 커밋을 말없이 버리지 않는다.
+func TestCheckout_KeepsLocalCommits(t *testing.T) {
+	t.Chdir(t.TempDir())
+	git := func(args ...string) string {
+		out, err := exec.Command("git", append([]string{"-c", "user.name=a", "-c", "user.email=a@b"}, args...)...).CombinedOutput()
+		require.NoError(t, err, string(out))
+		return strings.TrimSpace(string(out))
+	}
+	git("init", "-q", "-b", "master")
+	git("commit", "-q", "--allow-empty", "-m", "one")
+	git("checkout", "-q", "-b", "feature")
+	ctx := context.Background()
+	checkout := func(force bool) error {
+		require.NoError(t, FetchBranch(ctx, io.Discard, io.Discard, ".", "feature"))
+		return CheckoutNewBranchFromFetchHead(ctx, io.Discard, io.Discard, "pr-7", force)
+	}
+	require.NoError(t, checkout(false))
+	git("checkout", "-q", "feature")
+	git("commit", "-q", "--allow-empty", "-m", "two")
+	require.NoError(t, checkout(false), "앞선 커밋만 있으면 따라간다")
+	assert.Equal(t, git("rev-parse", "feature"), git("rev-parse", "pr-7"))
+	git("commit", "-q", "--allow-empty", "-m", "mine")
+	mine := git("rev-parse", "pr-7")
+	assert.ErrorContains(t, checkout(false), "--force")
+	assert.Equal(t, mine, git("rev-parse", "pr-7"))
+	require.NoError(t, checkout(true))
+	assert.Equal(t, git("rev-parse", "feature"), git("rev-parse", "pr-7"))
 }

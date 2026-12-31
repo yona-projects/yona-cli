@@ -284,7 +284,7 @@ type TransferIssueRequest struct {
 // 만들 수 있어야 한다.
 func (c *Client) TransferIssue(ctx context.Context, owner, project string, number int64, req TransferIssueRequest) (*IssueDetail, error) {
 	var out issueResult
-	if err := c.DoJSON(ctx, http.MethodPost, issuePath(owner, project, number)+"/transfer", req, &out); err != nil {
+	if err := c.Patient().DoJSON(ctx, http.MethodPost, issuePath(owner, project, number)+"/transfer", req, &out); err != nil {
 		return nil, err
 	}
 	return &out.Result, nil

@@ -49,6 +49,9 @@ func newTeamListCmd(ctx *cmdContext) *cobra.Command {
 		Short: "조직의 팀 목록을 조회한다 (조직에 속한 사람만)",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := checkOrganization(args[0]); err != nil {
+				return err
+			}
 			client, err := ctx.newClient()
 			if err != nil {
 				return err
@@ -421,7 +424,7 @@ func warnAboutScope(cmd *cobra.Command, client *api.Client) {
 		return
 	}
 	if slices.Contains(me.Scopes, "public_repo") {
-		fmt.Fprintln(cmd.ErrOrStderr(), "주의: 이 토큰으로는 비공개 프로젝트는 나오지 않습니다. 보려면 read:repo나 repo 범위가 필요합니다.")
+		fmt.Fprintln(cmd.ErrOrStderr(), "주의: 이 토큰으로는 공개가 아닌 프로젝트는 나오지 않습니다. 보려면 read:repo나 repo 범위가 필요합니다.")
 	} else {
 		fmt.Fprintln(cmd.ErrOrStderr(), "주의: 이 토큰으로는 프로젝트가 나오지 않습니다. 보려면 read:repo나 repo 범위가, 공개 프로젝트만 보려면 public_repo 범위가 필요합니다.")
 	}

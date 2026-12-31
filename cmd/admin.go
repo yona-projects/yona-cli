@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/yona-projects/yona-cli/internal/api"
+	"github.com/yona-projects/yona-cli/internal/config"
 )
 
 // newAdminCmd는 관리자 운영 명령을 묶는다: 사이트 백업(`/admin/export`, `/admin/import`, 사이트
@@ -49,7 +50,7 @@ func newAdminBackupExportCmd(ctx *cmdContext) *cobra.Command {
 			if output == "" || output == "-" {
 				return writeRaw(cmd, data)
 			}
-			if err := os.WriteFile(output, data, 0o600); err != nil {
+			if err := config.ReplaceFile(output, data, func(os.FileMode) os.FileMode { return 0o600 }); err != nil {
 				return fmt.Errorf("백업 파일을 쓸 수 없습니다(%s): %w", output, err)
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "백업을 %s에 저장했습니다 (%d bytes).\n", output, len(data))
@@ -84,7 +85,11 @@ func newAdminBackupImportCmd(ctx *cmdContext) *cobra.Command {
 			// 서버는 테이블마다 따로 확정하거나 되돌린다. 되돌린 테이블이 있으면 일부만 복원된 것이다.
 			if result.Aborted {
 				fmt.Fprintf(cmd.OutOrStdout(), "가져온 테이블: %s\n", strings.Join(result.Imported, ", "))
-				return fmt.Errorf("백업 파일이 깨져 끝까지 읽지 못했습니다. 읽지 못한 테이블은 옛 데이터 그대로입니다(되돌린 테이블: %s)", strings.Join(result.Failed, ", "))
+				rolledBack := ""
+				if len(result.Failed) > 0 {
+					rolledBack = "(되돌린 테이블: " + strings.Join(result.Failed, ", ") + ")"
+				}
+				return fmt.Errorf("백업 파일이 깨져 끝까지 읽지 못했습니다. 읽지 못한 테이블은 옛 데이터 그대로입니다%s", rolledBack)
 			}
 			if len(result.Failed) > 0 {
 				fmt.Fprintf(cmd.OutOrStdout(), "가져온 테이블: %s\n", strings.Join(result.Imported, ", "))

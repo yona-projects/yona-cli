@@ -371,6 +371,11 @@ func TestSave_KeepsOwner(t *testing.T) {
 	after, err := os.Stat(path)
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o640), after.Mode().Perm(), "그룹이 읽게 한 것도 그대로이다")
+	require.NoError(t, os.Chmod(path, 0o644))
+	require.NoError(t, Save(&Config{CurrentHost: "c"}))
+	open, err := os.Stat(path)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o640), open.Mode().Perm(), "다른 모든 사용자가 읽는 것은 막는다")
 	assert.Equal(t, reflect.ValueOf(before.Sys()).Elem().FieldByName("Gid").Uint(), reflect.ValueOf(after.Sys()).Elem().FieldByName("Gid").Uint())
 }
 

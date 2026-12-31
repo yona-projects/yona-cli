@@ -61,6 +61,9 @@ func newOrgViewCmd(ctx *cmdContext) *cobra.Command {
 		Short: "조직 하나를 조회한다",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := checkOrganization(args[0]); err != nil {
+				return err
+			}
 			client, err := ctx.newClient()
 			if err != nil {
 				return err
@@ -100,6 +103,9 @@ func newOrgCreateCmd(ctx *cmdContext) *cobra.Command {
 		Short: "새 조직을 만든다 (만든 사람이 조직 관리자가 된다)",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := checkOrganization(args[0]); err != nil {
+				return err
+			}
 			client, err := ctx.newClient()
 			if err != nil {
 				return err
@@ -142,6 +148,9 @@ func newOrgEditCmd(ctx *cmdContext) *cobra.Command {
 			}
 			if req.Name == nil && req.Description == nil {
 				return fmt.Errorf("--name, --description 중 하나는 지정해야 합니다")
+			}
+			if err := checkOrganization(args[0]); err != nil {
+				return err
 			}
 			client, err := ctx.newClient()
 			if err != nil {

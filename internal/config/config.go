@@ -97,7 +97,8 @@ func Load() (*Config, error) {
 	return &cfg, nil
 }
 
-// Save는 설정을 config.yml에 기록한다. 토큰이 담기므로 파일 권한을 0600으로 제한한다.
+// Save는 설정을 config.yml에 기록한다. 토큰이 담기므로 새 파일의 권한은 0600이다. 있던 파일이면 그룹에 준 권한은 두고
+// 다른 모든 사용자의 권한은 거둔다.
 func Save(cfg *Config) error {
 	dir, err := Dir()
 	if err != nil {
@@ -117,7 +118,7 @@ func Save(cfg *Config) error {
 		return fmt.Errorf("설정을 직렬화할 수 없습니다: %w", err)
 	}
 
-	if err := replaceFile(path, data); err != nil {
+	if err := ReplaceFile(path, data, func(existing os.FileMode) os.FileMode { return existing &^ 0o007 }); err != nil {
 		return fmt.Errorf("설정 파일을 쓸 수 없습니다(%s): %w", path, err)
 	}
 	return nil
@@ -180,11 +181,14 @@ func target(path string) string {
 // createTemp는 시험에서 바꿔 끼운다.
 var createTemp = os.CreateTemp
 
-// replaceFile은 옆에 새 파일을 다 쓴 뒤 이름을 바꾼다. 디스크가 차서 쓰지 못해도 있던 토큰이 남는다. 읽기 전용 파일은
-// 바꾸지 않고, 심볼릭 링크는 가리키는 파일을 바꾼다. 소유자와 그룹, 권한은 그대로 둔다. 옆에 파일을 만들 수 없는 곳(파일 하나만 붙인 컨테이너)에서는 직접 쓴다.
-func replaceFile(path string, data []byte) error {
+// ReplaceFile은 옆에 새 파일을 다 쓴 뒤 이름을 바꾼다. 디스크가 차서 쓰지 못해도 있던 토큰이 남는다. 읽기 전용 파일은
+// 바꾸지 않고, 심볼릭 링크는 가리키는 파일을 바꾼다. 소유자와 그룹은 그대로 두고 권한은 mode가 정한다(새 파일은 0600). 장치나 파이프에는 직접 쓴다. 옆에 파일을 만들 수 없는 곳(파일 하나만 붙인 컨테이너)에서는 직접 쓴다.
+func ReplaceFile(path string, data []byte, mode func(existing os.FileMode) os.FileMode) error {
 	path = target(path)
 	existing, statErr := os.Stat(path)
+	if statErr == nil && !existing.Mode().IsRegular() {
+		return os.WriteFile(path, data, 0o600)
+	}
 	if statErr == nil {
 		if err := writable(path); err != nil {
 			return err
@@ -205,7 +209,7 @@ func replaceFile(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	if statErr == nil && (keepOwner(temp.Name(), existing) != nil || os.Chmod(temp.Name(), existing.Mode().Perm()) != nil) {
+	if statErr == nil && (keepOwner(temp.Name(), existing) != nil || os.Chmod(temp.Name(), mode(existing.Mode().Perm())) != nil) {
 		return os.WriteFile(path, data, 0o600)
 	}
 	if os.Rename(temp.Name(), path) != nil {

@@ -196,7 +196,7 @@ func (c *Client) GetPullRequest(ctx context.Context, owner, project string, numb
 // 있으면 서버가 409로 답한다.
 func (c *Client) CreatePullRequest(ctx context.Context, owner, project string, req CreatePullRequestRequest) (*PullRequest, error) {
 	var out PullRequest
-	if err := c.DoJSON(ctx, http.MethodPost, pullRequestsBasePath(owner, project), req, &out); err != nil {
+	if err := c.Patient().DoJSON(ctx, http.MethodPost, pullRequestsBasePath(owner, project), req, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil

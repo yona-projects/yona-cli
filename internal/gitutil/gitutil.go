@@ -214,6 +214,9 @@ func DetectRepo(ctx context.Context, server string, others []string, explicit bo
 			best = candidate
 		}
 	}
+	if best != server && explicit && matched[0] != server {
+		return "", "", fmt.Errorf("이 저장소는 %s의 것인데 --server나 YONA_HOST로 %s를 정했습니다. --server %s를 주거나 YONA_HOST를 바꾸세요", best, server, best)
+	}
 	if best != server && !(explicit && matched[0] == server) {
 		return "", "", fmt.Errorf("이 저장소는 %s의 것인데 지금 서버는 %s입니다. --server %s를 주거나 yona server use로 바꾸세요", best, server, best)
 	}
@@ -240,8 +243,15 @@ func FetchBranch(ctx context.Context, stdout, stderr interface{ Write([]byte) (i
 
 // CheckoutNewBranchFromFetchHead는 "git checkout -B <branchName> FETCH_HEAD"를 실행한다(2단계).
 // -B를 쓰는 이유: 같은 이름의 브랜치가 이미 있으면(예: 같은 PR을 두 번째로 checkout) gh pr
-// checkout처럼 그 브랜치를 FETCH_HEAD로 갱신하기 위함이다(-b는 이미 존재하면 실패한다).
-func CheckoutNewBranchFromFetchHead(ctx context.Context, stdout, stderr interface{ Write([]byte) (int, error) }, branchName string) error {
+// checkout처럼 그 브랜치를 FETCH_HEAD로 갱신하기 위함이다(-b는 이미 존재하면 실패한다). 그 브랜치에 FETCH_HEAD에 없는
+// 커밋이 있으면 말없이 버리지 않고 멈춘다. force이면 버린다.
+func CheckoutNewBranchFromFetchHead(ctx context.Context, stdout, stderr interface{ Write([]byte) (int, error) }, branchName string, force bool) error {
+	local := "refs/heads/" + branchName
+	if exists := exec.CommandContext(ctx, "git", "rev-parse", "--verify", "--quiet", local).Run() == nil; exists && !force {
+		if exec.CommandContext(ctx, "git", "merge-base", "--is-ancestor", local, "FETCH_HEAD").Run() != nil {
+			return fmt.Errorf("로컬 브랜치 %s에 받은 브랜치에 없는 커밋이 있습니다. 버리고 다시 받으려면 --force를 주세요", textsafe.VisibleName(branchName))
+		}
+	}
 	cmd := exec.CommandContext(ctx, "git", "checkout", "-B", branchName, "FETCH_HEAD")
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr

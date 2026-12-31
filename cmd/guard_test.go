@@ -137,6 +137,7 @@ func TestTeamView_WarnsAboutTokenScopeAndKeepsNull(t *testing.T) {
 		out, warned, err := runCLISplit(t, "team", "view", "acme/ux", "--server", server.URL, "--token", "t", "--json", "path,description,createdAt,members,projects")
 		require.NoError(t, err)
 		assert.Equal(t, warns, strings.Contains(warned, "read:repo"), scopes)
+		assert.Equal(t, scopes == `["read:org","public_repo"]`, strings.Contains(warned, "공개가 아닌"), scopes)
 		assert.Equal(t, scopes == `["read:org"]`, strings.Contains(warned, "public_repo"), "공개 프로젝트도 나오지 않는다: "+scopes)
 		assert.JSONEq(t, `{"path":"acme/ux","description":null,"createdAt":null,"members":[],"projects":[{"owner":"acme","name":"web","permission":"read"}]}`, out)
 	}
@@ -505,6 +506,7 @@ func TestLongOperations_WaitForServer(t *testing.T) {
 	for _, args := range [][]string{
 		{"admin", "backup", "export"}, {"admin", "backup", "import", file}, {"pr", "merge", "5", "-R", "a/b"}, {"project", "fork", "a/b"},
 		{"org", "edit", "acme", "--name", "x"}, {"project", "edit", "a/b", "--name", "x"}, {"project", "delete", "a/b", "--yes"}, {"wiki", "attach", file, "-R", "a/b"}, {"wiki", "file", "a.txt", "-R", "a/b"}, {"api", "/x"},
+		{"pr", "create", "-R", "a/b", "--title", "t", "--from", "a/b", "--from-branch", "x", "--to-branch", "y"}, {"issue", "transfer", "5", "-R", "a/b", "--to", "c/d"},
 	} {
 		_, err := runCLI(t, "", append(args, "--server", server.URL, "--token", "t")...)
 		assert.NoError(t, err, args)
@@ -1084,6 +1086,7 @@ func TestBackupImport_FailsWhenServerStopped(t *testing.T) {
 	assert.ErrorContains(t, err, "끝까지 읽지 못했습니다")
 	assert.Contains(t, out, "N4USER")
 	assert.NotContains(t, out, "복원했습니다")
+	assert.NotContains(t, err.Error(), "되돌린")
 }
 
 func TestWikiView_IsByteExact(t *testing.T) {
@@ -1104,4 +1107,79 @@ func TestLabelAdvice_IsQuoted(t *testing.T) {
 	server, _ := newTeamServer(t, map[string]string{"GET /owners/a/projects/b/labels": `{"labels":[{"id":1,"labelName":"high","category":"P"},{"id":2,"labelName":"high","category":"S"}]}`})
 	_, err := runCLI(t, "", "issue", "edit", "5", "-R", "a/b", "--label", "high", "--server", server.URL, "--token", "t")
 	assert.ErrorContains(t, err, "'#1'")
+}
+
+// 아무것도 하지 않은 200을 성공으로 알리지 않는다.
+func TestChanges_RejectAnswersThatDidNothing(t *testing.T) {
+	isolateConfigDir(t)
+	file := filepath.Join(t.TempDir(), "b.json")
+	require.NoError(t, os.WriteFile(file, []byte("{}"), 0o600))
+	for _, body := range []string{"", "<html>login</html>"} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) }))
+		all := [][]string{{"team", "create", "acme/ux"}, {"admin", "backup", "import", file}}
+		if body != "" {
+			all = append(all, []string{"team", "delete", "acme/ux", "--yes"}, []string{"project", "delete", "a/b", "--yes"})
+		}
+		for _, args := range all {
+			out, err := runCLI(t, "", append(args, "--server", server.URL, "--token", "t")...)
+			assert.Error(t, err, "%q %v %s", body, args, out)
+		}
+		server.Close()
+	}
+}
+
+func TestBackupExport_ReplacesFilePrivately(t *testing.T) {
+	isolateConfigDir(t)
+	server, _ := newTeamServer(t, map[string]string{"GET /admin/export": `{"a":1}`})
+	file := filepath.Join(t.TempDir(), "b.json")
+	require.NoError(t, os.WriteFile(file, []byte("old"), 0o644))
+	before, err := os.Stat(file)
+	require.NoError(t, err)
+	_, err = runCLI(t, "", "admin", "backup", "export", "-o", file, "--server", server.URL, "--token", "t")
+	require.NoError(t, err)
+	after, err := os.Stat(file)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), after.Mode().Perm())
+	assert.False(t, os.SameFile(before, after), "다 쓴 뒤에 바꾼다")
+	_, err = runCLI(t, "", "admin", "backup", "export", "-o", os.DevNull, "--server", server.URL, "--token", "t")
+	require.NoError(t, err)
+	device, err := os.Stat(os.DevNull)
+	require.NoError(t, err)
+	assert.False(t, device.Mode().IsRegular())
+}
+
+func TestServers_AreListedInOrderAndCleaned(t *testing.T) {
+	isolateConfigDir(t)
+	cfg := &config.Config{}
+	for _, name := range []string{"e", "b", "d", "a", "c"} {
+		cfg.SetHostUser("https://"+name, "tokentoken", "u\x1b[2K")
+	}
+	require.NoError(t, config.Save(cfg))
+	for _, args := range [][]string{{"auth", "status"}, {"server", "list"}} {
+		out, err := runCLI(t, "", args...)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"https://a", "https://b", "https://c", "https://d", "https://e"}, regexp.MustCompile(`https://\w`).FindAllString(out, -1), args)
+		assert.NotContains(t, out, "\x1b")
+	}
+}
+
+func TestHelp_KnowsAliases(t *testing.T) {
+	isolateConfigDir(t)
+	_, err := runCLI(t, "", "alias", "set", "pv", "pr view --web")
+	require.NoError(t, err)
+	for _, args := range [][]string{{"help", "pv"}, {"--help", "pv"}, {"-h", "pv"}, {"pv", "--help"}} {
+		out, err := runCLI(t, "", args...)
+		assert.NoError(t, err, args)
+		assert.Contains(t, out, "yona pr view", args)
+	}
+}
+
+func TestOrganizationArgument_RejectsBlankPart(t *testing.T) {
+	isolateConfigDir(t)
+	server, calls := newTeamServer(t, nil)
+	for _, args := range [][]string{{"team", "list", "/backend"}, {"org", "view", "acme/"}, {"org", "edit", "/x", "--name", "y"}} {
+		_, err := runCLI(t, "", append(args, "--server", server.URL, "--token", "t")...)
+		assert.ErrorContains(t, err, "빈 부분", args)
+	}
+	assert.Empty(t, *calls)
 }

@@ -649,6 +649,7 @@ func planCheckout(pr *api.PullRequest, baseURL string, number int64) (remoteURL,
 // 구현한다.
 func newPRCheckoutCmd(ctx *cmdContext) *cobra.Command {
 	var repo string
+	var force bool
 	cmd := &cobra.Command{
 		Use:   "checkout <number>",
 		Short: "풀 리퀘스트의 브랜치를 로컬로 체크아웃한다",
@@ -677,7 +678,7 @@ func newPRCheckoutCmd(ctx *cmdContext) *cobra.Command {
 			if err := gitutil.FetchBranch(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), remoteURL, branch); err != nil {
 				return err
 			}
-			if err := gitutil.CheckoutNewBranchFromFetchHead(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), localBranch); err != nil {
+			if err := gitutil.CheckoutNewBranchFromFetchHead(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), localBranch, force); err != nil {
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "풀 리퀘스트 #%d을(를) 로컬 브랜치 %s로 체크아웃했습니다.\n", number, localBranch)
@@ -685,5 +686,6 @@ func newPRCheckoutCmd(ctx *cmdContext) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (생략 시 현재 디렉터리의 git origin remote로 자동감지)`)
+	cmd.Flags().BoolVar(&force, "force", false, "로컬 브랜치에만 있는 커밋을 버리고 다시 받는다")
 	return cmd
 }

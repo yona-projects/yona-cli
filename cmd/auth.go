@@ -4,9 +4,11 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -136,7 +138,7 @@ func newAuthLoginCmd(ctx *cmdContext) *cobra.Command {
 			if user.LoginID == "" {
 				fmt.Fprintf(out, "✓ %s 서버의 토큰을 저장했습니다.\n", server)
 			} else {
-				fmt.Fprintf(out, "✓ %s 서버에 %s(으)로 로그인했습니다.\n", server, user.LoginID)
+				fmt.Fprintf(out, "✓ %s 서버에 %s(으)로 로그인했습니다.\n", server, nameText(user.LoginID))
 			}
 
 			if !noGitSetup {
@@ -239,14 +241,15 @@ func newAuthStatusCmd(ctx *cmdContext) *cobra.Command {
 				return nil
 			}
 
-			for server, host := range cfg.Hosts {
+			for _, server := range slices.Sorted(maps.Keys(cfg.Hosts)) {
+				host := cfg.Hosts[server]
 				marker := "  "
 				if server == cfg.CurrentHost {
 					marker = "* "
 				}
 				fmt.Fprintf(cmd.OutOrStdout(), "%s%s\n", marker, server)
 				if host.User != "" {
-					fmt.Fprintf(cmd.OutOrStdout(), "    사용자: %s\n", host.User)
+					fmt.Fprintf(cmd.OutOrStdout(), "    사용자: %s\n", nameText(host.User))
 				}
 				fmt.Fprintf(cmd.OutOrStdout(), "    토큰: %s\n", maskToken(host.Token))
 			}

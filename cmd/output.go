@@ -34,6 +34,14 @@ func parseRepo(repo string) (owner string, project string, err error) {
 	return repo[:i], repo[i+1:], nil
 }
 
+// checkOrganization은 조직의 이름에 빈 조각이 있으면 오류다.
+func checkOrganization(name string) error {
+	if hasBlankPart(name) {
+		return fmt.Errorf("조직의 이름에 빈 부분이 있습니다 (입력값: %q)", name)
+	}
+	return nil
+}
+
 // hasBlankPart는 `/`로 나눈 조각 가운데 빈 것이 있으면 참이다. 셸 변수가 빈 `$ORG/backend/web`을 다른 프로젝트로 읽지 않는다.
 func hasBlankPart(path string) bool {
 	return slices.ContainsFunc(strings.Split(path, "/"), func(part string) bool { return strings.TrimSpace(part) == "" })
