@@ -25,6 +25,8 @@ import (
 type Host struct {
 	Token string `yaml:"token"`
 	User  string `yaml:"user,omitempty"`
+	// Git은 git이 이 서버의 토큰을 쓰게 설정했으면 참이다.
+	Git bool `yaml:"git,omitempty"`
 }
 
 // Credential은 Git 자격 증명 도우미가 찾은 서버, 사용자 이름, 토큰이다.
@@ -92,9 +94,7 @@ func Load() (*Config, error) {
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
 		return nil, fmt.Errorf("설정 파일 형식이 올바르지 않습니다(%s): %w", path, err)
 	}
-	if cfg.Hosts == nil {
-		cfg.Hosts = map[string]Host{}
-	}
+	cfg.oneForm()
 	return &cfg, nil
 }
 
@@ -257,8 +257,9 @@ func (c *Config) SetHost(server, token string) {
 
 // SetHostUser는 SetHost와 같되 토큰 주인의 로그인 ID도 함께 저장한다.
 func (c *Config) SetHostUser(server, token, user string) {
+	git := c.Hosts[server].Git // 다시 로그인해도 git에 건 것은 그대로이다
 	c.SetHost(server, token)
-	c.Hosts[server] = Host{Token: token, User: user}
+	c.Hosts[server] = Host{Token: token, User: user, Git: git}
 }
 
 // LookupCredential은 Git이 물어 온 스킴(protocol), 호스트(host, 포트가 있으면 "host:port"), 저장소의 경로(path)에
@@ -378,8 +379,43 @@ func Environment(name string) (string, error) {
 	return value, nil
 }
 
-// CleanAddress는 저장할 때처럼 앞뒤 공백과 끝의 슬래시를 뗀 주소다. 남겨 두면 저장된 로그인을 찾지 못한다.
-func CleanAddress(address string) string { return strings.TrimRight(strings.TrimSpace(address), "/") }
+// CleanAddress는 저장하고 견줄 때 쓰는 주소다. 같은 서버이면 어떻게 적어도 같은 글자가 되게, 방식과 호스트를 소문자의 ASCII로
+// 바꾸고 기본 포트와 끝의 점, 슬래시를 뗀다. 주소로 읽을 수 없으면 앞뒤 공백과 끝의 슬래시만 뗀다.
+func CleanAddress(address string) string {
+	address = strings.TrimRight(strings.TrimSpace(address), "/")
+	u, err := url.Parse(address)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return address
+	}
+	host := api.HostKey(u.Hostname())
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	if port := u.Port(); port != "" && !(u.Scheme == "http" && port == "80" || u.Scheme == "https" && port == "443") {
+		host += ":" + port
+	}
+	u.Host = host
+	return u.String()
+}
+
+// oneForm은 저장된 주소를 [CleanAddress]의 표기로 바꾼다. 전의 판은 적은 그대로 저장해 같은 서버가 둘일 수 있다. 그러면 지금
+// 서버의 것을, 아니면 이미 바른 표기로 적힌 것을 남긴다.
+func (c *Config) oneForm() {
+	hosts := map[string]Host{}
+	for _, server := range slices.Sorted(maps.Keys(c.Hosts)) {
+		clean := CleanAddress(server)
+		if _, taken := hosts[clean]; taken && server != clean && server != c.CurrentHost {
+			continue
+		}
+		if server == clean && CleanAddress(c.CurrentHost) == clean && c.CurrentHost != clean {
+			if _, taken := hosts[clean]; taken {
+				continue
+			}
+		}
+		hosts[clean] = c.Hosts[server]
+	}
+	c.Hosts, c.CurrentHost = hosts, CleanAddress(c.CurrentHost)
+}
 
 // ErrBlankAddress는 서버 주소에 슬래시와 공백뿐일 때의 오류다.
 var ErrBlankAddress = fmt.Errorf("서버 주소가 비어 있습니다. --server나 %s에 https://yona.example.com 같은 주소를 주세요", ServerEnvVar)

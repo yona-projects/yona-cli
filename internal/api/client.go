@@ -12,10 +12,12 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/yona-projects/yona-cli/internal/textsafe"
@@ -209,9 +211,15 @@ func (c *Client) RawRequest(ctx context.Context, method, path string, body io.Re
 		req.Header.Set(k, v)
 	}
 
+	var connected atomic.Bool
+	req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }}))
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return nil, nil, fmt.Errorf("%s %s 요청 실패: %w", method, path, err)
+		err = fmt.Errorf("%s %s 요청 실패: %w", method, path, err)
+		if !connected.Load() {
+			err = &UnsentError{err}
+		}
+		return nil, nil, err
 	}
 	defer resp.Body.Close()
 
@@ -221,6 +229,13 @@ func (c *Client) RawRequest(ctx context.Context, method, path string, body io.Re
 	}
 	return resp, data, nil
 }
+
+// UnsentError는 서버에 아무것도 보내지 못한 요청의 오류다. 파일을 읽지 못했거나, 주소가 잘못되었거나, 연결(TLS까지)을 맺지
+// 못했다. 서버의 데이터는 그대로이다.
+type UnsentError struct{ err error }
+
+func (e *UnsentError) Error() string { return e.err.Error() }
+func (e *UnsentError) Unwrap() error { return e.err }
 
 // shorten은 오류에 싣는 응답을 500자까지 줄인다. 앞단의 서버는 긴 HTML로 답하기도 한다.
 func shorten(body string) string {
@@ -328,7 +343,7 @@ func (c *Client) UploadMultipart(ctx context.Context, path, fieldName, fileName 
 		return nil, fmt.Errorf("multipart 폼을 만들 수 없습니다: %w", err)
 	}
 	if _, err := io.Copy(part, content); err != nil {
-		return nil, fmt.Errorf("업로드할 파일을 읽을 수 없습니다: %w", err)
+		return nil, &UnsentError{fmt.Errorf("업로드할 파일을 읽을 수 없습니다: %w", err)}
 	}
 	if err := writer.Close(); err != nil {
 		return nil, fmt.Errorf("multipart 폼을 마무리할 수 없습니다: %w", err)

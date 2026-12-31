@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -11,7 +10,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -887,23 +885,6 @@ func TestGitCredential_DoesNotSwitchServer(t *testing.T) {
 	assert.Equal(t, "firefox", saved.Settings["browser"])
 }
 
-func TestGitCredential_AsksGitForPathAndExplainsAmbiguity(t *testing.T) {
-	isolateConfigDir(t)
-	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "gitconfig"))
-	cfg := &config.Config{}
-	cfg.SetHostUser("https://y.example.com/yona", "one", "u")
-	cfg.SetHostUser("https://y.example.com/yona2", "two", "u")
-	require.NoError(t, config.Save(cfg))
-	_, err := runCLI(t, "", "auth", "setup-git")
-	require.NoError(t, err)
-	value, _ := exec.Command("git", "config", "--global", "--get", "credential.https://y.example.com/yona.useHttpPath").Output()
-	assert.Equal(t, "true", strings.TrimSpace(string(value)))
-	out, err := runCLI(t, "protocol=https\nhost=y.example.com\n\n", "auth", "git-credential", "get")
-	require.NoError(t, err)
-	assert.NotContains(t, out, "password=")
-	assert.Contains(t, out, "setup-git")
-}
-
 // 저장할 수 없으면 토큰을 받기 전에 알린다. 서버는 새 토큰을 만들며 옛 토큰을 지운다.
 func TestLogin_ChecksThatConfigIsWritableFirst(t *testing.T) {
 	isolateConfigDir(t)
@@ -1006,35 +987,6 @@ func TestDownloads_RejectLoginPage(t *testing.T) {
 	_, err := runCLI(t, "", "admin", "backup", "export", "-o", file, "--server", server.URL, "--token", "t")
 	assert.ErrorContains(t, err, "JSON")
 	assert.NoFileExists(t, file)
-}
-
-// 로그아웃하면 git 설정도 거둔다. 빈 도우미 줄이 남으면 다른 도우미도 쓰지 못한다. 같은 호스트의 다른 서버가 남아 있으면 둔다.
-func TestLogout_RemovesGitHelper(t *testing.T) {
-	isolateConfigDir(t)
-	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "gitconfig"))
-	cfg := &config.Config{}
-	cfg.SetHostUser("https://y.example.com/yona", "one", "u")
-	cfg.SetHostUser("https://y.example.com/yona2", "two", "u")
-	require.NoError(t, config.Save(cfg))
-	_, err := runCLI(t, "", "auth", "setup-git")
-	require.NoError(t, err)
-	settings := func() string {
-		out, _ := exec.Command("git", "config", "--global", "--list").Output()
-		return string(out)
-	}
-	_, err = runCLI(t, "", "auth", "logout", "--server", "https://y.example.com/yona")
-	require.NoError(t, err)
-	assert.Contains(t, settings(), "git-credential")
-	_, err = runCLI(t, "", "auth", "logout", "--server", "https://y.example.com/yona2")
-	require.NoError(t, err)
-	assert.NotContains(t, settings(), "y.example.com")
-	// 사용자가 직접 정한 도우미는 지우지 않는다
-	cfg.SetHostUser("https://z.example.com", "z", "u")
-	require.NoError(t, config.Save(cfg))
-	require.NoError(t, exec.Command("git", "config", "--global", "credential.https://z.example.com.helper", "store").Run())
-	_, err = runCLI(t, "", "auth", "logout", "--server", "https://z.example.com")
-	require.NoError(t, err)
-	assert.Contains(t, settings(), "credential.https://z.example.com.helper=store")
 }
 
 func TestTeamList_WarnsAboutTokenScope(t *testing.T) {
@@ -1353,30 +1305,6 @@ func TestTeamEdit_WarnsWhenCountIsAsked(t *testing.T) {
 	}
 }
 
-// git은 호스트 이름의 밑줄을 %5F로 바꾸어 견주므로 그 서버에만 거는 설정을 할 수 없다. 모든 주소에 거는 설정은 다른
-// 도우미(gh, store)와 섞여 토큰이 남거나 남의 설정을 지우므로 하지 않고, 까닭을 알린다. 다른 서버는 그대로 설정한다.
-func TestSetupGit_ExplainsHostWithUnderscore(t *testing.T) {
-	isolateConfigDir(t)
-	file := filepath.Join(t.TempDir(), "gitconfig")
-	t.Setenv("GIT_CONFIG_GLOBAL", file)
-	theirs := "[credential]\n\thelper = !/usr/bin/gh auth git-credential\n"
-	require.NoError(t, os.WriteFile(file, []byte(theirs), 0o600))
-	cfg := &config.Config{}
-	cfg.SetHostUser("http://my_yona:9000", "one", "u")
-	cfg.SetHostUser("https://plain.example.com", "two", "u")
-	require.NoError(t, config.Save(cfg))
-	_, err := runCLI(t, "", "auth", "setup-git")
-	assert.ErrorContains(t, err, "밑줄")
-	data, _ := os.ReadFile(file)
-	assert.Contains(t, string(data), "https://plain.example.com")
-	assert.NotContains(t, string(data), "my_yona")
-	assert.True(t, strings.HasPrefix(string(data), theirs))
-	_, err = runCLI(t, "", "auth", "logout", "--server", "http://my_yona:9000")
-	require.NoError(t, err)
-	after, _ := os.ReadFile(file)
-	assert.Equal(t, string(data), string(after))
-}
-
 func TestPage_RejectsBelowOne(t *testing.T) {
 	isolateConfigDir(t)
 	server, calls := newTeamServer(t, nil)
@@ -1401,75 +1329,6 @@ func fillFor(url string) string {
 	cmd.Env = append(os.Environ(), "GIT_ASKPASS=false", "SSH_ASKPASS=false", "GIT_TERMINAL_PROMPT=0") // 묻는 창을 띄우지 않는다
 	out, _ := cmd.Output()
 	return string(out)
-}
-
-// 같은 호스트의 다른 서비스와 다른 도우미는 그대로 둔다. 하위 경로의 서버는 그 경로에만 건다.
-func TestGitSetup_LeavesOthersAlone(t *testing.T) {
-	isolateConfigDir(t)
-	file := filepath.Join(t.TempDir(), "gitconfig")
-	t.Setenv("GIT_CONFIG_GLOBAL", file)
-	t.Setenv("GIT_TERMINAL_PROMPT", "0")
-	theirs := "[credential]\n\thelper = \"!f() { test $1 = get && printf 'username=o\\\\npassword=OTHER\\\\n'; }; f\"\n[credential \"https://h.example/yona\"]\n\thelper = !/usr/bin/glab auth git-credential\n[credential \"https://h.example\"]\n\thelper = !/usr/bin/glab auth git-credential\n"
-	require.NoError(t, os.WriteFile(file, []byte(theirs), 0o600))
-	cfg := &config.Config{}
-	cfg.SetHostUser("https://h.example/yona", "MINE", "u")
-	require.NoError(t, config.Save(cfg))
-	read := func(args ...string) string {
-		out, _ := exec.Command("git", append([]string{"config", "--global"}, args...)...).Output()
-		return string(out)
-	}
-	for range 2 {
-		_, err := runCLI(t, "", "auth", "setup-git")
-		require.NoError(t, err)
-	}
-	assert.Contains(t, fillFor("https://h.example/gitlab/x.git"), "OTHER", "같은 호스트의 다른 서비스")
-	assert.Equal(t, 1, strings.Count(read("--get-all", "credential.https://h.example/yona.helper"), "glab"))
-	assert.Equal(t, 2, strings.Count(read("--get-all", "credential.https://h.example/yona.helper"), "git-credential"))
-	assert.Equal(t, "!/usr/bin/glab auth git-credential\n", read("--get-all", "credential.https://h.example.helper"))
-	_, err := runCLI(t, "", "auth", "logout", "--server", "https://h.example/yona")
-	require.NoError(t, err)
-	assert.Equal(t, "!/usr/bin/glab auth git-credential\n", read("--get-all", "credential.https://h.example/yona.helper"))
-	assert.Empty(t, read("--get-all", "credential.https://h.example/yona.useHttpPath"))
-}
-
-// 전의 판이 호스트 전체에 건 설정은 하위 경로로 옮긴다.
-func TestGitSetup_MovesHostWideEntry(t *testing.T) {
-	isolateConfigDir(t)
-	file := filepath.Join(t.TempDir(), "gitconfig")
-	t.Setenv("GIT_CONFIG_GLOBAL", file)
-	require.NoError(t, os.WriteFile(file, []byte("[credential \"https://h.example\"]\n\thelper = \n\thelper = !/usr/local/bin/yona auth git-credential\n\tuseHttpPath = true\n"), 0o600))
-	cfg := &config.Config{}
-	cfg.SetHostUser("https://h.example/yona", "MINE", "u")
-	require.NoError(t, config.Save(cfg))
-	_, err := runCLI(t, "", "auth", "setup-git")
-	require.NoError(t, err)
-	out, _ := exec.Command("git", "config", "--global", "--list").Output()
-	assert.NotContains(t, string(out), "credential.https://h.example.")
-	assert.Contains(t, string(out), "credential.https://h.example/yona.helper=!")
-}
-
-// 한글 호스트와 그 xn-- 표기는 같은 서버이다.
-func TestGitSetup_CoversInternationalHost(t *testing.T) {
-	isolateConfigDir(t)
-	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "gitconfig"))
-	for _, server := range []string{"https://한글.example", "https://xn--bj0bj06e.example"} {
-		cfg := &config.Config{}
-		cfg.SetHostUser(server, "MINE", "u")
-		require.NoError(t, config.Save(cfg))
-		_, err := runCLI(t, "", "auth", "setup-git")
-		require.NoError(t, err)
-		out, _ := exec.Command("git", "config", "--global", "--list").Output()
-		for _, host := range []string{"한글.example", "xn--bj0bj06e.example"} {
-			assert.Contains(t, string(out), "credential.https://"+host+".helper=!", server)
-			answer, err := runCLI(t, "protocol=https\nhost="+host+"\npath=a/b\n\n", "auth", "git-credential", "get")
-			require.NoError(t, err)
-			assert.Contains(t, answer, "MINE", server+" "+host)
-		}
-		_, err = runCLI(t, "", "auth", "logout")
-		require.NoError(t, err)
-		out, _ = exec.Command("git", "config", "--global", "--list").Output()
-		assert.NotContains(t, string(out), ".example")
-	}
 }
 
 // 두 요청 사이에 서버가 계산을 마치면 먼저 받은 빈 목록은 낡은 것이다.
@@ -1578,65 +1437,4 @@ func TestScopeWarning_OnlyWhenProjectsAreShown(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, c.warns, strings.Contains(warned, "read:repo"), c.args)
 	}
-}
-
-// 전의 판은 `스킴://적은 그대로의 호스트`에 걸었다. 로그아웃할 때도 거두고, 그 설정에 기대던 다른 서버에는 따로 건다.
-func TestGitSetup_HandlesOldEntries(t *testing.T) {
-	old := func(host string) string {
-		return "[credential \"https://" + host + "\"]\n\thelper = \n\thelper = !/usr/local/bin/yona auth git-credential\n\tuseHttpPath = true\n"
-	}
-	list := func() string {
-		out, _ := exec.Command("git", "config", "--global", "--list").Output()
-		return string(out)
-	}
-	begin := func(host string, servers ...string) {
-		isolateConfigDir(t)
-		file := filepath.Join(t.TempDir(), "gitconfig")
-		t.Setenv("GIT_CONFIG_GLOBAL", file)
-		require.NoError(t, os.WriteFile(file, []byte(old(host)), 0o600))
-		cfg := &config.Config{}
-		for _, server := range servers {
-			cfg.SetHostUser(server, "MINE", "u")
-		}
-		require.NoError(t, config.Save(cfg))
-	}
-	for host, server := range map[string]string{"h.example": "https://h.example/yona", "H.example": "https://H.example"} {
-		begin(host, server)
-		_, err := runCLI(t, "", "auth", "logout", "--server", server)
-		require.NoError(t, err)
-		assert.Empty(t, list(), server)
-	}
-	begin("H.example", "https://H.example")
-	_, err := runCLI(t, "", "auth", "setup-git")
-	require.NoError(t, err)
-	assert.NotContains(t, list(), "H.example")
-	for _, args := range [][]string{{"setup-git"}, {"logout"}} {
-		begin("h.example", "https://h.example/b", "https://h.example/a")
-		_, err = runCLI(t, "", append(append([]string{"auth"}, args...), "--server", "https://h.example/a")...)
-		require.NoError(t, err)
-		assert.Contains(t, list(), "credential.https://h.example/b.helper=!", args)
-		assert.NotContains(t, list(), "credential.https://h.example.helper", args)
-		assert.Equal(t, args[0] == "setup-git", strings.Contains(list(), "credential.https://h.example/a.helper=!"), args)
-	}
-}
-
-// 고치다 실패해도 다른 프로그램의 도우미는 남는다.
-func TestGitSetup_KeepsOthersWhenItFails(t *testing.T) {
-	isolateConfigDir(t)
-	file := filepath.Join(t.TempDir(), "gitconfig")
-	t.Setenv("GIT_CONFIG_GLOBAL", file)
-	require.NoError(t, os.WriteFile(file, []byte("[credential \"https://h.example\"]\n\thelper = !/usr/bin/glab auth git-credential\n\thelper = \n\thelper = !/usr/local/bin/yona auth git-credential\n"), 0o600))
-	original := runGit
-	t.Cleanup(func() { runGit = original })
-	runGit = func(args ...string) error {
-		if slices.Contains(args, "--add") {
-			return errors.New("lock")
-		}
-		return original(args...)
-	}
-	assert.NoError(t, removeGitCredential("https://h.example"))
-	data, err := os.ReadFile(file)
-	require.NoError(t, err)
-	assert.Contains(t, string(data), "glab")
-	assert.NotContains(t, string(data), "yona")
 }

@@ -76,7 +76,7 @@ func TestAuthLogin_ConfiguresGitCredentialHelper(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Contains(t, out, "Git")
-	helpers, gitErr := exec.Command("git", "config", "--global", "--get-all", "credential."+f.URL+".helper").Output()
+	helpers, gitErr := exec.Command("git", "config", "--global", "--includes", "--get-all", "credential."+f.URL+".helper").Output()
 	require.NoError(t, gitErr)
 	assert.Contains(t, string(helpers), "auth git-credential")
 }
@@ -88,7 +88,7 @@ func TestAuthLogin_NoGitSetupLeavesGitConfigAlone(t *testing.T) {
 	_, err := runCLI(t, "", "auth", "login", "--server", f.URL, "--no-browser", "--no-git-setup")
 
 	require.NoError(t, err)
-	_, gitErr := exec.Command("git", "config", "--global", "--get-all", "credential."+f.URL+".helper").Output()
+	_, gitErr := exec.Command("git", "config", "--global", "--includes", "--get-all", "credential."+f.URL+".helper").Output()
 	assert.Error(t, gitErr, "설정한 적이 없으면 git config가 실패한다")
 }
 
@@ -102,7 +102,7 @@ func TestAuthSetupGit_ConfiguresEveryLoggedInHostAndIsIdempotent(t *testing.T) {
 	_, err = runCLI(t, "", "auth", "setup-git")
 	require.NoError(t, err)
 
-	helpers, gitErr := exec.Command("git", "config", "--global", "--get-all", "credential."+f.URL+".helper").Output()
+	helpers, gitErr := exec.Command("git", "config", "--global", "--includes", "--get-all", "credential."+f.URL+".helper").Output()
 	require.NoError(t, gitErr)
 	lines := strings.Split(strings.TrimSuffix(string(helpers), "\n"), "\n")
 	assert.Equal(t, 2, len(lines), "비어 있는 줄(기존 도우미 끊기)과 yona 도우미 한 줄뿐이다: %q", lines)

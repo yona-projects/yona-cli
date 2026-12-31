@@ -475,7 +475,7 @@ func TestPRDiff_EmptyListPrintsPlaceholder(t *testing.T) {
 	out, err := runCLI(t, "", "pr", "diff", "1", "--server", server.URL, "--token", "t", "--repo", "acme/widgets")
 
 	require.NoError(t, err)
-	assert.Contains(t, out, "변경된 파일이 없습니다")
+	assert.Contains(t, out, "서버가 돌려준 변경 파일이 없습니다")
 }
 
 func TestPRComment_PostsBody(t *testing.T) {

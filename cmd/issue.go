@@ -512,41 +512,35 @@ func printIssueStatusSection(out io.Writer, heading string, issues []api.MyIssue
 // myIssuesPerPage는 내 이슈를 모두 읽을 때 한 번에 받는 수이다.
 const myIssuesPerPage = 100
 
-// allMyIssues는 내 이슈를 모든 쪽에서 읽는다. 서버는 최근 수정 순서로 주므로, 읽는 동안 누가 고치면 같은 이슈가 다음 쪽에 또
-// 오거나 읽지 않은 쪽의 이슈가 첫 쪽으로 옮겨 간다. 또 온 것은 세지 않고, 끝까지 읽은 뒤 첫 쪽에 새것이 없을 때까지 다시 본다.
+// allMyIssues는 내 이슈를 모든 쪽에서 읽는다. 읽는 동안 이슈가 고쳐지거나 빠지면 쪽의 경계가 앞뒤로 밀려, 같은 이슈가 또 오거나
+// 읽지 않은 이슈가 이미 읽은 쪽으로 간다. 그래서 새것이 없을 때까지 처음부터 다시 읽는다. 한 쪽뿐이면 밀릴 경계가 없다.
 func allMyIssues(ctx context.Context, client *api.Client, filter string) ([]api.MyIssue, error) {
-	var found []api.MyIssue
+	found := []api.MyIssue{} // --json이 null이 아니라 빈 목록을 내보낸다
 	seen := map[string]bool{}
-	read := func(page int) (size, fresh int, err error) {
-		issues, err := client.ListMyIssues(ctx, filter, page, myIssuesPerPage)
-		for _, issue := range issues {
-			key := fmt.Sprintf("%s/%s#%d", issue.Owner, issue.Project.Name, issue.Number)
-			if !seen[key] {
-				seen[key] = true
-				found = append(found, issue)
-				fresh++
+	for {
+		before := len(found)
+		for page := 1; ; page++ {
+			issues, err := client.ListMyIssues(ctx, filter, page, myIssuesPerPage)
+			if err != nil {
+				return nil, err
 			}
-		}
-		return len(issues), fresh, err
-	}
-	page := 1
-	for ; ; page++ {
-		size, _, err := read(page)
-		if err != nil {
-			return nil, err
-		}
-		if size < myIssuesPerPage {
+			for _, issue := range issues {
+				key := fmt.Sprintf("%s/%s#%d", issue.Owner, issue.Project.Name, issue.Number)
+				if !seen[key] {
+					seen[key] = true
+					found = append(found, issue)
+				}
+			}
+			if len(issues) == myIssuesPerPage {
+				continue
+			}
+			if page == 1 {
+				return found, nil
+			}
 			break
 		}
-	}
-	for page > 1 {
-		_, fresh, err := read(1)
-		if err != nil {
-			return nil, err
-		}
-		if fresh == 0 {
-			break
+		if len(found) == before {
+			return found, nil
 		}
 	}
-	return found, nil
 }

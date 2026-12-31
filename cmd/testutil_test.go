@@ -115,9 +115,12 @@ func runCLISplit(t *testing.T, args ...string) (stdout, stderr string, err error
 	return out.String(), errOut.String(), err
 }
 
-// TestMain은 git이 이 시험 프로그램을 자격 증명 도우미로 부르면 바로 끝낸다. 그러지 않으면 시험 전체를 되풀이한다.
+// TestMain은 git이 이 시험 프로그램을 자격 증명 도우미로 부르면 정해진 답을 하고 끝낸다. 그러지 않으면 시험 전체를 되풀이한다.
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == "auth" {
+		if os.Args[len(os.Args)-1] == "get" {
+			os.Stdout.WriteString("username=u\npassword=FROM-YONA\n")
+		}
 		os.Exit(0)
 	}
 	os.Exit(m.Run())
