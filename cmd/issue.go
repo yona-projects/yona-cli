@@ -476,7 +476,10 @@ func newIssueStatusCmd(ctx *cmdContext) *cobra.Command {
 				if err := oneOf("--filter", filter, append(slices.Clone(known), "all")); err != nil {
 					return err
 				}
-				sections = []struct{ Filter, Heading string }{{filter, filter}}
+				sections = []struct{ Filter, Heading string }{{filter, "전체 이슈(댓글단 이슈와 공유받은 이슈 제외)"}}
+				if i := slices.Index(known, filter); i >= 0 {
+					sections = issueStatusSections[i : i+1]
+				}
 				known = []string{filter}
 			}
 			if cmd.Flags().Changed("json") { // 고르지 않은 구분은 읽지 않는다

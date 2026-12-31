@@ -375,6 +375,7 @@ func newTeamProjectCmd(ctx *cmdContext) *cobra.Command {
 		},
 	}
 	add.Flags().StringVar(&permission, "permission", "", "권한: read, write, admin (필수)")
+	_ = add.MarkFlagRequired("permission")
 
 	remove := &cobra.Command{
 		Use:   "remove <조직>/<팀> <프로젝트>",

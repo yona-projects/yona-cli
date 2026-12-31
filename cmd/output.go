@@ -93,11 +93,14 @@ func printJSON(cmd *cobra.Command, v interface{}, fields string) error {
 	}
 	filtered := pickFields(generic, fieldList)
 
-	data, err := json.MarshalIndent(filtered, "", "  ")
-	if err != nil {
+	var encoded strings.Builder
+	encoder := json.NewEncoder(&encoded)
+	encoder.SetIndent("", "  ")
+	encoder.SetEscapeHTML(false) // 본문과 패치의 <, >, &를 읽을 수 있게 그대로 둔다
+	if err := encoder.Encode(filtered); err != nil {
 		return fmt.Errorf("JSON으로 변환할 수 없습니다: %w", err)
 	}
-	fmt.Fprintln(cmd.OutOrStdout(), escapeInvisible(string(data)))
+	fmt.Fprint(cmd.OutOrStdout(), escapeInvisible(encoded.String()))
 	return nil
 }
 
