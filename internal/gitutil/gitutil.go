@@ -228,11 +228,24 @@ func DetectRepo(ctx context.Context, server string, others []string, explicit bo
 	return owner, project, err
 }
 
+// Login은 저장하지 않고 이 호출에만 쓰는 자격 증명이다.
+type Login struct{ User, Token string }
+
 // FetchBranch는 "git fetch <remoteURL> <branch>"를 현재 디렉터리에서 실행한다("yona pr checkout"의
 // 1단계) — yona의 PR은 GitHub의 refs/pull/N/head 같은 특수 ref가 아니라 실제 fromProject의 평범한
 // 브랜치라 이 방식으로 충분하다. 이름이 `-`로 시작하는 브랜치를 git이 옵션으로 읽지 않도록 전체 이름으로 준다.
-func FetchBranch(ctx context.Context, stdout, stderr interface{ Write([]byte) (int, error) }, remoteURL, branch string) error {
-	cmd := exec.CommandContext(ctx, "git", "fetch", remoteURL, "refs/heads/"+branch)
+// login이 있으면 저장된 자격 증명 대신 그것을 쓴다.
+func FetchBranch(ctx context.Context, stdout, stderr interface{ Write([]byte) (int, error) }, remoteURL, branch string, login *Login) error {
+	args := []string{"fetch", remoteURL, "refs/heads/" + branch}
+	if login != nil {
+		// 토큰은 명령줄이나 주소가 아니라 환경 변수로 넘긴다. 빈 도우미가 저장된 토큰을 쓰는 도우미를 끊는다
+		helper := `!f() { test "$1" = get && printf 'username=%s\npassword=%s\n' "$YONA_FETCH_USER" "$YONA_FETCH_TOKEN"; }; f`
+		args = append([]string{"-c", "credential.helper=", "-c", "credential.helper=" + helper}, args...)
+	}
+	cmd := exec.CommandContext(ctx, "git", args...)
+	if login != nil {
+		cmd.Env = append(os.Environ(), "YONA_FETCH_USER="+login.User, "YONA_FETCH_TOKEN="+login.Token)
+	}
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	if err := cmd.Run(); err != nil {

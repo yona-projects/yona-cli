@@ -13,6 +13,8 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -240,7 +242,7 @@ func (c *Client) DoJSON(ctx context.Context, method, path string, reqBody interf
 }
 
 // decode는 성공한 답을 out에 읽는다. 앞단의 서버나 다른 서버가 아무것도 하지 않고 200으로 답한 것을 성공으로 알리지 않도록,
-// out이 있는데 비어 있거나 JSON이 아니면 오류다. out이 nil이면 답은 버리지만 비어 있거나 JSON이어야 한다.
+// out이 있는데 비어 있거나 JSON이 아니거나 out의 항목이 하나도 없으면 오류다. out이 nil이면 답은 버리지만 비어 있거나 JSON이어야 한다.
 func decode(method, path string, data []byte, out interface{}) error {
 	empty := len(bytes.TrimSpace(data)) == 0
 	if out == nil {
@@ -255,7 +257,36 @@ func decode(method, path string, data []byte, out interface{}) error {
 	if err := json.Unmarshal(data, out); err != nil {
 		return fmt.Errorf("%s %s 응답 JSON을 해석할 수 없습니다: %w", method, path, err)
 	}
+	var keys map[string]json.RawMessage
+	if known := fieldNames(reflect.TypeOf(out)); len(known) > 0 && json.Unmarshal(data, &keys) == nil {
+		if !slices.ContainsFunc(known, func(name string) bool { _, ok := keys[name]; return ok }) {
+			return fmt.Errorf("%s %s 응답에 있어야 할 항목이 없어 처리되었는지 알 수 없습니다. 서버의 주소와 앞단의 서버를 확인하세요", method, path)
+		}
+	}
 	return nil
+}
+
+// fieldNames는 구조체가 읽는 JSON 항목의 이름이다. 구조체가 아니면 비어 있다.
+func fieldNames(t reflect.Type) []string {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if t.Kind() != reflect.Struct {
+		return nil
+	}
+	var names []string
+	for i := range t.NumField() {
+		field := t.Field(i)
+		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+		switch {
+		case name == "-":
+		case field.Anonymous && name == "":
+			names = append(names, fieldNames(field.Type)...)
+		case name != "":
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 // DownloadRaw는 GET 요청의 원문 바이트를 그대로 반환한다(예: 사이트 백업 export). 넘겨지는 주소는 따라가지 않는다. 같은

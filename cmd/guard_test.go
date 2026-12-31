@@ -86,7 +86,7 @@ func TestEmptyValues_AreRejectedBeforeAnyRequest(t *testing.T) {
 func TestEmptyBody_ClearsAndEmptyFilterIsIgnored(t *testing.T) {
 	isolateConfigDir(t)
 	server, calls := newTeamServer(t, map[string]string{
-		"PATCH /owners/a/projects/b/pullrequests/5": `{"number":5}`, "PATCH /owners/a/projects/b/issues/5": `{"number":5}`, "GET /owners/a/projects/b/issues": `{"result":[],"items":[]}`,
+		"PATCH /owners/a/projects/b/pullrequests/5": `{"number":5}`, "PATCH /owners/a/projects/b/issues/5": `{"result":{"number":5}}`, "GET /owners/a/projects/b/issues": `{"result":[],"items":[]}`,
 		"GET /owners/a/projects/b/pullrequests": `{"result":[],"items":[]}`, "GET /user/issues": `{"result":[],"items":[]}`, "GET /search/pullrequests": `{"result":[],"items":[]}`, "POST /owners/a/projects/b/labels": `[{"status":201,"label":","}]`,
 		"GET /owners/a/projects/b/wiki/pages": `{"result":[],"pages":[]}`,
 	})
@@ -498,7 +498,7 @@ func TestLongOperations_WaitForServer(t *testing.T) {
 	t.Cleanup(func() { api.Timeout = original })
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		time.Sleep(150 * time.Millisecond)
-		_, _ = w.Write([]byte(`{"imported":[],"failed":[]}`))
+		_, _ = w.Write([]byte(`{"imported":["A"],"failed":[],"number":5,"result":{},"file":{},"merged":true,"state":"merged"}`))
 	}))
 	t.Cleanup(server.Close)
 	file := filepath.Join(t.TempDir(), "backup.json")
@@ -539,7 +539,7 @@ func TestNamesFromOthers_AreCleaned(t *testing.T) {
 // 서브 조직의 프로젝트는 마지막 `/`에서 나눈다.
 func TestRepoOption_SplitsAtLastSlash(t *testing.T) {
 	isolateConfigDir(t)
-	server, calls := newTeamServer(t, map[string]string{"GET /owners/acme%2Fbackend/projects/web/issues/5": `{"number":5}`})
+	server, calls := newTeamServer(t, map[string]string{"GET /owners/acme%2Fbackend/projects/web/issues/5": `{"result":{"number":5}}`})
 	_, err := runCLI(t, "", "issue", "view", "5", "-R", "acme/backend/web", "--server", server.URL, "--token", "t")
 	require.NoError(t, err)
 	assert.Len(t, *calls, 1)
@@ -934,7 +934,7 @@ func TestShellQuote_CoversEveryShellCharacter(t *testing.T) {
 
 func TestProjectCreate_IgnoresCaseOfOwnLoginID(t *testing.T) {
 	isolateConfigDir(t)
-	server, calls := newTeamServer(t, map[string]string{"GET /user": `{"loginId":"jiho"}`, "POST /user/projects": `{"owner":"jiho","name":"app","id":1}`})
+	server, calls := newTeamServer(t, map[string]string{"GET /user": `{"loginId":"jiho"}`, "POST /user/projects": `{"result":{"owner":"jiho","name":"app","id":1}}`})
 	_, err := runCLI(t, "", "project", "create", "Jiho/app", "--server", server.URL, "--token", "t")
 	require.NoError(t, err, *calls)
 }
@@ -958,7 +958,7 @@ func TestLabels_StopWhenNameIsAmbiguous(t *testing.T) {
 	isolateConfigDir(t)
 	server, calls := newTeamServer(t, map[string]string{
 		"GET /owners/a/projects/b/labels":     `{"labels":[{"id":1,"labelName":"high","category":"Priority"},{"id":2,"labelName":"high","category":"Severity"},{"id":3,"labelName":"a/b","category":"x"},{"id":4,"labelName":"b","category":"a"},{"id":5,"labelName":"c/d","category":"x"}]}`,
-		"PATCH /owners/a/projects/b/issues/5": `{"number":5}`,
+		"PATCH /owners/a/projects/b/issues/5": `{"result":{"number":5}}`,
 	})
 	edit := func(label string) error {
 		_, err := runCLI(t, "", "issue", "edit", "5", "-R", "a/b", "--label", label, "--server", server.URL, "--token", "t")
@@ -1077,16 +1077,31 @@ func TestLogin_RejectsServerThatDoesNotNameOwner(t *testing.T) {
 	}
 }
 
-func TestBackupImport_FailsWhenServerStopped(t *testing.T) {
+// 되돌린 테이블은 비어 있다. 옛 데이터가 남았다고 알리면 데이터가 없는 사이트를 다시 연다.
+func TestBackupImport_ExplainsWhatWasNotRestored(t *testing.T) {
 	isolateConfigDir(t)
-	server, _ := newTeamServer(t, map[string]string{"POST /admin/import": `{"imported":["N4USER"],"failed":[],"aborted":true}`})
 	file := filepath.Join(t.TempDir(), "b.json")
-	require.NoError(t, os.WriteFile(file, []byte("{"), 0o600))
-	out, err := runCLI(t, "", "admin", "backup", "import", file, "--server", server.URL, "--token", "t")
-	assert.ErrorContains(t, err, "끝까지 읽지 못했습니다")
-	assert.Contains(t, out, "N4USER")
-	assert.NotContains(t, out, "복원했습니다")
-	assert.NotContains(t, err.Error(), "되돌린")
+	require.NoError(t, os.WriteFile(file, []byte("{}"), 0o600))
+	for _, c := range []struct {
+		answer     string
+		has, hasNo []string
+	}{
+		{`{"imported":["N4USER"],"failed":[],"aborted":true}`, []string{"끝까지 읽지 못했습니다", "옛 데이터"}, []string{"비어 있"}},
+		{`{"imported":["N4USER"],"failed":["ISSUE"],"aborted":true}`, []string{"끝까지 읽지 못했습니다", "비어 있", "ISSUE"}, nil},
+		{`{"imported":["N4USER"],"failed":["ISSUE"],"aborted":false}`, []string{"비어 있", "ISSUE"}, []string{"옛 데이터"}},
+		{`{"imported":[],"failed":[],"aborted":false}`, []string{"가져온 테이블이 없습니다"}, nil},
+	} {
+		server, _ := newTeamServer(t, map[string]string{"POST /admin/import": c.answer})
+		out, err := runCLI(t, "", "admin", "backup", "import", file, "--server", server.URL, "--token", "t")
+		require.Error(t, err, c.answer)
+		assert.NotContains(t, out, "복원했습니다")
+		for _, want := range c.has {
+			assert.ErrorContains(t, err, want, c.answer)
+		}
+		for _, not := range c.hasNo {
+			assert.NotContains(t, err.Error(), not, c.answer)
+		}
+	}
 }
 
 func TestWikiView_IsByteExact(t *testing.T) {
@@ -1114,10 +1129,10 @@ func TestChanges_RejectAnswersThatDidNothing(t *testing.T) {
 	isolateConfigDir(t)
 	file := filepath.Join(t.TempDir(), "b.json")
 	require.NoError(t, os.WriteFile(file, []byte("{}"), 0o600))
-	for _, body := range []string{"", "<html>login</html>"} {
+	for _, body := range []string{"", "<html>login</html>", `{}`, `{"message":"maintenance"}`} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) }))
 		all := [][]string{{"team", "create", "acme/ux"}, {"admin", "backup", "import", file}}
-		if body != "" {
+		if strings.HasPrefix(body, "<") {
 			all = append(all, []string{"team", "delete", "acme/ux", "--yes"}, []string{"project", "delete", "a/b", "--yes"})
 		}
 		for _, args := range all {
@@ -1182,4 +1197,65 @@ func TestOrganizationArgument_RejectsBlankPart(t *testing.T) {
 		assert.ErrorContains(t, err, "빈 부분", args)
 	}
 	assert.Empty(t, *calls)
+}
+
+func TestRequiredBody_RejectsBlank(t *testing.T) {
+	isolateConfigDir(t)
+	server, calls := newTeamServer(t, nil)
+	for _, args := range [][]string{{"issue", "comment", "5", "--body", " \n"}, {"pr", "comment", "5", "--body", " "}, {"pr", "review", "5", "--request-changes", "--body", " "}, {"pr", "review", "5", "--comment", "--body", "\t"}} {
+		_, err := runCLI(t, "", append(args, "-R", "a/b", "--server", server.URL, "--token", "t")...)
+		assert.ErrorContains(t, err, "--body", args)
+	}
+	assert.Empty(t, *calls)
+}
+
+// 이 호출에만 준 토큰을 git도 쓴다. 명령줄에는 남기지 않는다.
+func TestPRCheckout_UsesGivenTokenForGit(t *testing.T) {
+	isolateConfigDir(t)
+	t.Chdir(t.TempDir())
+	require.NoError(t, exec.Command("git", "init", "-q").Run())
+	var user, password string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/pullrequests/7"):
+			_, _ = w.Write([]byte(`{"number":7,"fromProject":{"owner":"acme","name":"web"},"fromBranch":"feature"}`))
+		case strings.HasSuffix(r.URL.Path, "/v1/user"):
+			_, _ = w.Write([]byte(`{"loginId":"jiho"}`))
+		default:
+			if name, secret, ok := r.BasicAuth(); ok {
+				user, password = name, secret
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			w.Header().Set("WWW-Authenticate", `Basic realm="Yona"`)
+			w.WriteHeader(http.StatusUnauthorized)
+		}
+	}))
+	t.Cleanup(server.Close)
+	t.Setenv("GIT_TERMINAL_PROMPT", "0")
+	for _, viaEnvironment := range []bool{false, true} {
+		user, password = "", ""
+		args := []string{"pr", "checkout", "7", "-R", "acme/web", "--server", server.URL}
+		if viaEnvironment {
+			t.Setenv(config.TokenEnvVar, "given$'token")
+		} else {
+			args = append(args, "--token", "given$'token")
+		}
+		_, err := runCLI(t, "", args...)
+		assert.Error(t, err)
+		assert.NotContains(t, err.Error(), "given")
+		assert.Equal(t, "jiho given$'token", user+" "+password)
+	}
+}
+
+// 서버가 변경을 아직 계산하지 않았거나 할 수 없는 것을 변경이 없는 것으로 알리지 않는다.
+func TestPRDiff_TellsWhenChangesAreUnknown(t *testing.T) {
+	isolateConfigDir(t)
+	for detail, unknown := range map[string]bool{`"mergedCommitIdFrom":null,"mergedCommitIdTo":null`: true, `"mergedCommitIdFrom":"a","mergedCommitIdTo":"a"`: false} {
+		server, _ := newTeamServer(t, map[string]string{"GET /owners/a/projects/b/pullrequests/5/files": `{"files":[]}`, "GET /owners/a/projects/b/pullrequests/5": `{"number":5,` + detail + `}`})
+		for _, extra := range [][]string{nil, {"--json", "path"}} {
+			_, err := runCLI(t, "", append([]string{"pr", "diff", "5", "-R", "a/b", "--server", server.URL, "--token", "t"}, extra...)...)
+			assert.Equal(t, unknown, err != nil, "%s %v", detail, extra)
+		}
+	}
 }

@@ -169,7 +169,7 @@ func TestFetchBranch_DoesNotReadBranchAsOption(t *testing.T) {
 	git(origin, "reset", "-q", "--hard", "HEAD~1")
 	git(work, "init", "-q")
 	t.Chdir(work)
-	require.NoError(t, FetchBranch(context.Background(), io.Discard, io.Discard, origin, "--quiet"))
+	require.NoError(t, FetchBranch(context.Background(), io.Discard, io.Discard, origin, "--quiet", nil))
 	assert.Equal(t, want, git(work, "rev-parse", "FETCH_HEAD"))
 }
 
@@ -218,7 +218,7 @@ func TestDetectRepo_StopsForOtherServer(t *testing.T) {
 func TestCheckoutErrors_ShowHiddenCharacters(t *testing.T) {
 	t.Chdir(t.TempDir())
 	require.NoError(t, exec.Command("git", "init", "-q").Run())
-	err := FetchBranch(context.Background(), io.Discard, io.Discard, ".", "x\u202ey")
+	err := FetchBranch(context.Background(), io.Discard, io.Discard, ".", "x\u202ey", nil)
 	assert.ErrorContains(t, err, "x<U+202E>y")
 	err = CheckoutNewBranchFromFetchHead(context.Background(), io.Discard, io.Discard, "x\u202ey", false)
 	assert.ErrorContains(t, err, "x<U+202E>y")
@@ -237,7 +237,7 @@ func TestCheckout_KeepsLocalCommits(t *testing.T) {
 	git("checkout", "-q", "-b", "feature")
 	ctx := context.Background()
 	checkout := func(force bool) error {
-		require.NoError(t, FetchBranch(ctx, io.Discard, io.Discard, ".", "feature"))
+		require.NoError(t, FetchBranch(ctx, io.Discard, io.Discard, ".", "feature", nil))
 		return CheckoutNewBranchFromFetchHead(ctx, io.Discard, io.Discard, "pr-7", force)
 	}
 	require.NoError(t, checkout(false))

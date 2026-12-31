@@ -181,22 +181,32 @@ func target(path string) string {
 // createTemp는 시험에서 바꿔 끼운다.
 var createTemp = os.CreateTemp
 
-// ReplaceFile은 옆에 새 파일을 다 쓴 뒤 이름을 바꾼다. 디스크가 차서 쓰지 못해도 있던 토큰이 남는다. 읽기 전용 파일은
-// 바꾸지 않고, 심볼릭 링크는 가리키는 파일을 바꾼다. 소유자와 그룹은 그대로 두고 권한은 mode가 정한다(새 파일은 0600). 장치나 파이프에는 직접 쓴다. 옆에 파일을 만들 수 없는 곳(파일 하나만 붙인 컨테이너)에서는 직접 쓴다.
+// ReplaceFile은 옆에 새 파일을 다 쓴 뒤 이름을 바꾼다. 디스크가 차서 쓰지 못해도 있던 내용이 남는다. 읽기 전용 파일은
+// 바꾸지 않고, 심볼릭 링크는 가리키는 파일을 바꾼다. 소유자와 그룹은 그대로 두고 권한은 mode가 정한다(새 파일은 0600).
+// 장치나 파이프와, 옆에 파일을 만들 수 없는 곳(파일 하나만 붙인 컨테이너)에는 직접 쓴다.
 func ReplaceFile(path string, data []byte, mode func(existing os.FileMode) os.FileMode) error {
-	path = target(path)
+	// 링크를 풀기 전에 본다. 파이프로 이어진 /dev/stdout을 풀면 없는 경로가 된다
 	existing, statErr := os.Stat(path)
 	if statErr == nil && !existing.Mode().IsRegular() {
 		return os.WriteFile(path, data, 0o600)
 	}
+	path = target(path)
 	if statErr == nil {
 		if err := writable(path); err != nil {
 			return err
 		}
 	}
+	directly := func() error {
+		if statErr == nil { // 쓰기 전에 좁혀, 쓰는 동안에도 다른 사용자가 읽지 못한다
+			if err := os.Chmod(path, mode(existing.Mode().Perm())); err != nil && mode(existing.Mode().Perm()) != existing.Mode().Perm() {
+				fmt.Fprintf(os.Stderr, "! %s의 권한을 좁히지 못했습니다. 다른 사용자가 읽을 수 있습니다: %v\n", path, err)
+			}
+		}
+		return os.WriteFile(path, data, 0o600)
+	}
 	temp, err := createTemp(filepath.Dir(path), ".config-*.tmp") // 권한은 0600이다
 	if errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.EROFS) {
-		return os.WriteFile(path, data, 0o600)
+		return directly()
 	}
 	if err != nil {
 		return err // 디스크가 찼을 때 직접 쓰면 있던 파일을 비운 채 실패한다
@@ -210,10 +220,10 @@ func ReplaceFile(path string, data []byte, mode func(existing os.FileMode) os.Fi
 		return err
 	}
 	if statErr == nil && (keepOwner(temp.Name(), existing) != nil || os.Chmod(temp.Name(), mode(existing.Mode().Perm())) != nil) {
-		return os.WriteFile(path, data, 0o600)
+		return directly()
 	}
 	if os.Rename(temp.Name(), path) != nil {
-		return os.WriteFile(path, data, 0o600)
+		return directly()
 	}
 	return nil
 }

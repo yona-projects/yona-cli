@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 
@@ -488,6 +489,15 @@ func newPRDiffCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if len(files) == 0 {
+				pr, err := client.GetPullRequest(cmd.Context(), owner, project, number)
+				if err != nil {
+					return err
+				}
+				if pr.MergedCommitIDFrom == "" {
+					return fmt.Errorf("서버가 변경을 아직 계산하지 않았거나 계산할 수 없습니다. 방금 만들거나 고쳤으면 잠시 뒤에 다시 부르세요")
+				}
+			}
 			if cmd.Flags().Changed("json") {
 				return printJSON(cmd, files, jsonFields)
 			}
@@ -534,7 +544,7 @@ func newPRCommentCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if body == "" {
+			if strings.TrimSpace(body) == "" {
 				return fmt.Errorf("--body는 필수입니다")
 			}
 			client, err := ctx.newClient()
@@ -604,7 +614,7 @@ func newPRReviewCmd(ctx *cmdContext) *cobra.Command {
 				return fmt.Errorf("--approve, --request-changes, --comment 중 하나만 지정할 수 있습니다")
 			}
 			// Request changes/Comment는 이유/의견을 남기는 판정이라 본문이 필수다. Approve는 본문 없이도 된다.
-			if (verdict == api.ReviewChangesRequested || verdict == api.ReviewCommented) && body == "" {
+			if (verdict == api.ReviewChangesRequested || verdict == api.ReviewCommented) && strings.TrimSpace(body) == "" {
 				return fmt.Errorf("--request-changes/--comment에는 --body가 필수입니다")
 			}
 
@@ -675,7 +685,15 @@ func newPRCheckoutCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := gitutil.FetchBranch(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), remoteURL, branch); err != nil {
+			var login *gitutil.Login // --token이나 YONA_TOKEN은 저장되지 않아 Git 자격 증명 도우미가 모른다
+			if *ctx.token != "" || os.Getenv(config.TokenEnvVar) != "" {
+				me, err := client.GetCurrentUser(cmd.Context())
+				if err != nil {
+					return err
+				}
+				login = &gitutil.Login{User: me.LoginID, Token: client.Token}
+			}
+			if err := gitutil.FetchBranch(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), remoteURL, branch, login); err != nil {
 				return err
 			}
 			if err := gitutil.CheckoutNewBranchFromFetchHead(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), localBranch, force); err != nil {

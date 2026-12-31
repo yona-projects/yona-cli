@@ -41,6 +41,10 @@ func TestPRCheckout_FetchesTheFromBranchAndChecksItOut(t *testing.T) {
 	gitIn(t, seed, "clone", "-q", "--bare", seed, bare)
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/-_-api/v1/user" {
+			_, _ = w.Write([]byte(`{"loginId":"jiho"}`))
+			return
+		}
 		if r.URL.Path != "/-_-api/v1/owners/acme/projects/web/pullrequests/7" {
 			w.WriteHeader(http.StatusNotFound)
 			return

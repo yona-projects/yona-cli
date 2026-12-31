@@ -284,7 +284,7 @@ func newIssueCommentCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if body == "" {
+			if strings.TrimSpace(body) == "" {
 				return fmt.Errorf("--body는 필수입니다")
 			}
 			client, err := ctx.newClient()

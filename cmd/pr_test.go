@@ -468,7 +468,7 @@ func TestPRDiff_PrintsChangedFilesAndPatch(t *testing.T) {
 func TestPRDiff_EmptyListPrintsPlaceholder(t *testing.T) {
 	isolateConfigDir(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"files":[]}`))
+		_, _ = w.Write([]byte(`{"files":[],"number":5,"mergedCommitIdFrom":"a"}`))
 	}))
 	defer server.Close()
 

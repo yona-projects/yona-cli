@@ -64,6 +64,8 @@ type PullRequest struct {
 	MergeMethod        string         `json:"mergeMethod"`
 	IsMerging          bool           `json:"isMerging"`
 	IsConflict         bool           `json:"isConflict"`
+	// MergedCommitIDFrom은 변경을 견줄 받는 브랜치의 커밋이다. 서버가 아직 계산하지 않았거나 할 수 없으면 비어 있다.
+	MergedCommitIDFrom string `json:"mergedCommitIdFrom"`
 	// MergedCommitIDTo는 병합한 뒤 받는 브랜치가 가리키는 커밋이다(병합된 것만).
 	MergedCommitIDTo string `json:"mergedCommitIdTo"`
 	// AuthorFirstTime은 작성자가 이 프로젝트에 낸 첫 이슈나 풀 리퀘스트인지이다. 목록 조회에서만 오고 모르면 nil이다(서버의 Magpie 연동, X-23).

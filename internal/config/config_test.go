@@ -1,6 +1,8 @@
 package config
 
 import (
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -395,4 +397,34 @@ func TestSave_KeepsFileWhenDiskIsFull(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, c.want, loaded.CurrentHost, c.cause)
 	}
+}
+
+// 파이프로 이어진 /dev/stdout 같은 곳에는 직접 쓴다. 링크를 풀면 없는 경로가 된다.
+func TestReplaceFile_WritesToPipe(t *testing.T) {
+	if _, err := os.Stat("/dev/fd"); err != nil {
+		t.Skip("/dev/fd가 없다")
+	}
+	read, write, err := os.Pipe()
+	require.NoError(t, err)
+	defer read.Close()
+	require.NoError(t, ReplaceFile(fmt.Sprintf("/dev/fd/%d", write.Fd()), []byte("x"), func(m os.FileMode) os.FileMode { return m }))
+	require.NoError(t, write.Close())
+	data, err := io.ReadAll(read)
+	require.NoError(t, err)
+	assert.Equal(t, "x", string(data))
+}
+
+// 직접 쓸 때도 다른 모든 사용자의 권한은 거둔다.
+func TestSave_RestrictsModeOnDirectWrite(t *testing.T) {
+	t.Setenv(ConfigDirEnvVar, t.TempDir())
+	path, err := Path()
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(path, []byte("current_host: a\n"), 0o600))
+	require.NoError(t, os.Chmod(path, 0o644))
+	t.Cleanup(func() { createTemp = os.CreateTemp })
+	createTemp = func(string, string) (*os.File, error) { return nil, os.ErrPermission }
+	require.NoError(t, Save(&Config{CurrentHost: "b"}))
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o640), info.Mode().Perm())
 }

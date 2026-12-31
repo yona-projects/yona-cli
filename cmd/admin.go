@@ -82,18 +82,23 @@ func newAdminBackupImportCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			// 서버는 테이블마다 따로 확정하거나 되돌린다. 되돌린 테이블이 있으면 일부만 복원된 것이다.
+			// 서버는 테이블마다 비운 것을 확정한 뒤 채운다. 채우다 되돌린 테이블은 옛 데이터가 아니라 비어 있다.
+			var problems []string
 			if result.Aborted {
-				fmt.Fprintf(cmd.OutOrStdout(), "가져온 테이블: %s\n", strings.Join(result.Imported, ", "))
-				rolledBack := ""
-				if len(result.Failed) > 0 {
-					rolledBack = "(되돌린 테이블: " + strings.Join(result.Failed, ", ") + ")"
-				}
-				return fmt.Errorf("백업 파일이 깨져 끝까지 읽지 못했습니다. 읽지 못한 테이블은 옛 데이터 그대로입니다%s", rolledBack)
+				problems = append(problems, "백업 파일이 깨져 끝까지 읽지 못했습니다")
 			}
 			if len(result.Failed) > 0 {
+				problems = append(problems, "다음 테이블은 가져오지 못해 지금 비어 있습니다: "+strings.Join(result.Failed, ", "))
+			}
+			if result.Aborted {
+				problems = append(problems, "가져온 테이블에도 여기에도 없는 테이블은 옛 데이터 그대로입니다")
+			}
+			if len(problems) > 0 {
 				fmt.Fprintf(cmd.OutOrStdout(), "가져온 테이블: %s\n", strings.Join(result.Imported, ", "))
-				return fmt.Errorf("일부 테이블을 가져오지 못해 되돌렸습니다: %s", strings.Join(result.Failed, ", "))
+				return fmt.Errorf("%s. 올바른 백업으로 다시 복원하세요", strings.Join(problems, ". "))
+			}
+			if len(result.Imported) == 0 {
+				return fmt.Errorf("가져온 테이블이 없습니다. Yona의 백업 파일인지 확인하세요")
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "백업을 복원했습니다 (테이블 %d개).\n", len(result.Imported))
 			return nil
