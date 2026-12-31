@@ -214,15 +214,15 @@ func DetectRepo(ctx context.Context, server string, others []string, explicit bo
 		}
 	}
 	if best != server && explicit && matched[0] != server {
-		return "", "", fmt.Errorf("이 저장소는 %s의 것인데 --server나 YONA_HOST로 %s를 정했습니다. --server %s를 주거나 YONA_HOST를 바꾸세요", best, server, best)
+		return "", "", fmt.Errorf("이 저장소는 %s의 것인데 --server나 YONA_HOST로 %s을(를) 정했습니다. --server %s을(를) 주거나 YONA_HOST를 바꾸세요", best, server, best)
 	}
 	if best != server && !(explicit && matched[0] == server) {
-		return "", "", fmt.Errorf("이 저장소는 %s의 것인데 지금 서버는 %s입니다. --server %s를 주거나 yona server use로 바꾸세요", best, server, best)
+		return "", "", fmt.Errorf("이 저장소는 %s의 것인데 지금 서버는 %s입니다. --server %s을(를) 주거나 yona server use로 바꾸세요", best, server, best)
 	}
 	owner, project, err = r.split(server)
 	if name, wiki := strings.CutSuffix(project, ".wiki"); err == nil && wiki {
 		// 위키의 저장소는 `프로젝트.wiki.git`이지만, v1.6에서 옮긴 사이트에는 그런 이름의 프로젝트도 있다
-		return "", "", fmt.Errorf("위키의 저장소인지 이름이 %q인 프로젝트인지 알 수 없습니다. -R %s/%s나 -R %s/%s로 정하세요", project, owner, name, owner, project)
+		return "", "", fmt.Errorf("위키의 저장소인지 이름이 %q인 프로젝트인지 알 수 없습니다. -R %s/%s 또는 -R %s/%s(으)로 정하세요", project, owner, name, owner, project)
 	}
 	return owner, project, err
 }

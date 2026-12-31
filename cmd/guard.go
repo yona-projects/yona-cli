@@ -123,13 +123,14 @@ func setMistyped(root *cobra.Command, message string) {
 	root.Annotations[mistypedAnnotation] = message
 }
 
-// run은 명령을 실행한다. 도움말을 보였지만 이름이 틀렸으면 오류로 끝낸다.
-func run(root *cobra.Command) error {
+// run은 args를 읽어 명령을 실행한다. 도움말을 보였지만 이름이 틀렸으면 오류로 끝낸다.
+func run(root *cobra.Command, args []string) error {
+	root.SetArgs(args)
 	if err := root.Execute(); err != nil {
-		return maskTokens(inKorean(err))
+		return maskTokens(inKorean(err), args)
 	}
 	if message := root.Annotations[mistypedAnnotation]; message != "" {
-		return maskTokens(errors.New(message))
+		return maskTokens(errors.New(message), args)
 	}
 	return nil
 }
@@ -138,8 +139,8 @@ func run(root *cobra.Command) error {
 var tokenShape = regexp.MustCompile(`yona_(?:pat|oat|ort)_[\w-]+`)
 
 // maskTokens는 err의 글에 든 토큰을 가린다. 오류는 틀리게 적은 것을 되풀이해 보이는데, 그 자리에 토큰을 적었으면 CI의 기록에 남는다. 새 토큰은
-// 모양으로, 모양이 없는 옛 토큰은 저장한 로그인과 환경 변수의 값으로 알아본다. 토큰이 없으면 err 그대로이다.
-func maskTokens(err error) error {
+// 모양으로, 모양이 없는 옛 토큰은 저장한 로그인, 환경 변수, args의 --token의 값으로 알아본다. 토큰이 없으면 err 그대로이다.
+func maskTokens(err error, args []string) error {
 	message := err.Error()
 	masked := tokenShape.ReplaceAllString(message, "***")
 	tokens := []string{os.Getenv(config.TokenEnvVar)}
@@ -148,8 +149,15 @@ func maskTokens(err error) error {
 			tokens = append(tokens, host.Token)
 		}
 	}
+	for at, arg := range args {
+		if value, joined := strings.CutPrefix(arg, "--token="); joined {
+			tokens = append(tokens, value)
+		} else if arg == "--token" && at+1 < len(args) {
+			tokens = append(tokens, args[at+1])
+		}
+	}
 	for _, token := range tokens {
-		if len(token) >= 8 { // 짧은 것은 토큰이 아니라 보통 낱말일 수 있다
+		if token = strings.TrimSpace(token); len(token) >= 8 { // 짧은 것은 토큰이 아니라 보통 낱말일 수 있다
 			masked = strings.ReplaceAll(masked, token, "***")
 		}
 	}
@@ -301,7 +309,7 @@ func spacedSwitch(cmd *cobra.Command, args []string) error {
 	}
 	for _, arg := range args {
 		if arg == "true" || arg == "false" {
-			return fmt.Errorf("인자 %q를 쓸 수 없습니다. 켜고 끄는 옵션은 --옵션=%s처럼 붙여 적으세요 (사용법: %s)", arg, arg, cmd.UseLine())
+			return fmt.Errorf("인자 %q을(를) 쓸 수 없습니다. 켜고 끄는 옵션은 --옵션=%s처럼 붙여 적으세요 (사용법: %s)", arg, arg, cmd.UseLine())
 		}
 	}
 	return nil
@@ -398,9 +406,9 @@ func rejectBlankFlags(cmd *cobra.Command) error {
 		if least, most, ok := rangeOf(cmd, f); ok {
 			// 서버는 범위를 벗어난 값을 말없이 고쳐 쓴다. 그러면 셈이 틀린 스크립트가 첫 쪽을 되풀이해 읽거나 일부를 전체로 본다
 			if n, err := strconv.Atoi(f.Value.String()); err == nil && n < least {
-				found = fmt.Errorf("--%s는 %d 이상이어야 합니다 (입력값: %d)", f.Name, least, n)
+				found = fmt.Errorf("--%s은(는) %d 이상이어야 합니다 (입력값: %d)", f.Name, least, n)
 			} else if err == nil && most > 0 && n > most {
-				found = fmt.Errorf("--%s는 %d 이하여야 합니다 (입력값: %d). 나머지는 --page로 읽으세요", f.Name, most, n)
+				found = fmt.Errorf("--%s은(는) %d 이하여야 합니다 (입력값: %d). 나머지는 --page로 읽으세요", f.Name, most, n)
 			}
 			return
 		}

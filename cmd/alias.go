@@ -34,7 +34,7 @@ func newAliasSetCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name, expansion := args[0], args[1]
 			if isBuiltinCommand(cmd.Root(), name) {
-				return fmt.Errorf("%q는 이미 내장 명령이라 별칭으로 쓸 수 없습니다", name)
+				return fmt.Errorf("%q은(는) 이미 내장 명령이라 별칭으로 쓸 수 없습니다", name)
 			}
 			if name == "" || strings.HasPrefix(name, "-") || strings.ContainsFunc(name, unicode.IsSpace) {
 				return fmt.Errorf("별칭의 이름(%q)은 공백 없이 한 낱말이어야 하고 -로 시작할 수 없습니다", name)
@@ -48,7 +48,7 @@ func newAliasSetCmd() *cobra.Command {
 			}
 			target, rest := descend(cmd.Root(), words)
 			if target == cmd.Root() || target.HasSubCommands() && len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
-				return fmt.Errorf("%q는 yona의 명령이 아닙니다. yona를 빼고 issue list처럼 적으세요", expansion)
+				return fmt.Errorf("%q은(는) yona의 명령이 아닙니다. yona를 빼고 issue list처럼 적으세요", expansion)
 			}
 			arranged, err := arrange(words, cmd.Root(), true) // `issue -R a/b`처럼 하위 명령을 뒤에 적는 별칭도 된다
 			if err != nil {

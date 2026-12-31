@@ -156,7 +156,7 @@ func labelIDs(labels []Label, names []string) ([]int64, error) {
 			}
 		}
 		if len(matched) == 0 {
-			return nil, fmt.Errorf("라벨 %q를 찾을 수 없습니다(프로젝트에 먼저 `yona label create`로 만들어야 합니다)", name)
+			return nil, fmt.Errorf("라벨 %q을(를) 찾을 수 없습니다(프로젝트에 먼저 `yona label create`로 만들어야 합니다)", name)
 		}
 		if len(matched) > 1 {
 			return nil, fmt.Errorf("%q에 맞는 라벨이 여럿입니다. `분류/이름`이나 따옴표로 감싼 번호('#%d')로 적으세요: %s", name, ids[len(ids)-len(matched)], textsafe.VisibleName(strings.Join(matched, ", ")))

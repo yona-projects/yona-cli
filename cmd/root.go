@@ -82,10 +82,9 @@ func Execute() error {
 	root := NewRootCmd()
 	args, err := expandAlias(os.Args[1:], root)
 	if err != nil {
-		return maskTokens(err)
+		return maskTokens(err, os.Args[1:])
 	}
-	root.SetArgs(args)
-	return run(root)
+	return run(root, args)
 }
 
 // leadingOption은 명령 앞에 적힌 옵션을 어느 명령이든 받는 것에서 찾는다. `gh`처럼 `-R owner/project issue list`로 적을 수 있다. joined는
