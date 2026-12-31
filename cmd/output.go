@@ -137,7 +137,11 @@ func checkJSONNames(names, known []string) error {
 
 // morePages는 뒤에 쪽이 더 있으면 표준 오류로 알린다. 첫 쪽을 전체로 알지 않게 한다. total을 모르면 0이다.
 func morePages(cmd *cobra.Command, page, totalPages int, total int64) {
-	if page = max(page, 1); page >= totalPages {
+	if page = max(page, 1); pastEnd(page, totalPages) {
+		fmt.Fprintf(cmd.ErrOrStderr(), "%d쪽까지만 있습니다(지정한 쪽: %d).\n", totalPages, page)
+		return
+	}
+	if page >= totalPages {
 		return
 	}
 	count := ""
@@ -146,6 +150,9 @@ func morePages(cmd *cobra.Command, page, totalPages int, total int64) {
 	}
 	fmt.Fprintf(cmd.ErrOrStderr(), "%d쪽 가운데 %d쪽입니다.%s 다음 쪽은 --page %d로 봅니다.\n", totalPages, page, count, page+1)
 }
+
+// pastEnd는 목록이 있는데 그보다 뒤의 쪽을 보면 참이다.
+func pastEnd(page, totalPages int) bool { return totalPages > 0 && page > totalPages }
 
 // rejectWithWeb은 --web과 함께 준 조건과 --json을 거절한다. 말없이 버리고 화면을 열면 걸러지거나 출력된 것으로 안다.
 func rejectWithWeb(cmd *cobra.Command) error {

@@ -1,7 +1,9 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
+	"net/http"
 
 	"github.com/spf13/cobra"
 	"github.com/yona-projects/yona-cli/internal/api"
@@ -80,9 +82,15 @@ func newOrgViewCmd(ctx *cmdContext) *cobra.Command {
 				return err
 			}
 			// 조직 응답에는 프로젝트 목록이 없어 프로젝트 목록 REST로 채운다.
-			projects, err := client.ListProjects(cmd.Context(), args[0])
-			if err != nil {
-				return err
+			var projects []api.Project
+			if showsAny(cmd, jsonFields, "projects") {
+				projects, err = client.ListProjects(cmd.Context(), args[0])
+				var refused *api.APIError
+				if errors.As(err, &refused) && refused.StatusCode == http.StatusForbidden && !cmd.Flags().Changed("json") {
+					fmt.Fprintln(cmd.ErrOrStderr(), "! 토큰의 범위로는 소속 프로젝트를 볼 수 없습니다. read:repo(공개 프로젝트만이면 public_repo)가 있어야 합니다.")
+				} else if err != nil {
+					return err
+				}
 			}
 			if cmd.Flags().Changed("json") {
 				return printJSON(cmd, orgDetail{*org, projects}, jsonFields)

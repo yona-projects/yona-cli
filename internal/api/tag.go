@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"strings"
@@ -27,6 +28,8 @@ type Tag struct {
 	Message   string     `json:"message,omitempty"`
 	Tagger    *TagTagger `json:"tagger,omitempty"`
 	Commit    *TagCommit `json:"commit,omitempty"`
+	// Verification은 서명 판정이다. 주석 태그에만 있다.
+	Verification json.RawMessage `json:"verification,omitempty"`
 }
 
 // CreateTagRequest는 `POST $P/tags`의 본문 `TagCreateRequest`다. Message를 비워 두면 경량

@@ -86,7 +86,9 @@ func newPRListCmd(ctx *cmdContext) *cobra.Command {
 				return printJSON(cmd, result.Items, jsonFields)
 			}
 			if len(result.Items) == 0 {
-				fmt.Fprintln(cmd.OutOrStdout(), "풀 리퀘스트가 없습니다.")
+				if !pastEnd(result.Page, result.TotalPages) { // 있으면 [morePages]가 마지막 쪽을 알렸다
+					fmt.Fprintln(cmd.OutOrStdout(), "풀 리퀘스트가 없습니다.")
+				}
 				return nil
 			}
 			for _, pr := range result.Items {
@@ -530,7 +532,7 @@ func newPRDiffCmd(ctx *cmdContext) *cobra.Command {
 					fmt.Fprintln(cmd.OutOrStdout(), verbatim(cmd, f.Patch))
 				}
 				if f.Truncated {
-					fmt.Fprintln(cmd.OutOrStdout(), "(diff가 너무 커서 일부만 보여 줍니다)")
+					fmt.Fprintln(cmd.OutOrStdout(), "(변경이 너무 커서 보여 줄 수 없습니다. 줄 수도 정확하지 않을 수 있습니다. pr checkout으로 받아 git으로 보세요)")
 				}
 			}
 			return nil

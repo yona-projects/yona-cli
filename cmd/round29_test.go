@@ -86,7 +86,7 @@ func TestHelp_TellsWhoIsNotNotified(t *testing.T) {
 	for _, name := range []string{"comment", "close", "reopen"} {
 		out, err := runCLI(t, "", "issue", name, "--help")
 		require.NoError(t, err)
-		assert.Contains(t, out, "알림을 보내지 않는다", name)
+		assert.Contains(t, out, "알림이 가지 않는다", name)
 	}
 	out, err := runCLI(t, "", "team", "create", "--help")
 	require.NoError(t, err)

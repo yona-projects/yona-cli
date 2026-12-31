@@ -50,32 +50,39 @@ func NewClient(baseURL, token string) *Client {
 	return &Client{
 		BaseURL: strings.TrimRight(baseURL, "/"),
 		Token:   token,
-		HTTP:    &http.Client{Timeout: Timeout, CheckRedirect: checkRedirect},
+		HTTP:    &http.Client{Timeout: Timeout, CheckRedirect: checkRedirect(baseURL)},
 	}
 }
 
-// checkRedirect는 같은 서버 안의 넘김만 따라간다.
+// checkRedirect는 baseURL의 서버 안의 넘김만 따라간다. 하위 경로의 서버이면 같은 호스트의 다른 서비스로는 따라가지 않는다.
 //
 //   - http.Client는 호스트 이름이 같으면 포트나 방식이 달라도 토큰을 보내고, 하위 도메인에도 보내며, 다른 헤더(`Yona-Token`
 //     등)는 모든 호스트에 보낸다. 토큰을 빼고 따라가도 쓸모가 없고, 통합 로그인 화면이 200으로 답하면 그것을 백업 파일로
 //     저장하게 된다. 그래서 읽는 요청도 다른 호스트나 포트, https에서 http로는 따라가지 않는다.
 //   - http.Client는 301, 302, 303을 만나면 DELETE나 PATCH를 GET으로 바꿔 보낸다. 따라가면 아무것도 바뀌지 않았는데
 //     성공으로 보이므로, 바꾸는 요청은 메서드를 그대로 두는 307과 308만 따라간다.
-func checkRedirect(req *http.Request, via []*http.Request) error {
-	if len(via) >= 10 {
-		return fmt.Errorf("서버가 주소를 열 번 넘게 넘겼습니다")
+func checkRedirect(baseURL string) func(req *http.Request, via []*http.Request) error {
+	base := ""
+	if u, err := url.Parse(baseURL); err == nil {
+		base = strings.TrimRight(u.Path, "/")
 	}
-	first := via[0]
-	reading := first.Method == http.MethodGet || first.Method == http.MethodHead
-	downgraded := first.URL.Scheme == "https" && req.URL.Scheme != "https"
-	if downgraded || !SameHost(req.URL, first.URL) || !sameService(first.URL, req.URL) || !reading && req.Method != first.Method {
-		return redirected(req)
+	return func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return fmt.Errorf("서버가 주소를 열 번 넘게 넘겼습니다")
+		}
+		first := via[0]
+		reading := first.Method == http.MethodGet || first.Method == http.MethodHead
+		downgraded := first.URL.Scheme == "https" && req.URL.Scheme != "https"
+		outside := !strings.HasPrefix(req.URL.Path, base+"/")
+		if downgraded || outside || !SameHost(req.URL, first.URL) || !sameService(first.URL, req.URL) || !reading && req.Method != first.Method {
+			return redirected(req)
+		}
+		// 표기만 다른 같은 호스트에는 http.Client가 토큰을 빼므로 되돌린다.
+		if token := first.Header.Get("Authorization"); token != "" {
+			req.Header.Set("Authorization", token)
+		}
+		return nil
 	}
-	// 표기만 다른 같은 호스트에는 http.Client가 토큰을 빼므로 되돌린다.
-	if token := first.Header.Get("Authorization"); token != "" {
-		req.Header.Set("Authorization", token)
-	}
-	return nil
 }
 
 // SameHost는 두 주소의 호스트가 같으면 참이다. 대소문자, 끝의 점, 국제화 이름의 표기(`한글.example`과

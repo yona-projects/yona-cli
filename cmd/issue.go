@@ -78,7 +78,9 @@ func newIssueListCmd(ctx *cmdContext) *cobra.Command {
 				return printJSON(cmd, result.Items, jsonFields)
 			}
 			if len(result.Items) == 0 {
-				fmt.Fprintln(cmd.OutOrStdout(), "이슈가 없습니다.")
+				if !pastEnd(result.Page, result.TotalPages) { // 있으면 [morePages]가 마지막 쪽을 알렸다
+					fmt.Fprintln(cmd.OutOrStdout(), "이슈가 없습니다.")
+				}
 				return nil
 			}
 			for _, issue := range result.Items {
@@ -285,7 +287,7 @@ func newIssueCommentCmd(ctx *cmdContext) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "comment <number>",
 		Short: "이슈에 댓글을 남긴다",
-		Long:  "이슈에 댓글을 남긴다. 서버는 REST로 한 일에 알림을 보내지 않는다. 지켜보는 사람과 부른 사람에게 알리려면 웹 화면에서 한다.",
+		Long:  "이슈에 댓글을 남긴다. 이 명령으로는 아무에게도 알림이 가지 않는다. 지켜보는 사람과 부른 사람에게 알리려면 웹 화면에서 한다.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			owner, project, err := resolveRepo(cmd, repo)
@@ -321,7 +323,7 @@ func newIssueCloseCmd(ctx *cmdContext) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "close <number>",
 		Short: "이슈를 닫는다",
-		Long:  "이슈를 닫는다. 서버는 REST로 한 일에 알림을 보내지 않는다. 지켜보는 사람과 부른 사람에게 알리려면 웹 화면에서 한다.",
+		Long:  "이슈를 닫는다. 이 명령으로는 아무에게도 알림이 가지 않는다. 지켜보는 사람과 부른 사람에게 알리려면 웹 화면에서 한다.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			owner, project, err := resolveRepo(cmd, repo)
@@ -354,7 +356,7 @@ func newIssueReopenCmd(ctx *cmdContext) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "reopen <number>",
 		Short: "닫힌 이슈를 다시 연다",
-		Long:  "닫힌 이슈를 다시 연다. 서버는 REST로 한 일에 알림을 보내지 않는다. 지켜보는 사람과 부른 사람에게 알리려면 웹 화면에서 한다.",
+		Long:  "닫힌 이슈를 다시 연다. 이 명령으로는 아무에게도 알림이 가지 않는다. 지켜보는 사람과 부른 사람에게 알리려면 웹 화면에서 한다.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			owner, project, err := resolveRepo(cmd, repo)

@@ -43,7 +43,9 @@ func newSearchIssuesCmd(ctx *cmdContext) *cobra.Command {
 				return printJSON(cmd, result.Items, jsonFields)
 			}
 			if len(result.Items) == 0 {
-				fmt.Fprintln(cmd.OutOrStdout(), "검색 결과가 없습니다.")
+				if !pastEnd(result.Page, result.TotalPages) { // 있으면 [morePages]가 마지막 쪽을 알렸다
+					fmt.Fprintln(cmd.OutOrStdout(), "검색 결과가 없습니다.")
+				}
 				return nil
 			}
 			for _, item := range result.Items {
@@ -83,7 +85,9 @@ func newSearchProjectsCmd(ctx *cmdContext) *cobra.Command {
 				return printJSON(cmd, result.Items, jsonFields)
 			}
 			if len(result.Items) == 0 {
-				fmt.Fprintln(cmd.OutOrStdout(), "검색 결과가 없습니다.")
+				if !pastEnd(result.Page, result.TotalPages) { // 있으면 [morePages]가 마지막 쪽을 알렸다
+					fmt.Fprintln(cmd.OutOrStdout(), "검색 결과가 없습니다.")
+				}
 				return nil
 			}
 			for _, project := range result.Items {
@@ -119,7 +123,9 @@ func newSearchPullRequestsCmd(ctx *cmdContext) *cobra.Command {
 				return printJSON(cmd, result.Items, jsonFields)
 			}
 			if len(result.Items) == 0 {
-				fmt.Fprintln(cmd.OutOrStdout(), "검색 결과가 없습니다.")
+				if !pastEnd(result.Page, result.TotalPages) { // 있으면 [morePages]가 마지막 쪽을 알렸다
+					fmt.Fprintln(cmd.OutOrStdout(), "검색 결과가 없습니다.")
+				}
 				return nil
 			}
 			for _, pr := range result.Items {

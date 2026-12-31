@@ -2,10 +2,15 @@ package api
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/yona-projects/yona-cli/internal/textsafe"
 )
 
 // UserSummary는 서버의 `UserSummary`(로그인 ID와 이름)다.
@@ -62,8 +67,12 @@ type PullRequest struct {
 	RequestedTeams     []TeamRef      `json:"requestedTeams"`
 	Approvals          ApprovalState  `json:"approvals"`
 	MergeMethod        string         `json:"mergeMethod"`
-	IsMerging          bool           `json:"isMerging"`
-	IsConflict         bool           `json:"isConflict"`
+	// MergeMethods는 방식(`merge`, `squash`, `rebase`)마다 허용 여부와 가능 여부이다.
+	MergeMethods json.RawMessage `json:"mergeMethods,omitempty"`
+	// CheckedCommitID는 마지막 병합 검사가 본 보내는 브랜치의 커밋이다.
+	CheckedCommitID string `json:"checkedCommitId"`
+	IsMerging       bool   `json:"isMerging"`
+	IsConflict      bool   `json:"isConflict"`
 	// MergedCommitIDFrom은 변경을 견줄 받는 브랜치의 커밋이다. 서버가 아직 계산하지 않았거나 할 수 없으면 비어 있다.
 	MergedCommitIDFrom string `json:"mergedCommitIdFrom"`
 	// MergedCommitIDTo는 병합한 결과의 커밋이다. 열린 것이면 서버가 견주어 보려고 만든 것이고, 아직 계산하지 않았으면 비어 있다.
@@ -199,6 +208,13 @@ func (c *Client) GetPullRequest(ctx context.Context, owner, project string, numb
 func (c *Client) CreatePullRequest(ctx context.Context, owner, project string, req CreatePullRequestRequest) (*PullRequest, error) {
 	var out PullRequest
 	if err := c.Patient().DoJSON(ctx, http.MethodPost, pullRequestsBasePath(owner, project), req, &out); err != nil {
+		var refused *APIError
+		var open struct {
+			PullRequest PullRequest `json:"pullRequest"`
+		}
+		if errors.As(err, &refused) && json.Unmarshal([]byte(refused.Body), &open) == nil && open.PullRequest.Number > 0 {
+			return nil, fmt.Errorf("%w (#%d %s)", err, open.PullRequest.Number, textsafe.Printable(open.PullRequest.URL))
+		}
 		return nil, err
 	}
 	return &out, nil
@@ -303,6 +319,8 @@ func (c *Client) GetPullRequestFiles(ctx context.Context, owner, project string,
 // 변경 전체에 다는 스레드 댓글이 된다.
 type PullRequestCommentRequest struct {
 	Body string `json:"body"`
+	// CommitID는 댓글이 가리키는 커밋이다. 병합 결과가 없는 풀 리퀘스트(충돌)에만 필요하다.
+	CommitID string `json:"commitId,omitempty"`
 }
 
 // PullRequestCommentCreated는 댓글 달기 응답(`ReviewCommentCreated`)이다.
@@ -318,7 +336,22 @@ type PullRequestCommentCreated struct {
 // AddPullRequestComment는 `POST $P/pullrequests/{number}/comments`를 호출한다.
 func (c *Client) AddPullRequestComment(ctx context.Context, owner, project string, number int64, req PullRequestCommentRequest) (*PullRequestCommentCreated, error) {
 	var out PullRequestCommentCreated
-	if err := c.DoJSON(ctx, http.MethodPost, pullRequestPath(owner, project, number)+"/comments", req, &out); err != nil {
+	path := pullRequestPath(owner, project, number)
+	err := c.DoJSON(ctx, http.MethodPost, path+"/comments", req, &out)
+	var refused *APIError
+	if req.CommitID == "" && errors.As(err, &refused) && refused.StatusCode == http.StatusConflict {
+		// 충돌이 있어 병합 결과가 없으면 서버가 커밋을 요구한다. 마지막 커밋에 단다
+		var list struct {
+			Commits []struct {
+				ID string `json:"commitId"`
+			} `json:"commits"`
+		}
+		if c.DoJSON(ctx, http.MethodGet, path+"/commits", nil, &list) == nil && len(list.Commits) > 0 {
+			req.CommitID = list.Commits[len(list.Commits)-1].ID
+			err = c.DoJSON(ctx, http.MethodPost, path+"/comments", req, &out)
+		}
+	}
+	if err != nil {
 		return nil, err
 	}
 	return &out, nil
