@@ -63,6 +63,9 @@ func guard(root *cobra.Command) {
 		if names := cmd.Flags().Args(); len(cmd.Commands()) > 0 && len(names) > 0 && names[0] != "help" {
 			return unknownCommand(cmd, names[0])
 		}
+		if found := unknownOption.FindStringSubmatch(err.Error()); found != nil && len(cmd.Commands()) > 0 && !strings.HasPrefix(found[1], "-_") {
+			return wrongPlace(root, found[1])
+		}
 		return inKorean(err)
 	})
 	guardGroups(root)
@@ -131,6 +134,9 @@ var cobraErrors = []struct {
 	{regexp.MustCompile(`^invalid argument (".*") for "(.*)" flag: .*$`), "옵션의 값이 틀렸습니다: $2 (입력값: $1)"},
 	{regexp.MustCompile(`(?s)^unknown command (".*?") for "(.*?)"(?:\n\nDid you mean this\?\n(.*))?$`), "${1}은(는) ${2}에 없는 명령입니다. $2 --help로 쓸 수 있는 명령을 볼 수 있습니다"},
 }
+
+// unknownOption은 pflag가 모르는 옵션을 알리는 오류이다.
+var unknownOption = regexp.MustCompile(`^unknown (?:shorthand )?flag: (?:'.*' in )?(-.*)$`)
 
 var requiredFlags = regexp.MustCompile(`^required flag\(s\) (.*) not set$`)
 

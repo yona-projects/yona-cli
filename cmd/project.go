@@ -48,6 +48,7 @@ func newProjectListCmd(ctx *cmdContext) *cobra.Command {
 			// 서버 GET /owners/{owner}/projects는 쪽 나누기가 없어(전체 반환)
 			// -L/--limit은 클라이언트 사이드 슬라이싱으로 처리한다.
 			if limit > 0 && limit < len(projects) {
+				fmt.Fprintf(cmd.ErrOrStderr(), "모두 %d개 가운데 %d개입니다. --limit을 늘리면 더 봅니다.\n", len(projects), limit)
 				projects = projects[:limit]
 			}
 			if cmd.Flags().Changed("json") {

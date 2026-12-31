@@ -107,6 +107,18 @@ func leadingOption(root *cobra.Command, arg string) (found *pflag.Flag, joined b
 	return found, joined
 }
 
+// wrongPlace는 받을 수 없는 자리에 적은 옵션의 오류이다. 받는 명령이 있으면 그 뒤에 적으라고 알린다.
+func wrongPlace(root *cobra.Command, arg string) error {
+	option, _, _ := strings.Cut(arg, "=")
+	if known, _ := leadingOption(root, arg); known != nil {
+		if !strings.HasPrefix(option, "--") {
+			option = option[:2]
+		}
+		return fmt.Errorf("%s 옵션은 그 옵션을 받는 명령의 뒤에 적으세요", option)
+	}
+	return fmt.Errorf("없는 옵션입니다: %s", option)
+}
+
 // expandAlias는 "yona alias set"으로 등록한 별칭을 실제 명령행으로 치환한다("yona pv 123" ->
 // "yona pr view 123"). 앞에 온 옵션은 건너뛴다. 이름이 이미 등록된 내장 명령이면 손대지 않는다 — alias set 시점에도
 // 내장 명령 이름과의 충돌을 막지만, 이후 새 내장 명령이 추가돼 이름이 겹치게 될 가능성까지
@@ -126,7 +138,7 @@ func expandAlias(args []string, root *cobra.Command) ([]string, error) {
 		// 값을 받지 않는 옵션이면 여기서 알린다. Cobra는 뒤의 명령을 그 옵션의 값으로 알아, 그다음 이름이 없는 명령이라고 한다
 		known, joined := leadingOption(root, args[at])
 		if known == nil || known.NoOptDefVal != "" && root.PersistentFlags().Lookup(known.Name) == nil {
-			return nil, fmt.Errorf("없는 옵션입니다: %s", strings.SplitN(args[at], "=", 2)[0])
+			return nil, wrongPlace(root, args[at])
 		}
 		at++
 		if !joined && known.NoOptDefVal == "" {

@@ -175,8 +175,11 @@ func (e *APIError) Error() string {
 	}
 	body = textsafe.Printable(body)
 	body = shorten(body)
-	if body == "" {
+	if body == "" && e.StatusCode != http.StatusUnauthorized {
 		return fmt.Sprintf("%s %s: HTTP %d", e.Method, e.Path, e.StatusCode)
+	}
+	if e.StatusCode == http.StatusUnauthorized {
+		body += ". 토큰이 틀렸거나 만료되었습니다. 'yona auth login'으로 다시 로그인하거나 --token이나 YONA_TOKEN의 값을 바꾸세요"
 	}
 	return fmt.Sprintf("%s %s: HTTP %d: %s", e.Method, e.Path, e.StatusCode, body)
 }
