@@ -202,7 +202,7 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 조직의 팀이다. Yona 2.1 이상의 서버가 필요하다. 필요한 토큰 범위는 다음과 같다.
 
 - 조회는 `read:org`, 변경은 `write:org`이다.
-- `team view`의 프로젝트 목록은 `read:repo`(공개 프로젝트만이면 `public_repo`)도 있어야 한다. `read:repo`나 `repo`가 없으면 나오지 않는 프로젝트가 있을 수 있다고 표준 오류로 알린다.
+- `team view`의 프로젝트 목록과 `team list`의 프로젝트 수(`projectCount`)는 `read:repo`(공개 프로젝트만이면 `public_repo`)도 있어야 한다. `read:repo`나 `repo`가 없으면 나오지 않거나 세지 않은 프로젝트가 있을 수 있다고 표준 오류로 알린다.
 - `team project add`와 `remove`는 `repo`(공개 프로젝트이면 `public_repo`)도 있어야 한다.
 - `team edit --all-projects`는 항상 `repo`도 있어야 한다.
 

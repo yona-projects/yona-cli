@@ -314,3 +314,27 @@ func ownerAndProject(address, server string) (string, string, error) {
 	}
 	return r.split(server)
 }
+
+// ~/.netrc에 같은 서버가 있어도 준 토큰을 쓴다. git은 401을 받으면 도우미보다 .netrc를 먼저 본다.
+func TestFetchBranch_PrefersLoginToNetrc(t *testing.T) {
+	var users []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if user, password, ok := r.BasicAuth(); ok {
+			users = append(users, user+":"+password)
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		w.Header().Set("WWW-Authenticate", `Basic realm="yona"`)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer server.Close()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	require.NoError(t, os.WriteFile(filepath.Join(home, ".netrc"), []byte("machine 127.0.0.1 login other password NETRC\n"), 0o600))
+	t.Chdir(t.TempDir())
+	require.NoError(t, exec.Command("git", "init", "-q").Run())
+	require.Error(t, FetchBranch(context.Background(), io.Discard, io.Discard, server.URL+"/acme/web", "x", &Login{User: "jiho", Token: "SECRET"}))
+	assert.NotEmpty(t, users)
+	assert.NotContains(t, users, "other:NETRC")
+	assert.Contains(t, users, "jiho:SECRET")
+}

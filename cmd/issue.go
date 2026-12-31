@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -447,6 +448,10 @@ func newIssueStatusCmd(ctx *cmdContext) *cobra.Command {
 			sections := issueStatusSections
 			if filter != "" {
 				sections = []struct{ Filter, Heading string }{{filter, filter}}
+			}
+			if cmd.Flags().Changed("json") { // 고르지 않은 구분은 읽지 않는다
+				wanted := splitFields(jsonFields)
+				sections = slices.DeleteFunc(slices.Clone(sections), func(s struct{ Filter, Heading string }) bool { return !slices.Contains(wanted, s.Filter) })
 			}
 			result := map[string][]api.MyIssue{}
 			for _, section := range sections {

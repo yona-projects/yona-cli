@@ -210,14 +210,14 @@ func newPRCreateCmd(ctx *cmdContext) *cobra.Command {
 // newPREditCmd는 제목/본문(`PATCH $P/pullrequests/{n}`)과 담당자(`POST .../assignees`), 라벨
 // (`POST .../labels`)을 함께 다룬다. 서버가 보낸 항목만 고치므로 제목을 생략해도 현재 값을 읽어 올
 // 필요가 없다. 담당자는 로그인 ID 배열로 보내며(한 명까지) --remove-assignee는 빈 배열이다. 라벨은
-// 이름을 프로젝트의 라벨 번호로 바꿔 붙일 것과 뗄 것을 한 번에 보낸다.
+// 이름을 프로젝트의 라벨 번호로 바꿔 붙일 것과 뗄 것을 한 번에 보낸다. 리뷰어는 사람이나 팀이다.
 func newPREditCmd(ctx *cmdContext) *cobra.Command {
 	var repo, title, body, assignee string
 	var removeAssignee bool
 	var addLabels, removeLabels, addReviewers, removeReviewers []string
 	cmd := &cobra.Command{
 		Use:   "edit <number>",
-		Short: "풀 리퀘스트 제목/본문/담당자/라벨을 수정한다",
+		Short: "풀 리퀘스트 제목/본문/담당자/라벨/리뷰어를 수정한다",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			owner, project, err := resolveRepo(cmd, repo)

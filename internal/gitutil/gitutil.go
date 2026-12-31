@@ -222,7 +222,8 @@ type Login struct{ User, Token string }
 //
 // 자격 증명은 remoteURL의 서버에만 건다. git은 이 설정을 하위 모듈과, 넘겨진 다른 호스트에도 쓰므로 호스트를 정하지 않으면
 // 토큰이 샌다. 기본 포트의 http이면 같은 호스트의 https에도 건다. 서버가 그리로 넘기는 일이 흔하다. 토큰은 명령줄이나
-// 주소가 아니라 환경 변수로 넘기고, 빈 도우미로 저장된 토큰을 쓰는 도우미를 끊는다.
+// 주소가 아니라 환경 변수로 넘기고, 빈 도우미로 저장된 토큰을 쓰는 도우미를 끊는다. git은 401을 받으면 도우미보다 ~/.netrc를
+// 먼저 쓰므로 처음부터 도우미에 묻게 한다(git 2.46부터. 그 전의 git은 이 설정을 모르고 지나간다).
 func (login *Login) command(ctx context.Context, remoteURL string, args ...string) (*exec.Cmd, error) {
 	if login == nil {
 		return exec.CommandContext(ctx, "git", args...), nil
@@ -243,7 +244,7 @@ func (login *Login) command(ctx context.Context, remoteURL string, args ...strin
 		if strings.Contains(at.Host, "_") {
 			key = "credential.helper=" // git이 밑줄을 %5F로 바꾸어 견주므로 주소로 걸 수 없다. 도우미가 호스트를 확인한다
 		}
-		settings = append(settings, "-c", key, "-c", key+helper)
+		settings = append(settings, "-c", key, "-c", key+helper, "-c", "http."+server+".proactiveAuth=basic")
 	}
 	cmd := exec.CommandContext(ctx, "git", append(settings, args...)...)
 	cmd.Env = append(os.Environ(), "YONA_GIT_USER="+login.User, "YONA_GIT_TOKEN="+login.Token, "YONA_GIT_SERVERS="+strings.Join(servers, " "))
