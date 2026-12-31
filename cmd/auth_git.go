@@ -317,7 +317,13 @@ func shellQuote(path string) string {
 
 func runGit(args ...string) error {
 	if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
-		return fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+		if errors.Is(err, exec.ErrNotFound) {
+			return fmt.Errorf("git이 설치되어 있지 않습니다")
+		}
+		if said := strings.TrimSpace(string(out)); said != "" {
+			return fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, said)
+		}
+		return fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
 	}
 	return nil
 }

@@ -104,7 +104,7 @@ func describeDeviceError(path string, status int, data []byte) error {
 	if e.Code != "" {
 		return fmt.Errorf("POST %s: %s: %s", path, textsafe.Printable(e.Code), textsafe.Printable(e.Description))
 	}
-	return fmt.Errorf("POST %s: HTTP %d: %s", path, status, shorten(textsafe.Printable(strings.TrimSpace(string(data)))))
+	return &APIError{Method: http.MethodPost, Path: path, StatusCode: status, Body: string(data)} // 다른 명령과 같은 모양으로 알린다
 }
 
 // PollDeviceToken은 사용자가 승인할 때까지 기기 코드를 토큰으로 바꿔 보며 기다린다(RFC 8628 3.5).

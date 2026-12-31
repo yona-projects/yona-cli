@@ -114,6 +114,9 @@ func runCLISplit(t *testing.T, args ...string) (stdout, stderr string, err error
 	var out, errOut bytes.Buffer
 	root.SetOut(&out)
 	root.SetErr(&errOut)
+	if args, err = expandAlias(args, root); err != nil {
+		return "", "", err
+	}
 	root.SetArgs(args)
 	err = run(root)
 	return out.String(), errOut.String(), err

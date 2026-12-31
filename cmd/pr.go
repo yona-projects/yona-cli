@@ -65,6 +65,9 @@ func newPRListCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if strings.TrimSpace(state) == "" && (mergedSince != "" || mergedUntil != "") {
+				state = "merged" // 생략하면 서버는 열린 것만 주는데, 열린 요청에는 병합한 때가 없다
+			}
 			opts := api.PullRequestListOptions{
 				State: state, Query: search, Author: author, Assignee: assignee,
 				ReviewRequested: reviewRequested, Page: page, Limit: limit,
@@ -102,8 +105,8 @@ func newPRListCmd(ctx *cmdContext) *cobra.Command {
 	cmd.Flags().StringVar(&createdSince, "created-since", "", "이 시각 이상에 만든 것만 (2026-02-01은 UTC 0시, 또는 ISO-8601)")
 	cmd.Flags().StringVar(&createdUntil, "created-until", "", "이 시각 미만에 만든 것만")
 	cmd.Flags().StringVar(&updatedBefore, "updated-before", "", "마지막 갱신이 이 시각 미만인 오래된 것만")
-	cmd.Flags().StringVar(&mergedSince, "merged-since", "", "이 시각 이상에 병합된 것만")
-	cmd.Flags().StringVar(&mergedUntil, "merged-until", "", "이 시각 미만에 병합된 것만")
+	cmd.Flags().StringVar(&mergedSince, "merged-since", "", "이 시각 이상에 병합된 것만 (--state를 생략하면 merged로 본다)")
+	cmd.Flags().StringVar(&mergedUntil, "merged-until", "", "이 시각 미만에 병합된 것만 (--state를 생략하면 merged로 본다)")
 	cmd.Flags().StringVar(&sortBy, "sort", "", "정렬 (updated 또는 created, 내림차순)")
 	cmd.Flags().StringVar(&author, "author", "", "보낸 사람 로그인ID로 필터링")
 	cmd.Flags().StringVar(&assignee, "assignee", "", "담당자 로그인ID로 필터링")

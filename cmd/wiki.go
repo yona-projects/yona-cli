@@ -415,8 +415,7 @@ func newWikiFileCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			_, err = fmt.Fprint(cmd.OutOrStdout(), verbatim(cmd, string(data)))
-			return err
+			return writeRaw(cmd, data)
 		},
 	}
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (생략 시 현재 디렉터리의 git origin remote로 자동감지)`)
