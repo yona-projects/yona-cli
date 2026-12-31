@@ -121,6 +121,8 @@ func expandAlias(args []string, root *cobra.Command) []string {
 		if i := slices.IndexFunc(words, func(w string) bool { return strings.HasPrefix(w, "-") }); i >= 0 {
 			words = words[:i]
 		}
+		_, rest := descend(root, words) // 별칭에 든 인자는 뺀다
+		words = words[:len(words)-len(rest)]
 	}
 	return slices.Concat(args[:at], words, args[at+1:])
 }

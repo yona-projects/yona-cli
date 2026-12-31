@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -184,6 +185,9 @@ func noArguments(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
+// zeroBasedAnnotation은 쪽 번호를 0부터 세는 --page에 단다.
+const zeroBasedAnnotation = "yona_zero_based"
+
 // rejectBlankFlags는 지정했지만 비어 있는 옵션을 거절한다. 비울 수 있다고 표시한 옵션이 공백뿐이면 빈
 // 값으로 바꾼다.
 func rejectBlankFlags(cmd *cobra.Command) error {
@@ -195,6 +199,13 @@ func rejectBlankFlags(cmd *cobra.Command) error {
 		if f.Name == "json" {
 			if f.Value.Type() == "string" && len(splitFields(f.Value.String())) == 0 {
 				found = errNoJSONFields
+			}
+			return
+		}
+		if f.Name == "page" && f.DefValue == "0" && f.Annotations[zeroBasedAnnotation] == nil {
+			// 서버는 0이나 음수를 첫 쪽으로 본다. 셈이 틀린 스크립트가 첫 쪽을 되풀이해 읽지 않게 한다
+			if n, err := strconv.Atoi(f.Value.String()); err == nil && n < 1 {
+				found = fmt.Errorf("--page는 1 이상이어야 합니다 (입력값: %d)", n)
 			}
 			return
 		}

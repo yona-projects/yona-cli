@@ -282,6 +282,7 @@ func newWikiHistoryCmd(ctx *cmdContext) *cobra.Command {
 	}
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (생략 시 현재 디렉터리의 git origin remote로 자동감지)`)
 	cmd.Flags().IntVar(&pageNum, "page", 0, "0부터 시작하는 페이지 번호")
+	_ = cmd.Flags().SetAnnotation("page", zeroBasedAnnotation, []string{"true"})
 	cmd.Flags().IntVar(&pageSize, "page-size", 30, "페이지당 리비전 개수(최대 100)")
 	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json id,message,author)")
 	return cmd

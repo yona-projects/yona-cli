@@ -1184,6 +1184,11 @@ func TestHelp_KnowsAliases(t *testing.T) {
 	isolateConfigDir(t)
 	_, err := runCLI(t, "", "alias", "set", "pv", "pr view --web")
 	require.NoError(t, err)
+	_, err = runCLI(t, "", "alias", "set", "mine", "project view acme/web")
+	require.NoError(t, err)
+	out, err := runCLI(t, "", "help", "mine")
+	assert.NoError(t, err)
+	assert.Contains(t, out, "yona project view")
 	for _, args := range [][]string{{"help", "pv"}, {"--help", "pv"}, {"-h", "pv"}, {"pv", "--help"}} {
 		out, err := runCLI(t, "", args...)
 		assert.NoError(t, err, args)
@@ -1346,26 +1351,43 @@ func TestTeamEdit_WarnsWhenCountIsAsked(t *testing.T) {
 	}
 }
 
-// git은 호스트 이름의 밑줄을 %5F로 바꾸어 견주므로 주소로 거는 설정이 맞지 않는다. Docker Compose의 이름에 흔하다.
-func TestSetupGit_WorksForHostWithUnderscore(t *testing.T) {
+// git은 호스트 이름의 밑줄을 %5F로 바꾸어 견주므로 그 서버에만 거는 설정을 할 수 없다. 모든 주소에 거는 설정은 다른
+// 도우미(gh, store)와 섞여 토큰이 남거나 남의 설정을 지우므로 하지 않고, 까닭을 알린다. 다른 서버는 그대로 설정한다.
+func TestSetupGit_ExplainsHostWithUnderscore(t *testing.T) {
 	isolateConfigDir(t)
-	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "gitconfig"))
-	t.Setenv("GIT_TERMINAL_PROMPT", "0")
+	file := filepath.Join(t.TempDir(), "gitconfig")
+	t.Setenv("GIT_CONFIG_GLOBAL", file)
+	theirs := "[credential]\n\thelper = !/usr/bin/gh auth git-credential\n"
+	require.NoError(t, os.WriteFile(file, []byte(theirs), 0o600))
 	cfg := &config.Config{}
 	cfg.SetHostUser("http://my_yona:9000", "one", "u")
 	cfg.SetHostUser("https://plain.example.com", "two", "u")
 	require.NoError(t, config.Save(cfg))
-	for range 2 {
-		_, err := runCLI(t, "", "auth", "setup-git")
-		require.NoError(t, err)
-	}
-	settings := func() string {
-		out, _ := exec.Command("git", "config", "--global", "--list").Output()
-		return string(out)
-	}
-	assert.Len(t, regexp.MustCompile(`(?m)^credential\.helper=!`).FindAllString(settings(), -1), 1, settings())
-	_, err := runCLI(t, "", "auth", "logout", "--server", "http://my_yona:9000")
+	_, err := runCLI(t, "", "auth", "setup-git")
+	assert.ErrorContains(t, err, "밑줄")
+	data, _ := os.ReadFile(file)
+	assert.Contains(t, string(data), "https://plain.example.com")
+	assert.NotContains(t, string(data), "my_yona")
+	assert.True(t, strings.HasPrefix(string(data), theirs))
+	_, err = runCLI(t, "", "auth", "logout", "--server", "http://my_yona:9000")
 	require.NoError(t, err)
-	assert.NotRegexp(t, `(?m)^credential\.helper=`, settings())
-	assert.Contains(t, settings(), "credential.https://plain.example.com.helper=!")
+	after, _ := os.ReadFile(file)
+	assert.Equal(t, string(data), string(after))
+}
+
+func TestPage_RejectsBelowOne(t *testing.T) {
+	isolateConfigDir(t)
+	server, calls := newTeamServer(t, nil)
+	for _, page := range []string{"0", "-1"} {
+		for _, args := range [][]string{{"issue", "status"}, {"issue", "list", "-R", "a/b"}, {"pr", "list", "-R", "a/b"}, {"search", "issues", "x"}, {"search", "prs", "x"}, {"search", "projects", "x"}} {
+			_, err := runCLI(t, "", append(args, "--page", page, "--server", server.URL, "--token", "t")...)
+			assert.ErrorContains(t, err, "--page", args)
+		}
+	}
+	assert.Empty(t, *calls)
+	_, err := runCLI(t, "", "wiki", "history", "Home", "--page", "0", "-R", "a/b", "--server", server.URL, "--token", "t")
+	assert.NotContains(t, err.Error(), "--page", "위키의 이력은 0부터 센다")
+	out, err := runCLI(t, "", "issue", "status", "--help")
+	require.NoError(t, err)
+	assert.NotContains(t, out, "받아 온 쪽 안에서")
 }

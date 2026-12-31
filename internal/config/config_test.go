@@ -430,3 +430,24 @@ func TestSave_RestrictsModeOnDirectWrite(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o640), info.Mode().Perm())
 }
+
+// 새 파일을 다 쓴 뒤에 직접 쓰게 되면 새 파일부터 지운다. 두 벌이 들어갈 자리가 없으면 있던 파일을 비운 채 실패한다.
+func TestReplaceFile_FreesCopyBeforeWritingDirectly(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "b.json")
+	require.NoError(t, os.WriteFile(path, []byte("old"), 0o600))
+	t.Cleanup(func() { rename, writeDirectly = os.Rename, os.WriteFile })
+	rename = func(string, string) error { return syscall.EBUSY }
+	left := -1
+	writeDirectly = func(name string, data []byte, mode os.FileMode) error {
+		entries, err := os.ReadDir(dir)
+		require.NoError(t, err)
+		left = len(entries)
+		return os.WriteFile(name, data, mode)
+	}
+	require.NoError(t, ReplaceFile(path, []byte("new"), func(m os.FileMode) os.FileMode { return m }))
+	assert.Equal(t, 1, left)
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "new", string(data))
+}

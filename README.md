@@ -84,7 +84,7 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 | `yona auth logout` | 로그인 정보와 그 서버의 Git 자격 증명 도우미 설정 삭제 |
 | `yona auth status` | 로그인 상태 표시(토큰은 마스킹) |
 | `yona auth token` | 저장된 토큰 출력 |
-| `yona auth setup-git` | git clone/push가 저장된 토큰을 쓰도록 Git 자격 증명 도우미 설정 |
+| `yona auth setup-git` | git clone/push가 저장된 토큰을 쓰도록 Git 자격 증명 도우미 설정. 호스트 이름에 밑줄이 있는 서버는 git이 지원하지 않으므로 밑줄이 없는 이름이나 IP 주소로 로그인한다 |
 
 ### `yona server`
 

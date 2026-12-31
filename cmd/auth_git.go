@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -59,13 +60,15 @@ func newAuthSetupGitCmd(ctx *cmdContext) *cobra.Command {
 			if len(servers) == 0 {
 				return config.ErrNoHost
 			}
+			var failed []error // 하나가 안 되어도 나머지는 설정한다
 			for _, server := range servers {
 				if err := setupGitCredential(server); err != nil {
-					return err
+					failed = append(failed, err)
+					continue
 				}
 				fmt.Fprintf(cmd.OutOrStdout(), "✓ %s 에 Git 자격 증명 도우미를 설정했습니다.\n", server)
 			}
-			return nil
+			return errors.Join(failed...)
 		},
 	}
 }
@@ -77,17 +80,11 @@ func credentialKey(server string) (string, error) {
 	if err != nil || u.Scheme == "" || u.Host == "" {
 		return "", fmt.Errorf("서버 URL을 해석할 수 없습니다: %s", server)
 	}
+	if strings.Contains(u.Host, "_") {
+		// 모든 주소에 거는 설정으로 대신하지 않는다. 다른 도우미가 토큰을 저장하고 로그아웃해도 남는다
+		return "", fmt.Errorf("git은 호스트 이름에 밑줄이 있는 서버(%s)에 자격 증명을 따로 걸지 못합니다. 밑줄이 없는 이름이나 IP 주소로 다시 로그인하세요", u.Host)
+	}
 	return u.Scheme + "://" + u.Host, nil
-}
-
-// ownHelper는 이 CLI의 도우미인 값을 찾는 정규식이다.
-const ownHelper = " auth git-credential$"
-
-// needsSharedHelper는 주소로 거는 설정을 쓸 수 없는 서버이면 참이다. git은 호스트 이름의 밑줄을 %5F로 바꾸어 견주므로
-// 맞지 않는다. 그런 서버에는 모든 주소에 쓰는 도우미를 더한다. 도우미는 로그인한 서버가 아니면 답하지 않는다.
-func needsSharedHelper(server string) bool {
-	u, err := url.Parse(server)
-	return err == nil && strings.Contains(u.Host, "_")
 }
 
 // unsetGit은 전역 설정의 값을 지운다. 없으면 아무 일도 하지 않는다.
@@ -111,12 +108,6 @@ func setupGitCredential(server string) error {
 		exe = "yona"
 	}
 	helper := "!" + shellQuote(exe) + " auth git-credential"
-	if needsSharedHelper(server) {
-		if err := unsetGit("credential.helper", ownHelper); err != nil {
-			return err
-		}
-		return runGit("config", "--global", "--add", "credential.helper", helper)
-	}
 	name := "credential." + key + ".helper"
 	if err := unsetGit(name); err != nil {
 		return err
@@ -135,15 +126,7 @@ func setupGitCredential(server string) error {
 func removeGitCredential(server string, cfg *config.Config) error {
 	key, err := credentialKey(server)
 	if err != nil {
-		return err
-	}
-	if needsSharedHelper(server) {
-		for other := range cfg.Hosts {
-			if needsSharedHelper(other) {
-				return nil
-			}
-		}
-		return unsetGit("credential.helper", ownHelper)
+		return nil // 걸 수 없는 서버이면 거둘 것도 없다
 	}
 	for other := range cfg.Hosts {
 		if same, err := credentialKey(other); err == nil && strings.EqualFold(same, key) {
