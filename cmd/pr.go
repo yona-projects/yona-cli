@@ -387,6 +387,11 @@ func newPRMergeCmd(ctx *cmdContext) *cobra.Command {
 			if method != "" && method != "merge" && method != "squash" && method != "rebase" {
 				return fmt.Errorf("--method는 merge, squash, rebase 중 하나여야 합니다 (입력값: %q)", method)
 			}
+			for _, name := range []string{"commit-title", "commit-message"} {
+				if method == "rebase" && cmd.Flags().Changed(name) {
+					return fmt.Errorf("--%s은(는) --method rebase와 함께 쓸 수 없습니다. 리베이스는 커밋을 그대로 옮깁니다", name)
+				}
+			}
 			client, err := ctx.newClient()
 			if err != nil {
 				return err

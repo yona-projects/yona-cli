@@ -154,7 +154,7 @@ func (c *Client) with(change func(*http.Client)) *Client {
 	return &copied
 }
 
-// APIError는 서버가 4xx/5xx를 반환했을 때의 오류다. Body에는 서버가 돌려준 원문(대개
+// APIError는 서버가 2xx가 아닌 답을 했을 때의 오류다. Body에는 서버가 돌려준 원문(대개
 // {"message": "..."} 꼴의 JSON, 경우에 따라 HTML 오류 페이지)을 그대로 담고, Error()는 JSON이면
 // message만 보여 준다.
 type APIError struct {
@@ -207,7 +207,7 @@ func (c *Client) newRequest(ctx context.Context, method, path string, body io.Re
 
 // RawRequest는 상태 코드와 무관하게 응답 바이트를 그대로 돌려준다(예: yona api 원시 호출,
 // 이진 파일 다운로드/업로드, JSON이 아닌 응답을 다루는 관리자 명령). 네트워크 오류만 error로
-// 반환하고, 4xx/5xx는 정상적인 *http.Response로 취급한다 — 오류 여부 판단은 호출자의 몫이다.
+// 반환하고, 2xx가 아닌 답도 정상적인 *http.Response로 취급한다 — 오류 여부 판단은 호출자의 몫이다.
 func (c *Client) RawRequest(ctx context.Context, method, path string, body io.Reader, headers map[string]string) (*http.Response, []byte, error) {
 	req, err := c.newRequest(ctx, method, path, body)
 	if err != nil {

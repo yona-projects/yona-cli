@@ -5,6 +5,7 @@ package gitutil
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -26,8 +27,11 @@ import (
 func RemoteOriginURL(ctx context.Context) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", "remote", "get-url", "origin")
 	out, err := cmd.Output()
+	if errors.Is(err, exec.ErrNotFound) {
+		return "", fmt.Errorf("git이 설치되어 있지 않습니다")
+	}
 	if err != nil {
-		return "", fmt.Errorf("git remote origin을 확인할 수 없습니다: %w", err)
+		return "", fmt.Errorf("git 저장소가 아니거나 origin이 없습니다")
 	}
 	return strings.TrimSpace(string(out)), nil
 }

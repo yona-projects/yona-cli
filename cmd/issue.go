@@ -179,7 +179,7 @@ func newIssueCreateCmd(ctx *cmdContext) *cobra.Command {
 			}
 			// 담당자나 라벨이 틀렸을 때 이슈만 만들어지고 알림이 가지 않도록 만들기 전에 확인한다.
 			if assignee != "" {
-				if err := client.CheckAssignable(cmd.Context(), owner, project, assignee); err != nil {
+				if assignee, err = client.ResolveAssignee(cmd.Context(), owner, project, assignee); err != nil {
 					return err
 				}
 			}
@@ -262,6 +262,9 @@ func newIssueEditCmd(ctx *cmdContext) *cobra.Command {
 			case removeAssignee:
 				req.Assignees = &[]string{}
 			case assignee != "":
+				if assignee, err = client.ResolveAssignee(cmd.Context(), owner, project, assignee); err != nil {
+					return err
+				}
 				req.Assignees = &[]string{assignee}
 			}
 			if len(labels) > 0 {

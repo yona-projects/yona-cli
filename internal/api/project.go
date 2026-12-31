@@ -157,18 +157,25 @@ func (c *Client) DeleteProject(ctx context.Context, owner, project string) error
 	return c.Patient().DoJSON(ctx, http.MethodDelete, projectPath(owner, project), nil, nil)
 }
 
-// CheckAssignable은 loginID가 프로젝트의 담당자로 정할 수 있는 사람인지 본다(`GET $P/assignableusers`).
-func (c *Client) CheckAssignable(ctx context.Context, owner, project, loginID string) error {
+// maxAssignable은 서버가 한 번에 주는 담당자 후보의 수이다.
+const maxAssignable = 100
+
+// ResolveAssignee는 담당자로 정할 사람의 로그인 ID를 서버에 등록된 표기로 돌려준다(`GET $P/assignableusers`). 정할 수 없는
+// 사람이면 오류다. 후보가 많아 다 오지 않았으면 적은 그대로 돌려주어 서버가 확인하게 한다.
+func (c *Client) ResolveAssignee(ctx context.Context, owner, project, loginID string) (string, error) {
 	var out struct {
 		Users []UserSummary `json:"users"`
 	}
 	if err := c.DoJSON(ctx, http.MethodGet, projectPath(owner, project)+"/assignableusers"+encodeQuery(url.Values{"query": {loginID}}), nil, &out); err != nil {
-		return err
+		return "", err
 	}
 	for _, user := range out.Users {
 		if strings.EqualFold(user.LoginID, loginID) {
-			return nil
+			return user.LoginID, nil
 		}
 	}
-	return fmt.Errorf("%q은(는) 이 프로젝트의 담당자로 정할 수 없습니다", loginID)
+	if len(out.Users) >= maxAssignable {
+		return loginID, nil
+	}
+	return "", fmt.Errorf("%q은(는) 이 프로젝트의 담당자로 정할 수 없습니다", loginID)
 }

@@ -143,18 +143,21 @@ func CheckWritable() error {
 	return nil
 }
 
-// writable은 있는 파일이면 쓰려고 열어 보고, 없으면 옆에 임시 파일을 만들어 본다. 설정 파일은 만들거나 지우지 않는다.
+// writable은 저장할 수 있는지 본다. 저장은 옆에 새 파일을 쓴 뒤 바꾸므로 둘 다 본다: 있는 파일을 쓸 수 있는지, 옆에 만들 수 있는지.
 func writable(path string) error {
-	file, err := os.OpenFile(path, os.O_WRONLY, 0)
-	if os.IsNotExist(err) {
-		if file, err = os.CreateTemp(filepath.Dir(path), ".config-*.tmp"); err == nil {
-			defer os.Remove(file.Name())
-		}
+	existing, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err == nil {
+		err = existing.Close()
 	}
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	temp, err := os.CreateTemp(filepath.Dir(path), ".config-*.tmp")
 	if err != nil {
 		return err
 	}
-	return file.Close()
+	defer os.Remove(temp.Name())
+	return temp.Close()
 }
 
 // CheckTarget은 path에 저장할 수 있는지 본다. 오래 걸려 내려받기 전에 부른다.

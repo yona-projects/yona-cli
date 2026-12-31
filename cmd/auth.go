@@ -231,6 +231,16 @@ func newAuthStatusCmd(ctx *cmdContext) *cobra.Command {
 				return err
 			}
 			tellEnvironment(cmd)
+			if os.Getenv(config.TokenEnvVar) != "" { // 저장된 로그인이 없어도 이것으로 쓸 수 있다
+				server, token, err := config.ResolveToken(*ctx.server, "")
+				if err != nil {
+					return err
+				}
+				fmt.Fprintf(cmd.OutOrStdout(), "* %s (%s)\n    토큰: %s\n", server, config.TokenEnvVar, maskToken(token))
+				if len(cfg.Hosts) == 0 {
+					return nil
+				}
+			}
 			if len(cfg.Hosts) == 0 {
 				return config.ErrNoHost
 			}
@@ -246,7 +256,7 @@ func newAuthStatusCmd(ctx *cmdContext) *cobra.Command {
 			for _, server := range servers {
 				host := cfg.Hosts[server]
 				marker := "  "
-				if server == cfg.CurrentHost {
+				if server == cfg.CurrentHost && os.Getenv(config.TokenEnvVar) == "" {
 					marker = "* "
 				}
 				fmt.Fprintf(cmd.OutOrStdout(), "%s%s\n", marker, server)

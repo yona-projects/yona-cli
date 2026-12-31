@@ -328,6 +328,10 @@ func TestIssueEdit_AssigneeSendsLoginIDArray(t *testing.T) {
 	isolateConfigDir(t)
 	var gotBody string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/assignableusers") {
+			_, _ = w.Write([]byte(`{"users":[{"loginId":"bob"}]}`))
+			return
+		}
 		data, _ := io.ReadAll(r.Body)
 		gotBody = string(data)
 		_, _ = w.Write([]byte(issueResultBody(1, "제목", "OPEN", "")))

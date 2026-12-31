@@ -36,6 +36,7 @@ func newServerListCmd(ctx *cmdContext) *cobra.Command {
 				fmt.Fprintln(cmd.OutOrStdout(), "로그인된 yona 서버가 없습니다. 'yona auth login --server https://yona.example.com'처럼 로그인하세요.")
 				return nil
 			}
+			tellEnvironment(cmd)
 			// auth status와 동일한 마스킹 방식(maskToken)을 재사용한다.
 			for _, server := range slices.Sorted(maps.Keys(cfg.Hosts)) {
 				host := cfg.Hosts[server]
@@ -70,6 +71,7 @@ func newServerUseCmd(ctx *cmdContext) *cobra.Command {
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "현재 서버를 %s(으)로 전환했습니다.\n", server)
+			tellEnvironment(cmd)
 			return nil
 		},
 	}

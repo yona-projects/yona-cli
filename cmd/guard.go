@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -62,7 +63,7 @@ func guard(root *cobra.Command) {
 		if names := cmd.Flags().Args(); len(cmd.Commands()) > 0 && len(names) > 0 && names[0] != "help" {
 			return unknownCommand(cmd, names[0])
 		}
-		return err
+		return inKorean(err)
 	})
 	guardGroups(root)
 	root.SetHelpCommand(&cobra.Command{
@@ -109,12 +110,44 @@ func setMistyped(root *cobra.Command, message string) {
 // run은 명령을 실행한다. 도움말을 보였지만 이름이 틀렸으면 오류로 끝낸다.
 func run(root *cobra.Command) error {
 	if err := root.Execute(); err != nil {
-		return err
+		return inKorean(err)
 	}
 	if message := root.Annotations[mistypedAnnotation]; message != "" {
 		return errors.New(message)
 	}
 	return nil
+}
+
+// cobraErrors는 Cobra와 pflag가 영어로 알리는 입력 오류와 그 우리말이다.
+var cobraErrors = []struct {
+	pattern *regexp.Regexp
+	korean  string
+}{
+	{regexp.MustCompile(`^unknown flag: (.*)$`), "없는 옵션입니다: $1"},
+	{regexp.MustCompile(`^unknown shorthand flag: .* in (.*)$`), "없는 옵션입니다: $1"},
+	{regexp.MustCompile(`^flag needs an argument: (?:'.*' in )?(.*)$`), "옵션에 값이 없습니다: $1"},
+	{regexp.MustCompile(`^invalid argument (".*") for "(.*)" flag: .*$`), "옵션의 값이 틀렸습니다: $2 (입력값: $1)"},
+	{regexp.MustCompile(`(?s)^unknown command (".*?") for "(.*?)"(?:\n\nDid you mean this\?\n(.*))?$`), "${1}은(는) ${2}에 없는 명령입니다. $2 --help로 쓸 수 있는 명령을 볼 수 있습니다"},
+}
+
+var requiredFlags = regexp.MustCompile(`^required flag\(s\) (.*) not set$`)
+
+// inKorean은 Cobra의 입력 오류를 우리말로 바꾼다. 다른 오류는 그대로 돌려준다.
+func inKorean(err error) error {
+	message := err.Error()
+	if found := requiredFlags.FindStringSubmatch(message); found != nil {
+		return fmt.Errorf("필수 옵션이 없습니다: --%s", strings.ReplaceAll(strings.ReplaceAll(found[1], `", "`, ", --"), `"`, ""))
+	}
+	for _, known := range cobraErrors {
+		if found := known.pattern.FindStringSubmatch(message); found != nil {
+			text := known.pattern.ReplaceAllString(message, known.korean)
+			if len(found) > 3 && strings.TrimSpace(found[3]) != "" {
+				text += ". 비슷한 명령: " + strings.Join(strings.Fields(found[3]), ", ")
+			}
+			return errors.New(text)
+		}
+	}
+	return err
 }
 
 // helpFor는 parent 아래에서 names로 찾은 명령의 도움말을 보인다.
