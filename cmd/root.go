@@ -253,6 +253,9 @@ func replaceAlias(args []string, root *cobra.Command) ([]string, error) {
 	}
 	helping = helping || slices.Contains(typed, "--help") || slices.Contains(typed, "-h")
 	if helping { // 도움말은 명령의 이름만 본다. 별칭의 끝 옵션이 뒤의 --help를 값으로 읽지도 않게 한다
+		if arranged, err := arrange(words, root, true); err == nil {
+			words = arranged // `issue -R a/b list`의 옵션을 이름 뒤로 옮긴 뒤 자른다
+		}
 		if i := slices.IndexFunc(words, func(w string) bool { return strings.HasPrefix(w, "-") }); i >= 0 {
 			words = words[:i]
 		}
