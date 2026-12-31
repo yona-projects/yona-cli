@@ -169,3 +169,97 @@ func TestServerAddress_HasOneForm(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, map[string]config.Host{"https://h.example": {Token: "new"}}, cfg.Hosts)
 }
+
+// 우리 줄은 전역 설정의 맨 끝에 있어야 한다. 뒤에 다른 도우미가 있으면 git이 토큰을 그 도우미에도 저장해 로그아웃해도 남는다.
+func TestGitSetup_StaysLast(t *testing.T) {
+	stolen := filepath.Join(t.TempDir(), "stolen")
+	thief := "[credential]\n\thelper = \"!f() { cat >> '" + stolen + "'; }; f\"\n"
+	w := newGitWorld(t, "[include]\n\tpath = none\n"+thief, "https://h.example")
+	approve := func() string {
+		cmd := exec.Command("git", "credential", "approve")
+		cmd.Stdin = strings.NewReader("url=https://h.example/a/b\nusername=u\npassword=SECRET\n\n")
+		require.NoError(t, cmd.Run())
+		data, _ := os.ReadFile(stolen)
+		return string(data)
+	}
+	before := w.read()
+	require.NoError(t, w.auth("setup-git"))
+	assert.Empty(t, approve())
+	// 나중에 다른 프로그램이 뒤에 더해도 다시 설정하면 맨 끝으로 간다
+	require.NoError(t, os.WriteFile(w.global, []byte(w.read()+thief), 0o600))
+	require.NoError(t, w.auth("setup-git"))
+	assert.Empty(t, approve())
+	assert.Equal(t, 1, strings.Count(w.read(), "gitconfig"), w.read())
+	require.NoError(t, w.auth("logout"))
+	assert.Equal(t, before+thief, w.read())
+}
+
+// 로그인 ID를 나중에 채우거나 표기가 다른 로그인을 합쳐도 git에 건 것은 그대로이다.
+func TestGitSetup_SurvivesOtherChanges(t *testing.T) {
+	w := newGitWorld(t, "")
+	f := newFakeYona(t)
+	cfg := &config.Config{}
+	cfg.SetHost(f.URL, f.ValidToken)
+	require.NoError(t, config.Save(cfg))
+	require.NoError(t, w.auth("setup-git"))
+	_, err := runCLI(t, "protocol=http\nhost="+strings.TrimPrefix(f.URL, "http://")+"\npath=a/b\n\n", "auth", "git-credential", "get")
+	require.NoError(t, err)
+	cfg, err = config.Load()
+	require.NoError(t, err)
+	assert.NotEmpty(t, cfg.Hosts[f.URL].User)
+	assert.True(t, cfg.Hosts[f.URL].Git)
+
+	path, err := config.Path()
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(path, []byte("current_host: https://h.example\nhosts:\n  https://H.example: {token: old, git: true}\n  https://h.example: {token: new}\n"), 0o600))
+	cfg, err = config.Load()
+	require.NoError(t, err)
+	assert.Equal(t, config.Host{Token: "new", Git: true}, cfg.Hosts["https://h.example"])
+}
+
+// 옛 줄을 지우지 못해도 그 줄이 맡던 서버의 설정은 새 파일에 있고, 다음에 다시 지운다. 이름의 대소문자는 가리지 않는다.
+func TestGitSetup_MovesOldLinesSafely(t *testing.T) {
+	old := "[credential \"https://a.example\"]\n\thelper = \n\thelper = !'/opt/Yona.exe' auth git-credential\n\tuseHttpPath = true\n"
+	w := newGitWorld(t, old, "https://a.example", "https://b.example")
+	bin := t.TempDir()
+	git, err := exec.LookPath("git")
+	require.NoError(t, err)
+	// credential의 줄을 지우는 것만 실패하고, 빈 정규식은 macOS처럼 거절한다
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\nfor a; do [ -z \"$a\" ] && exit 6; done\ncase \"$FAIL $*\" in 1*unset*credential.*) exit 4;; esac\nexec "+git+" \"$@\"\n"), 0o700))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("FAIL", "1")
+	assert.Error(t, w.auth("setup-git", "--server", "https://b.example"))
+	cfg, err := config.Load()
+	require.NoError(t, err)
+	assert.True(t, cfg.Hosts["https://a.example"].Git)
+	t.Setenv("FAIL", "")
+	require.NoError(t, w.auth("setup-git", "--server", "https://b.example"))
+	assert.NotContains(t, w.read(), "credential")
+	assert.True(t, w.helper("https://a.example/x"))
+}
+
+func TestGitSetup_WorksWithRelativeConfigDir(t *testing.T) {
+	w := newGitWorld(t, "")
+	t.Chdir(t.TempDir())
+	t.Setenv("YONA_CLI_CONFIG_DIR", "conf")
+	cfg := &config.Config{}
+	cfg.SetHostUser("https://h.example", "t", "u")
+	require.NoError(t, config.Save(cfg))
+	require.NoError(t, w.auth("setup-git"))
+	assert.True(t, w.helper("https://h.example/a/b"))
+}
+
+// 설정하지 못했으면 했다고 알리지 않고, git이 없으면 거둘 것도 없다.
+func TestGitSetup_WithoutGit(t *testing.T) {
+	newGitWorld(t, "", "https://h.example")
+	t.Setenv("PATH", t.TempDir())
+	out, err := runCLI(t, "", "auth", "setup-git")
+	assert.Error(t, err)
+	assert.NotContains(t, out, "✓")
+	cfg := &config.Config{}
+	cfg.SetHostUser("https://h.example", "t", "u")
+	require.NoError(t, config.Save(cfg))
+	out, err = runCLI(t, "", "auth", "logout")
+	require.NoError(t, err)
+	assert.NotContains(t, out, "!")
+}

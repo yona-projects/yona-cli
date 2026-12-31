@@ -142,7 +142,8 @@ func newAuthLoginCmd(ctx *cmdContext) *cobra.Command {
 			}
 
 			if !noGitSetup {
-				if err := updateGit(func(cfg *config.Config) error { return enableGit(cfg, server) }); err != nil {
+				gitErr, err := updateGit(func(cfg *config.Config) error { return enableGit(cfg, server) })
+				if err := errors.Join(err, gitErr); err != nil {
 					fmt.Fprintf(cmd.ErrOrStderr(), "! Git 자격 증명 도우미를 설정하지 못했습니다(%v). 나중에 'yona auth setup-git'으로 설정하세요.\n", err)
 				} else {
 					fmt.Fprintf(out, "✓ Git 자격 증명 도우미를 설정했습니다. 이제 git clone/push가 저장된 토큰을 씁니다.\n")
@@ -206,22 +207,18 @@ func newAuthLogoutCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			cfg, err := config.Load()
+			gitErr, err := updateGit(func(cfg *config.Config) error {
+				if _, ok := cfg.Hosts[server]; !ok {
+					return fmt.Errorf("%s 서버에 로그인된 정보가 없습니다", server)
+				}
+				cfg.RemoveHost(server)
+				return nil
+			})
 			if err != nil {
 				return err
 			}
-			if _, ok := cfg.Hosts[server]; !ok {
-				return fmt.Errorf("%s 서버에 로그인된 정보가 없습니다", server)
-			}
-			if _, err := moveOldLines(cfg); err != nil {
-				fmt.Fprintf(cmd.ErrOrStderr(), "! 전의 판이 넣은 Git 설정을 옮기지 못했습니다: %v\n", err)
-			}
-			cfg.RemoveHost(server)
-			if err := config.Save(cfg); err != nil {
-				return err
-			}
-			if err := syncGit(cfg); err != nil {
-				fmt.Fprintf(cmd.ErrOrStderr(), "! Git 자격 증명 도우미의 설정을 거두지 못했습니다: %v\n", err)
+			if gitErr != nil {
+				fmt.Fprintf(cmd.ErrOrStderr(), "! Git 자격 증명 도우미의 설정을 거두지 못했습니다: %v\n", gitErr)
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "%s 서버에서 로그아웃했습니다.\n", server)
 			return nil

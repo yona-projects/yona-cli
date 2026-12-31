@@ -43,7 +43,9 @@ func newAuthSetupGitCmd(ctx *cmdContext) *cobra.Command {
 		Use:   "setup-git",
 		Short: "git clone/push가 저장된 토큰을 쓰도록 Git 자격 증명 도우미를 설정한다",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return updateGit(func(cfg *config.Config) error {
+			var done []string
+			var failed []error // 하나가 안 되어도 나머지는 설정한다
+			gitErr, err := updateGit(func(cfg *config.Config) error {
 				servers := slices.Sorted(maps.Keys(cfg.Hosts))
 				if *ctx.server != "" {
 					servers = []string{config.CleanAddress(*ctx.server)}
@@ -54,16 +56,22 @@ func newAuthSetupGitCmd(ctx *cmdContext) *cobra.Command {
 				if len(servers) == 0 {
 					return config.ErrNoHost
 				}
-				var failed []error // 하나가 안 되어도 나머지는 설정한다
 				for _, server := range servers {
 					if err := enableGit(cfg, server); err != nil {
 						failed = append(failed, err)
 						continue
 					}
-					fmt.Fprintf(cmd.OutOrStdout(), "✓ %s 에 Git 자격 증명 도우미를 설정했습니다.\n", server)
+					done = append(done, server)
 				}
-				return errors.Join(failed...)
+				return nil
 			})
+			if err := errors.Join(err, gitErr); err != nil {
+				return errors.Join(append(failed, err)...)
+			}
+			for _, server := range done {
+				fmt.Fprintf(cmd.OutOrStdout(), "✓ %s 에 Git 자격 증명 도우미를 설정했습니다.\n", server)
+			}
+			return errors.Join(failed...)
 		},
 	}
 }
@@ -107,23 +115,46 @@ func gitFile() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "gitconfig"), nil
+	// git은 상대 경로를 그 줄이 든 설정 파일의 폴더에서 찾는다
+	return filepath.Abs(filepath.Join(dir, "gitconfig"))
 }
 
-// syncGit은 cfg에서 git을 켠 서버로 gitFile을 다시 만들고, 전역 설정이 그것을 가리키게 한다. 켠 서버가 없으면 둘 다 거둔다.
-// 무엇이 바뀌었는지 묻지 않으므로 몇 번을 불러도, 도중에 실패한 뒤에 다시 불러도 결과가 같다.
-func syncGit(cfg *config.Config) error {
-	file, err := gitFile()
+// gitLine은 전역 설정의 한 줄이다.
+type gitLine struct{ name, value string }
+
+// globalLines는 전역 설정에서 자격 증명과 다른 파일을 가리키는 줄을 적힌 순서대로 읽는다. git이나 전역 설정이 없으면 비어 있다.
+func globalLines() ([]gitLine, error) {
+	out, err := exec.Command("git", "config", "--global", "--null", "--get-regexp", `^(credential|include|includeif)\.`).Output()
+	if errors.Is(err, exec.ErrNotFound) || isGitExit(err, 1) {
+		return nil, nil
+	}
 	if err != nil {
+		return nil, fmt.Errorf("git의 전역 설정을 읽을 수 없습니다: %w", err)
+	}
+	var lines []gitLine
+	for _, entry := range strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00") {
+		name, value, _ := strings.Cut(entry, "\n")
+		lines = append(lines, gitLine{name, value})
+	}
+	return lines, nil
+}
+
+// unsetGit은 전역 설정에서 값이 value인 줄을 지운다. 없으면 아무 일도 하지 않는다.
+func unsetGit(name, value string) error {
+	if err := runGit("config", "--global", "--unset-all", name, "^"+regexp.QuoteMeta(value)+"$"); err != nil && !isGitExit(err, 5) {
 		return err
 	}
+	return nil
+}
+
+// writeGitFile은 cfg에서 git을 켠 서버로 gitFile을 다시 만든다. 켠 서버가 없으면 지우고 거짓을 돌려준다.
+func writeGitFile(cfg *config.Config, file string) (enabled bool, err error) {
 	exe, err := os.Executable()
 	if err != nil {
 		exe = "yona"
 	}
 	var b strings.Builder
 	b.WriteString("# yona-cli가 만드는 파일이다. 로그인하고 로그아웃할 때마다 다시 쓴다.\n")
-	enabled := false
 	for _, server := range slices.Sorted(maps.Keys(cfg.Hosts)) {
 		keys, err := credentialKeys(server)
 		if err != nil || !cfg.Hosts[server].Git {
@@ -136,23 +167,50 @@ func syncGit(cfg *config.Config) error {
 			fmt.Fprintf(&b, "[credential %s]\n\thelper = \n\thelper = %s\n\tuseHttpPath = true\n", gitQuote(key), gitQuote("!"+shellQuote(exe)+" auth git-credential"))
 		}
 	}
-	pattern := "^" + regexp.QuoteMeta(file) + "$"
-	if !enabled {
-		if err := unsetGit("include.path", pattern); err != nil {
-			return err
-		}
-		if err := os.Remove(file); err != nil && !os.IsNotExist(err) {
-			return err
-		}
-		return nil
+	if enabled {
+		return true, config.ReplaceFile(file, []byte(b.String()), func(mode os.FileMode) os.FileMode { return mode })
 	}
-	if err := config.ReplaceFile(file, []byte(b.String()), func(mode os.FileMode) os.FileMode { return mode }); err != nil {
+	if err := os.Remove(file); err != nil && !os.IsNotExist(err) {
+		return false, err
+	}
+	return false, nil
+}
+
+// syncGit은 gitFile을 다시 만들고 전역 설정의 맨 끝이 그것을 가리키게 한다. 무엇이 바뀌었는지 묻지 않으므로 몇 번을 불러도,
+// 도중에 실패한 뒤에 다시 불러도 결과가 같다.
+func syncGit(cfg *config.Config) error {
+	file, err := gitFile()
+	if err != nil {
 		return err
 	}
-	if exec.Command("git", "config", "--global", "--get", "include.path", pattern).Run() == nil {
+	enabled, err := writeGitFile(cfg, file)
+	if err != nil {
+		return err
+	}
+	lines, err := globalLines()
+	if err != nil {
+		return err
+	}
+	ours := gitLine{"include.path", file}
+	if enabled && slices.Index(lines, ours) == len(lines)-1 && len(lines) > 0 {
 		return nil
 	}
-	return runGit("config", "--global", "--add", "include.path", file)
+	if slices.Contains(lines, ours) {
+		if err := unsetGit(ours.name, ours.value); err != nil {
+			return err
+		}
+	}
+	if !enabled {
+		return nil
+	}
+	// 우리 줄 뒤에 다른 도우미가 있으면 git이 토큰을 그 도우미에도 저장해 로그아웃해도 남는다. `--add include.path`는 이미 있는
+	// include 구역에 넣으므로, 새 이름으로 맨 끝에 구역을 만든 뒤 이름을 바꾼다
+	const section = "yona-cli-include"
+	_ = runGit("config", "--global", "--remove-section", section) // 지난번에 이름을 바꾸지 못했으면 남아 있다
+	if err := runGit("config", "--global", "--add", section+".path", file); err != nil {
+		return err
+	}
+	return runGit("config", "--global", "--rename-section", section, "include")
 }
 
 // gitQuote는 git 설정 파일에 적는 값이다.
@@ -160,76 +218,77 @@ func gitQuote(value string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(value) + `"`
 }
 
-// unsetGit은 전역 설정에서 정규식에 맞는 값을 지운다. 없으면 아무 일도 하지 않는다.
-func unsetGit(name, pattern string) error {
-	if err := runGit("config", "--global", "--unset-all", name, pattern); err != nil && !isGitExit(err, 5) {
-		return err
-	}
-	return nil
-}
-
 // oldHelper는 전의 판(v0.1.1까지)이 전역 설정에 직접 넣은 도우미이다. gh와 glab도 같은 이름의 명령을 도우미로 쓰므로 프로그램의
 // 이름까지 본다.
 var oldHelper = regexp.MustCompile(`(?i)[/\\!']yona(\.exe)?'? auth git-credential$`)
 
-// moveOldLines는 전의 판이 전역 설정에 넣은 줄을 거두고, 그 줄이 맡던 서버를 cfg에서 켠다. 바뀐 것이 있으면 참이다.
-func moveOldLines(cfg *config.Config) (moved bool, err error) {
-	out, err := exec.Command("git", "config", "--global", "--null", "--get-regexp", `^credential\..*\.helper$`).Output()
-	if err != nil {
-		return false, nil // git이 없거나 건 것이 없다
+// oldKeys는 전의 판이 전역 설정에 넣은 줄의 이름(credential.<서버>.helper)과 값들이다.
+func oldKeys() (map[string][]string, error) {
+	lines, err := globalLines()
+	keys := map[string][]string{}
+	for _, line := range lines {
+		if strings.HasPrefix(line.name, "credential.") && strings.HasSuffix(line.name, ".helper") {
+			keys[line.name] = append(keys[line.name], line.value)
+		}
 	}
-	values := map[string][]string{}
-	var names []string
-	for _, entry := range strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00") {
-		name, value, _ := strings.Cut(entry, "\n")
-		if _, ok := values[name]; !ok {
-			names = append(names, name)
-		}
-		values[name] = append(values[name], value)
-	}
-	for _, name := range names {
-		if !slices.ContainsFunc(values[name], oldHelper.MatchString) {
-			continue
-		}
-		key := strings.TrimSuffix(strings.TrimPrefix(name, "credential."), ".helper")
-		others := slices.ContainsFunc(values[name], func(v string) bool { return v != "" && !oldHelper.MatchString(v) })
-		// 빈 줄부터 지운다. 도중에 실패하면 남은 도우미 줄을 보고 다음에 다시 한다
-		if err := unsetGit(name, "^$"); err != nil {
-			return moved, err
-		}
-		if err := unsetGit(name, `yona(\.exe)?'? auth git-credential$`); err != nil {
-			return moved, err
-		}
+	maps.DeleteFunc(keys, func(_ string, values []string) bool { return !slices.ContainsFunc(values, oldHelper.MatchString) })
+	return keys, err
+}
+
+// oldServer는 전의 판이 건 키가 가리키는 서버이다.
+func oldServer(name string) string {
+	return config.CleanAddress(strings.TrimSuffix(strings.TrimPrefix(name, "credential."), ".helper"))
+}
+
+// removeOldKeys는 전의 판이 넣은 줄을 거둔다. 도우미 줄을 마지막에 지워, 도중에 실패하면 다음에 다시 찾는다.
+func removeOldKeys(keys map[string][]string) error {
+	for _, name := range slices.Sorted(maps.Keys(keys)) {
+		others := slices.ContainsFunc(keys[name], func(v string) bool { return v != "" && !oldHelper.MatchString(v) })
 		if !others {
-			if err := unsetGit("credential."+key+".useHttpPath", ""); err != nil {
-				return moved, err
+			if err := unsetGit(strings.TrimSuffix(name, "helper")+"useHttpPath", "true"); err != nil {
+				return err
 			}
 		}
-		moved = true
+		for _, mine := range []func(string) bool{func(v string) bool { return v == "" }, oldHelper.MatchString} {
+			for _, value := range keys[name] {
+				if mine(value) {
+					if err := unsetGit(name, value); err != nil {
+						return err
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// updateGit은 저장된 설정을 change로 고쳐 저장하고 git에 반영한다. 전의 판의 줄이 맡던 서버는 먼저 켠 것으로 저장하고, 새 설정이
+// 자리를 잡은 뒤에 그 줄을 지운다. 그래야 어디에서 실패해도 잃는 서버가 없다. gitErr는 저장은 되었지만 git에 반영하지 못한
+// 까닭이다.
+func updateGit(change func(cfg *config.Config) error) (gitErr, err error) {
+	cfg, err := config.Load()
+	if err != nil {
+		return nil, err
+	}
+	old, oldErr := oldKeys()
+	for name := range old {
 		for server, host := range cfg.Hosts {
-			if clean := config.CleanAddress(key); server == clean || strings.HasPrefix(server, clean+"/") {
+			if key := oldServer(name); server == key || strings.HasPrefix(server, key+"/") {
 				host.Git = true
 				cfg.Hosts[server] = host
 			}
 		}
 	}
-	return moved, nil
-}
-
-// updateGit은 저장된 설정을 읽어 전의 판의 줄을 옮기고, change로 고친 뒤 저장하고 git에 반영한다.
-func updateGit(change func(cfg *config.Config) error) error {
-	cfg, err := config.Load()
-	if err != nil {
-		return err
+	if err := change(cfg); err != nil {
+		return nil, err
 	}
-	if _, err := moveOldLines(cfg); err != nil {
-		return err
-	}
-	changeErr := change(cfg)
 	if err := config.Save(cfg); err != nil {
-		return err
+		return nil, err
 	}
-	return errors.Join(changeErr, syncGit(cfg))
+	if err := errors.Join(oldErr, syncGit(cfg)); err != nil {
+		return err, nil
+	}
+	return removeOldKeys(old), nil
 }
 
 // enableGit은 server에서 git을 켠다. 걸 수 없는 서버이면 까닭을 돌려준다.
@@ -305,7 +364,9 @@ func newAuthGitCredentialCmd() *cobra.Command {
 				cred.User = user.LoginID
 				// 그사이 바뀐 설정을 되돌리지 않도록 다시 읽고, 지금 서버는 그대로 둔다. 저장하지 못해도 git에는 답한다.
 				if cfg, err = config.Load(); err == nil && cfg.Hosts[cred.Server].Token == cred.Token {
-					cfg.Hosts[cred.Server] = config.Host{Token: cred.Token, User: user.LoginID}
+					host := cfg.Hosts[cred.Server]
+					host.User = user.LoginID
+					cfg.Hosts[cred.Server] = host
 					err = config.Save(cfg)
 				}
 				if err != nil {

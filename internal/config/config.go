@@ -399,20 +399,24 @@ func CleanAddress(address string) string {
 }
 
 // oneForm은 저장된 주소를 [CleanAddress]의 표기로 바꾼다. 전의 판은 적은 그대로 저장해 같은 서버가 둘일 수 있다. 그러면 지금
-// 서버의 것을, 아니면 이미 바른 표기로 적힌 것을 남긴다.
+// 서버의 것을, 아니면 이미 바른 표기로 적힌 것을 남긴다. 둘 가운데 하나라도 git에 걸었으면 건 것이다.
 func (c *Config) oneForm() {
 	hosts := map[string]Host{}
-	for _, server := range slices.Sorted(maps.Keys(c.Hosts)) {
-		clean := CleanAddress(server)
-		if _, taken := hosts[clean]; taken && server != clean && server != c.CurrentHost {
-			continue
+	rank := func(server string) int {
+		switch server {
+		case c.CurrentHost:
+			return 2
+		case CleanAddress(server):
+			return 1
 		}
-		if server == clean && CleanAddress(c.CurrentHost) == clean && c.CurrentHost != clean {
-			if _, taken := hosts[clean]; taken {
-				continue
-			}
-		}
-		hosts[clean] = c.Hosts[server]
+		return 0
+	}
+	servers := slices.Sorted(maps.Keys(c.Hosts))
+	slices.SortStableFunc(servers, func(a, b string) int { return rank(a) - rank(b) })
+	for _, server := range servers { // 뒤의 것이 남는다
+		host, clean := c.Hosts[server], CleanAddress(server)
+		host.Git = host.Git || hosts[clean].Git
+		hosts[clean] = host
 	}
 	c.Hosts, c.CurrentHost = hosts, CleanAddress(c.CurrentHost)
 }
