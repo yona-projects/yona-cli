@@ -274,6 +274,12 @@ func newIssueEditCmd(ctx *cmdContext) *cobra.Command {
 				req.Labels = &ids
 			}
 			if _, err := client.UpdateIssue(cmd.Context(), owner, project, number, req); err != nil {
+				// 이미 함께 붙어 있는 라벨은 서버가 받으므로 거절당한 뒤에 까닭을 찾는다
+				if strings.Contains(err.Error(), "labels of an exclusive category") {
+					if _, why := client.ResolveIssueLabels(cmd.Context(), owner, project, labels); why != nil {
+						return why
+					}
+				}
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "이슈 #%d을(를) 수정했습니다.\n", number)

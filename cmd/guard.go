@@ -66,6 +66,9 @@ func guard(root *cobra.Command) {
 		if found := unknownOption.FindStringSubmatch(err.Error()); found != nil && len(cmd.Commands()) > 0 && !strings.HasPrefix(found[1], "-_") {
 			return wrongPlace(root, found[1])
 		}
+		if names := cmd.Flags().Lookup("json"); names != nil && err.Error() == "flag needs an argument: --json" {
+			return noJSONNames(names.Annotations[jsonNamesAnnotation])
+		}
 		return inKorean(err)
 	})
 	guardGroups(root)

@@ -158,6 +158,7 @@ func newTeamCreateCmd(ctx *cmdContext) *cobra.Command {
 		Use:   "create <조직>/<팀>",
 		Short: "새 팀을 만든다 (조직에 속한 사람이 만들면 담당자가 된다)",
 		Long: `새 팀을 만든다. 조직에 속한 사람이 만들면 그 팀의 담당자가 된다.
+조직 구성원이면 누구나 만들 수 있지만, 조직 설정에서 조직 관리자만 만들도록 막을 수 있다.
 
 만든 것만으로는 프로젝트 권한이 생기지 않는다. 권한은 yona team project add로 준다.`,
 		Args: cobra.ExactArgs(1),

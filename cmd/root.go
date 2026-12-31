@@ -124,6 +124,54 @@ func wrongPlace(root *cobra.Command, arg string) error {
 // 내장 명령 이름과의 충돌을 막지만, 이후 새 내장 명령이 추가돼 이름이 겹치게 될 가능성까지
 // 방어하기 위해 여기서도 다시 확인한다.
 func expandAlias(args []string, root *cobra.Command) ([]string, error) {
+	args, err := replaceAlias(args, root)
+	if err != nil {
+		return nil, err
+	}
+	return checkNames(args, root)
+}
+
+// checkNames는 옵션 뒤에 온 하위 명령의 이름을 본다. 묶음은 첫 옵션에서 읽기를 그만두므로 `-R a/b issue lst`의 `lst`가 틀린 것을 모른다.
+// 이름이 틀렸거나 빠졌으면 오류이고, 묶음의 도움말을 물었으면 앞의 옵션을 뗀 인자를 돌려준다. 옵션이 앞에 없으면 Cobra에 맡긴다.
+func checkNames(args []string, root *cobra.Command) ([]string, error) {
+	cmd, skipped := root, ""
+	for at := 0; at < len(args); at++ {
+		arg := args[at]
+		if len(arg) > 1 && strings.HasPrefix(arg, "-") && arg != "--" {
+			known, joined := leadingOption(root, arg)
+			if known == nil || known.Name == "help" || known.Name == "version" {
+				if skipped != "" && known != nil && known.Name == "help" && cmd != root && cmd.HasSubCommands() {
+					return append(strings.Fields(cmd.CommandPath())[1:], "--help"), nil
+				}
+				return args, nil
+			}
+			if root.PersistentFlags().Lookup(known.Name) == nil {
+				skipped, _, _ = strings.Cut(arg, "=")
+			}
+			if !joined && known.NoOptDefVal == "" {
+				at++ // 값
+			}
+			continue
+		}
+		next, rest := descend(cmd, []string{arg})
+		if len(rest) > 0 {
+			if skipped != "" && !slices.Contains([]string{"help", "completion"}, arg) {
+				return nil, unknownCommand(cmd, arg)
+			}
+			return args, nil
+		}
+		if cmd = next; !cmd.HasSubCommands() {
+			return args, nil
+		}
+	}
+	if skipped != "" && cmd != root {
+		return nil, fmt.Errorf("%s 뒤에 하위 명령을 적으세요(적은 옵션: %s). %s --help로 쓸 수 있는 명령을 볼 수 있습니다", cmd.CommandPath(), skipped, cmd.CommandPath())
+	}
+	return args, nil
+}
+
+// replaceAlias는 별칭 하나를 푼다([expandAlias]).
+func replaceAlias(args []string, root *cobra.Command) ([]string, error) {
 	at := 0
 	helping := false
 	for at < len(args) && (args[at] == "help" || strings.HasPrefix(args[at], "-")) {
