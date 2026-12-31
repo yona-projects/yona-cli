@@ -31,7 +31,7 @@ func TestBrowse_PrintsPullRequestURL(t *testing.T) {
 	out, err := runCLI(t, "", "browse", "pr", "7", "--server", "https://yona.example.com", "--token", "t", "--repo", "acme/widgets")
 
 	require.NoError(t, err)
-	assert.Contains(t, out, "https://yona.example.com/acme/widgets/pull/7")
+	assert.Contains(t, out, "https://yona.example.com/acme/widgets/pullRequest/7")
 }
 
 func TestBrowse_ErrorsOnUnknownTarget(t *testing.T) {

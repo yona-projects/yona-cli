@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/yona-projects/yona-cli/internal/api"
@@ -131,7 +132,7 @@ func newProjectCreateCmd(ctx *cmdContext) *cobra.Command {
 			}
 			req := api.CreateProjectRequest{Name: name, Description: overview, Scope: scope, VCS: vcs}
 			var p *api.Project
-			if owner == me.LoginID {
+			if strings.EqualFold(owner, me.LoginID) { // 서버는 소유자의 대소문자를 가리지 않는다
 				p, err = client.CreateUserProject(cmd.Context(), req)
 			} else {
 				p, err = client.CreateOrgProject(cmd.Context(), owner, req)

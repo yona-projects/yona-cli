@@ -306,3 +306,24 @@ func unsetenv(t *testing.T, name string) {
 	t.Setenv(name, "")
 	require.NoError(t, os.Unsetenv(name))
 }
+
+// 아직 없는 파일을 가리키는 링크도 링크로 남기고, 쓸 수 있는지 보는 동안 설정 파일을 만들거나 지우지 않는다.
+func TestCheckWritableAndSave_KeepDanglingLink(t *testing.T) {
+	dir, dotfiles := t.TempDir(), t.TempDir()
+	t.Setenv(ConfigDirEnvVar, dir)
+	link, target := filepath.Join(dir, "config.yml"), filepath.Join(dotfiles, "yona.yml")
+	require.NoError(t, os.Symlink(target, link))
+	require.NoError(t, CheckWritable())
+	left, err := os.ReadDir(dotfiles)
+	require.NoError(t, err)
+	assert.Empty(t, left)
+	info, err := os.Lstat(link)
+	if assert.NoError(t, err) {
+		assert.NotZero(t, info.Mode()&os.ModeSymlink)
+	}
+	require.NoError(t, Save(&Config{CurrentHost: "b"}))
+	assert.FileExists(t, target)
+	info, err = os.Lstat(link)
+	require.NoError(t, err)
+	assert.NotZero(t, info.Mode()&os.ModeSymlink)
+}

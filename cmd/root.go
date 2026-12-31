@@ -3,6 +3,7 @@ package cmd
 
 import (
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -79,23 +80,32 @@ func Execute() error {
 }
 
 // expandAlias는 "yona alias set"으로 등록한 별칭을 실제 명령행으로 치환한다("yona pv 123" ->
-// "yona pr view 123"). 첫 인자가 이미 등록된 내장 명령이면 손대지 않는다 — alias set 시점에도
+// "yona pr view 123"). 앞에 온 전역 옵션(`--server`, `--token`)은 건너뛴다. 이름이 이미 등록된 내장 명령이면 손대지 않는다 — alias set 시점에도
 // 내장 명령 이름과의 충돌을 막지만, 이후 새 내장 명령이 추가돼 이름이 겹치게 될 가능성까지
 // 방어하기 위해 여기서도 다시 확인한다.
 func expandAlias(args []string, root *cobra.Command) []string {
-	if len(args) == 0 {
-		return args
+	at := 0
+	for at < len(args) && strings.HasPrefix(args[at], "--") {
+		flag, _, joined := strings.Cut(args[at][2:], "=")
+		known := root.PersistentFlags().Lookup(flag)
+		if known == nil {
+			return args
+		}
+		at++
+		if !joined && known.NoOptDefVal == "" {
+			at++ // 값
+		}
 	}
-	if isBuiltinCommand(root, args[0]) {
+	if at >= len(args) || isBuiltinCommand(root, args[at]) {
 		return args
 	}
 	cfg, err := config.Load()
 	if err != nil {
 		return args
 	}
-	expansion, ok := cfg.Aliases[args[0]]
+	expansion, ok := cfg.Aliases[args[at]]
 	if !ok {
 		return args
 	}
-	return append(strings.Fields(expansion), args[1:]...)
+	return slices.Concat(args[:at], strings.Fields(expansion), args[at+1:])
 }

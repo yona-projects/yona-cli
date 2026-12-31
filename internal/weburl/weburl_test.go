@@ -15,7 +15,7 @@ func TestIssue(t *testing.T) {
 }
 
 func TestPullRequest(t *testing.T) {
-	assert.Equal(t, "https://yona.example.com/acme/widgets/pull/7", PullRequest("https://yona.example.com", "acme", "widgets", 7))
+	assert.Equal(t, "https://yona.example.com/acme/widgets/pullRequest/7", PullRequest("https://yona.example.com", "acme", "widgets", 7))
 }
 
 func TestIssueList(t *testing.T) {
@@ -23,5 +23,5 @@ func TestIssueList(t *testing.T) {
 }
 
 func TestPullRequestList(t *testing.T) {
-	assert.Equal(t, "https://yona.example.com/acme/widgets/pulls", PullRequestList("https://yona.example.com", "acme", "widgets"))
+	assert.Equal(t, "https://yona.example.com/acme/widgets/pullRequests", PullRequestList("https://yona.example.com", "acme", "widgets"))
 }

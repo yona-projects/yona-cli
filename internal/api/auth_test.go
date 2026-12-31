@@ -133,11 +133,11 @@ func TestGetCurrentUser_CallsUserEndpointWithToken(t *testing.T) {
 
 // 앞단의 서버가 잠깐 거절해도 코드는 그대로 쓸 수 있다.
 func TestPollDeviceToken_RetriesTemporaryRefusal(t *testing.T) {
-	replies := []int{http.StatusTooManyRequests, http.StatusRequestTimeout}
+	replies := []int{http.StatusTooManyRequests, http.StatusRequestTimeout, http.StatusInternalServerError}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		if len(replies) > 0 {
 			w.WriteHeader(replies[0])
-			_, _ = w.Write([]byte("<html>"))
+			_, _ = w.Write([]byte(`{"status":500,"error":"Internal Server Error"}`))
 			replies = replies[1:]
 			return
 		}

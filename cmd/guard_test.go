@@ -908,3 +908,31 @@ func TestLogin_ChecksThatConfigIsWritableFirst(t *testing.T) {
 	require.Error(t, err)
 	assert.Empty(t, server.DeviceForms)
 }
+
+func TestAlias_WorksAfterGlobalOptions(t *testing.T) {
+	isolateConfigDir(t)
+	server, _ := newTeamServer(t, map[string]string{"GET /orgs/acme/teams": `{"result":[{"name":"ux","path":"acme/ux"}]}`})
+	_, err := runCLI(t, "", "alias", "set", "tl", "team list")
+	require.NoError(t, err)
+	for _, args := range [][]string{{"--server", server.URL, "--token", "t", "tl", "acme"}, {"--server=" + server.URL, "--token=t", "tl", "acme"}, {"tl", "acme", "--server", server.URL, "--token", "t"}} {
+		out, err := runCLI(t, "", args...)
+		require.NoError(t, err, args)
+		assert.Contains(t, out, "acme/ux", args)
+	}
+}
+
+func TestShellQuote_CoversEveryShellCharacter(t *testing.T) {
+	for _, path := range []string{"/opt/yona(1)/yona", "/opt/a&b;c/yona", "/opt/it's/yo na", "/usr/bin/yona", "/opt/$HOME/*?#~/yona"} {
+		out, err := exec.Command("sh", "-c", "printf %s "+shellQuote(path)).Output()
+		if assert.NoError(t, err, path) {
+			assert.Equal(t, path, string(out))
+		}
+	}
+}
+
+func TestProjectCreate_IgnoresCaseOfOwnLoginID(t *testing.T) {
+	isolateConfigDir(t)
+	server, calls := newTeamServer(t, map[string]string{"GET /user": `{"loginId":"jiho"}`, "POST /user/projects": `{"owner":"jiho","name":"app","id":1}`})
+	_, err := runCLI(t, "", "project", "create", "Jiho/app", "--server", server.URL, "--token", "t")
+	require.NoError(t, err, *calls)
+}

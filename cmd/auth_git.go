@@ -106,11 +106,8 @@ func setupGitCredential(server string) error {
 	return runGit("config", "--global", "credential."+key+".useHttpPath", "true")
 }
 
-// shellQuote는 경로에 공백이 있을 때만 작은따옴표로 감싼다(Git은 "!" 도우미를 셸로 실행한다).
+// shellQuote는 경로를 작은따옴표로 감싼다(Git은 "!" 도우미를 셸로 실행한다).
 func shellQuote(path string) string {
-	if !strings.ContainsAny(path, " \t'\"\\$`") {
-		return path
-	}
 	return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
 }
 

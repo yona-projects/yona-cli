@@ -19,9 +19,9 @@ func Issue(baseURL, owner, project string, number int64) string {
 	return fmt.Sprintf("%s/%d", Project(baseURL, owner, project)+"/issue", number)
 }
 
-// PullRequest는 PullRequestViewController.kt의 "/{owner}/{projectName}/pull/{number}"다.
+// PullRequest는 PullRequestViewController.kt의 "/{owner}/{projectName}/pullRequest/{number}"다.
 func PullRequest(baseURL, owner, project string, number int64) string {
-	return fmt.Sprintf("%s/%d", Project(baseURL, owner, project)+"/pull", number)
+	return fmt.Sprintf("%s/%d", Project(baseURL, owner, project)+"/pullRequest", number)
 }
 
 // IssueList는 IssueViewController.kt의 "/{owner}/{projectName}/issues"다.
@@ -29,7 +29,7 @@ func IssueList(baseURL, owner, project string) string {
 	return Project(baseURL, owner, project) + "/issues"
 }
 
-// PullRequestList는 PullRequestViewController.kt의 "/{owner}/{projectName}/pulls"다.
+// PullRequestList는 PullRequestListController.kt의 "/{owner}/{projectName}/pullRequests"다.
 func PullRequestList(baseURL, owner, project string) string {
-	return Project(baseURL, owner, project) + "/pulls"
+	return Project(baseURL, owner, project) + "/pullRequests"
 }

@@ -133,27 +133,50 @@ func CheckWritable() error {
 	if err != nil {
 		return err
 	}
-	_, missing := os.Stat(path)
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE, 0o600)
-	if err != nil {
+	path = target(path)
+	if err := writable(path); err != nil {
 		return fmt.Errorf("설정 파일을 쓸 수 없습니다(%s): %w", path, err)
 	}
-	if missing != nil {
-		defer os.Remove(path)
+	return nil
+}
+
+// writable은 있는 파일이면 쓰려고 열어 보고, 없으면 옆에 임시 파일을 만들어 본다. 설정 파일은 만들거나 지우지 않는다.
+func writable(path string) error {
+	file, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if os.IsNotExist(err) {
+		if file, err = os.CreateTemp(filepath.Dir(path), ".config-*.tmp"); err == nil {
+			defer os.Remove(file.Name())
+		}
+	}
+	if err != nil {
+		return err
 	}
 	return file.Close()
+}
+
+// target은 심볼릭 링크가 가리키는 파일이다. 그 파일이 아직 없어도 된다.
+func target(path string) string {
+	for range 10 {
+		next, err := os.Readlink(path)
+		if err != nil {
+			break
+		}
+		if !filepath.IsAbs(next) {
+			next = filepath.Join(filepath.Dir(path), next)
+		}
+		path = next
+	}
+	return path
 }
 
 // replaceFile은 옆에 새 파일을 다 쓴 뒤 이름을 바꾼다. 디스크가 차서 쓰지 못해도 있던 토큰이 남는다. 읽기 전용 파일은
 // 바꾸지 않고, 심볼릭 링크는 가리키는 파일을 바꾼다. 옆에 파일을 만들 수 없는 곳(파일 하나만 붙인 컨테이너)에서는 직접 쓴다.
 func replaceFile(path string, data []byte) error {
-	if real, err := filepath.EvalSymlinks(path); err == nil {
-		path = real
-		file, err := os.OpenFile(path, os.O_WRONLY, 0)
-		if err != nil {
+	path = target(path)
+	if _, err := os.Stat(path); err == nil {
+		if err := writable(path); err != nil {
 			return err
 		}
-		_ = file.Close()
 	}
 	temp, err := os.CreateTemp(filepath.Dir(path), ".config-*.tmp") // 권한은 0600이다
 	if err != nil {

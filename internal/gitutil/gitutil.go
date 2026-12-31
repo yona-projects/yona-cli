@@ -49,7 +49,12 @@ func parseRemote(address string) (remote, error) {
 		}
 		return remote{web: u.Scheme == "http" || u.Scheme == "https", at: u, path: clean(u.Path)}, nil
 	}
-	if before, after, ok := strings.Cut(address, ":"); ok && !strings.Contains(before, "/") {
+	before, after, ok := strings.Cut(address, ":")
+	if user, _, found := strings.Cut(address, "["); found && (user == "" || strings.HasSuffix(user, "@")) { // git@[::1]:owner/project.git
+		before, after, ok = strings.Cut(address, "]:")
+		before += "]"
+	}
+	if ok && !strings.Contains(before, "/") {
 		// git@host:owner/project.git 같은 scp 스타일 SSH URL. 서버가 이름의 한글을 %로 적어 준다.
 		if decoded, err := url.PathUnescape(after); err == nil {
 			after = decoded
@@ -168,14 +173,16 @@ func DetectRepo(ctx context.Context, server string, others []string, explicit bo
 		return r.split("")
 	}
 	shown := r.at.Host
-	if _, known := r.under(server); !known && !r.web {
+	candidates := append([]string{server}, others...)
+	known := slices.ContainsFunc(candidates, func(c string) bool { _, ok := r.under(c); return ok })
+	if !known && !r.web {
 		if host := sshHost(ctx, r.at.Hostname()); host != "" {
 			r.at = &url.URL{Scheme: r.at.Scheme, Host: host}
 		}
 	}
 
 	var matched []string
-	for _, candidate := range append([]string{server}, others...) {
+	for _, candidate := range candidates {
 		known := slices.ContainsFunc(matched, func(m string) bool { return sameServer(m, candidate) })
 		if _, ok := r.under(candidate); ok && !known {
 			matched = append(matched, candidate)
@@ -185,7 +192,7 @@ func DetectRepo(ctx context.Context, server string, others []string, explicit bo
 		return "", "", fmt.Errorf("이 저장소의 origin(%s)은 서버의 주소가 아닙니다", r.path)
 	}
 	if len(matched) == 0 {
-		return "", "", fmt.Errorf("이 저장소(%s)는 지금 서버(%s)의 것이 아닙니다", shown, server)
+		return "", "", fmt.Errorf("이 저장소(%s)는 지금 서버(%s)의 것이 아닙니다. 이름만 다른 같은 서버이면 -R로 프로젝트를 정하세요", shown, server)
 	}
 	best := matched[0]
 	for _, candidate := range matched[1:] {
