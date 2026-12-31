@@ -94,6 +94,7 @@ func newWikiListCmd(ctx *cmdContext) *cobra.Command {
 	cmd.Flags().StringVarP(&repo, "repo", "R", "", `대상 프로젝트, "owner/project" 형식 (생략 시 현재 디렉터리의 git origin remote로 자동감지)`)
 	cmd.Flags().StringVar(&query, "query", "", "제목 부분일치 검색어(생략하면 전체 목록)")
 	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json name,title)")
+	markFilters(cmd, "query")
 	return cmd
 }
 

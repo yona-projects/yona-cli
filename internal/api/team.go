@@ -31,9 +31,9 @@ type TeamRef struct {
 
 // TeamMember는 팀 구성원 한 명과 팀 안의 역할이다.
 type TeamMember struct {
-	LoginID string `json:"loginId"`
-	Name    string `json:"name"`
-	Role    string `json:"role"`
+	LoginID string  `json:"loginId"`
+	Name    *string `json:"name"`
+	Role    string  `json:"role"`
 }
 
 // TeamProject는 팀이 직접 권한을 가진 프로젝트다.

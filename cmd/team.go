@@ -130,7 +130,7 @@ func newTeamViewCmd(ctx *cmdContext) *cobra.Command {
 			out := cmd.OutOrStdout()
 			fmt.Fprintf(out, "%s\n%s\n\n조직의 모든 프로젝트: %s\n\n구성원:\n", team.Path, text(team.Description), allProjects(*team))
 			for _, m := range members {
-				fmt.Fprintf(out, "  %s\t%s\t%s\n", m.LoginID, m.Role, m.Name)
+				fmt.Fprintf(out, "  %s\t%s\t%s\n", m.LoginID, m.Role, text(m.Name))
 			}
 			fmt.Fprintln(out, "\n프로젝트:")
 			for _, p := range projects {
@@ -389,7 +389,7 @@ func parseTeamProject(args []string) (org, team, project string, err error) {
 	project = args[1]
 	if i := strings.LastIndex(project, "/"); i >= 0 {
 		if !strings.EqualFold(project[:i], org) {
-			return "", "", "", fmt.Errorf("팀에는 같은 조직(%s)의 프로젝트만 추가할 수 있습니다 (입력값: %q)", org, project)
+			return "", "", "", fmt.Errorf("팀은 자기 조직(%s)의 프로젝트에만 권한을 가집니다 (입력값: %q)", org, project)
 		}
 		project = project[i+1:]
 	}

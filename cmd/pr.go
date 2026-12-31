@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -64,7 +65,7 @@ func newPRListCmd(ctx *cmdContext) *cobra.Command {
 				ReviewRequested: reviewRequested, Page: page, Limit: limit,
 				CreatedSince: createdSince, CreatedUntil: createdUntil, UpdatedBefore: updatedBefore, MergedSince: mergedSince, MergedUntil: mergedUntil, Sort: sortBy,
 			}
-			if len(labels) > 0 {
+			if labels := nonBlank(labels); len(labels) > 0 {
 				ids, err := client.ResolveLabelIDs(cmd.Context(), owner, project, labels)
 				if err != nil {
 					return err
@@ -83,7 +84,7 @@ func newPRListCmd(ctx *cmdContext) *cobra.Command {
 				return nil
 			}
 			for _, pr := range result.Items {
-				fmt.Fprintf(cmd.OutOrStdout(), "#%d\t%s\t%s\n", pr.Number, pr.State, pr.Title)
+				fmt.Fprintf(cmd.OutOrStdout(), "#%d\t%s\t%s\n", pr.Number, pr.State, oneLine(pr.Title))
 			}
 			return nil
 		},
@@ -105,6 +106,7 @@ func newPRListCmd(ctx *cmdContext) *cobra.Command {
 	cmd.Flags().IntVar(&page, "page", 0, "쪽 번호 (1부터, 생략 시 1)")
 	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json number,title,state)")
 	cmd.Flags().BoolVar(&web, "web", false, "API 호출 대신 풀 리퀘스트 목록 웹 페이지를 브라우저로 연다")
+	markFilters(cmd, "state", "created-since", "created-until", "updated-before", "merged-since", "merged-until", "sort", "author", "assignee", "review-requested", "search", "label")
 	return cmd
 }
 
@@ -231,6 +233,14 @@ func newPREditCmd(ctx *cmdContext) *cobra.Command {
 			if assignee != "" && removeAssignee {
 				return fmt.Errorf("--assignee와 --remove-assignee는 함께 쓸 수 없습니다")
 			}
+			// 리뷰어는 마지막에 보내므로 모양이 틀린 팀은 앞의 것을 바꾸기 전에 거른다.
+			for _, reviewer := range append(splitList(addReviewers), splitList(removeReviewers)...) {
+				if strings.Contains(reviewer, "/") {
+					if _, _, err := parseTeam(reviewer); err != nil {
+						return err
+					}
+				}
+			}
 			client, err := ctx.newClient()
 			if err != nil {
 				return err
@@ -300,6 +310,11 @@ func newPREditCmd(ctx *cmdContext) *cobra.Command {
 	cmd.Flags().StringArrayVar(&addReviewers, "add-reviewer", nil, "리뷰를 요청할 로그인ID나 팀(조직/팀) (반복 지정 또는 쉼표로 구분)")
 	cmd.Flags().StringArrayVar(&removeReviewers, "remove-reviewer", nil, "리뷰 요청을 취소할 로그인ID나 팀(조직/팀) (반복 지정 또는 쉼표로 구분)")
 	return cmd
+}
+
+// nonBlank는 빈 값을 뺀 목록이다.
+func nonBlank(values []string) []string {
+	return slices.DeleteFunc(slices.Clone(values), func(v string) bool { return strings.TrimSpace(v) == "" })
 }
 
 // splitList는 반복 지정한 값 각각을 쉼표로 나눠 공백을 걷어낸 하나의 목록으로 편다.

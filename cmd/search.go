@@ -49,7 +49,7 @@ func newSearchIssuesCmd(ctx *cmdContext) *cobra.Command {
 				if item.Number != nil {
 					number = fmt.Sprintf("%d", *item.Number)
 				}
-				fmt.Fprintf(cmd.OutOrStdout(), "%s#%s\t%s\n", item.Project, number, item.Title)
+				fmt.Fprintf(cmd.OutOrStdout(), "%s#%s\t%s\n", item.Project, number, oneLine(item.Title))
 			}
 			return nil
 		},
@@ -117,7 +117,7 @@ func newSearchPullRequestsCmd(ctx *cmdContext) *cobra.Command {
 				return nil
 			}
 			for _, pr := range result.Items {
-				fmt.Fprintf(cmd.OutOrStdout(), "%s/%s#%d\t%s\t%s\n", pr.ToProject.Owner, pr.ToProject.Name, pr.Number, pr.State, pr.Title)
+				fmt.Fprintf(cmd.OutOrStdout(), "%s/%s#%d\t%s\t%s\n", pr.ToProject.Owner, pr.ToProject.Name, pr.Number, pr.State, oneLine(pr.Title))
 			}
 			return nil
 		},
@@ -125,5 +125,6 @@ func newSearchPullRequestsCmd(ctx *cmdContext) *cobra.Command {
 	cmd.Flags().StringVar(&state, "state", "", "상태로 필터링 (all, open, closed, 생략 시 서버 기본값)")
 	cmd.Flags().IntVar(&page, "page", 0, "쪽 번호 (1부터, 생략 시 1, 한 쪽은 20개)")
 	cmd.Flags().StringVar(&jsonFields, "json", "", "콤마로 구분한 필드만 뽑아 JSON으로 출력 (예: --json number,title,state)")
+	markFilters(cmd, "state")
 	return cmd
 }

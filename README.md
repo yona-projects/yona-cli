@@ -24,7 +24,7 @@ Homebrew/Scoop/`.deb`/`.rpm` 패키지는 아직 지원하지 않는다.
 ## 사용법
 
 ```bash
-# 로그인 (yona 웹 UI에서 발급받은 Personal Access Token 필요)
+# 로그인 (화면에 나온 코드를 브라우저에서 승인한다)
 yona auth login --server https://yona.example.com
 
 # 로그인 상태 확인
@@ -43,12 +43,15 @@ yona auth logout
 
 ## 인증
 
-`yona auth login`에는 웹 UI에서 미리 발급받은 토큰이 필요하다. 다음 중 하나를 발급해 입력한다.
+`yona auth login`은 코드를 보여 주고 브라우저를 연다. 로그인한 브라우저에서 그 코드를 승인하면 토큰이 발급되어 설정 파일에 저장된다. 미리 발급받은 토큰은 필요 없다. 브라우저가 없는 컴퓨터에서는 `--no-browser`로 주소와 코드만 본다. 요청할 범위는 `--scopes`로 좁힌다.
 
-- 레거시 전권 토큰(`/user/editform/token_reset`)
-- 모든 스코프 그룹을 write로 선택한 Fine-grained 토큰(`/user/editform/tokens`)
+이미 발급받은 토큰이 있으면 표준입력으로 저장한다. `--token <값>`도 되지만 셸 기록에 토큰이 남는다.
 
-CI/봇/서드파티 연동처럼 권한을 좁히고 싶을 때는 저장소/권한 범위를 제한한 Fine-grained 토큰을 발급받아 `--token`으로 그때그때 넘긴다. 이 값은 설정 파일에 저장되지 않고 해당 호출에만 적용된다.
+```bash
+yona auth login --server https://yona.example.com --with-token < token.txt
+```
+
+CI나 봇처럼 권한을 좁히고 싶을 때는 필요한 범위만 고른 토큰을 발급받아 `--token`이나 `YONA_TOKEN`으로 넘긴다. 이 값은 설정 파일에 저장되지 않고 해당 호출에만 적용된다. `--token`에 빈 값을 주면 저장된 토큰을 쓰지 않고 오류로 끝난다.
 
 ```bash
 yona issue list --repo acme/widgets --token <제한된 토큰>
@@ -69,7 +72,7 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 - **`-L, --limit <N>`**: 결과 개수를 제한한다.
 - **`--web`**: API 호출 대신 해당 리소스의 웹 페이지를 브라우저로 연다(`view`/`list` 계열).
 
-이름, 역할, 리뷰어처럼 비울 수 없는 옵션에 빈 값을 주면 요청을 보내지 않고 오류로 끝난다. 본문과 설명은 빈 값을 주면 비워지고, 목록과 검색의 거르는 조건은 빈 값이면 거르지 않는다.
+이름, 역할, 리뷰어, `--token`, `--server`, `--repo`처럼 비울 수 없는 옵션과 인자에 빈 값을 주면 요청을 보내지 않고 오류로 끝난다. 본문과 설명은 빈 값을 주면 비워지고, 목록과 검색의 거르는 조건은 빈 값이면 거르지 않는다.
 
 ## 명령어
 
@@ -77,9 +80,11 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 
 | 명령 | 설명 |
 |---|---|
-| `yona auth login --server <URL> [--token <값>]` | 로그인 정보 저장 |
+| `yona auth login --server <URL> [--with-token\|--token <값>] [--scopes <범위>] [--no-browser] [--no-git-setup]` | 브라우저에서 승인해 로그인. Git 자격 증명 도우미도 설정한다(`--no-git-setup`으로 생략) |
 | `yona auth logout` | 로그인 정보 삭제 |
 | `yona auth status` | 로그인 상태 표시(토큰은 마스킹) |
+| `yona auth token` | 저장된 토큰 출력 |
+| `yona auth setup-git` | git clone/push가 저장된 토큰을 쓰도록 Git 자격 증명 도우미 설정 |
 
 ### `yona server`
 
@@ -102,10 +107,10 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 
 | 명령 | 설명 |
 |---|---|
-| `yona issue list [-R <owner/project>] [--state] [--assignee] [--label] [--author] [--created-since] [--created-until] [-L N] [--json fields] [--web]` | 목록. `--created-since`는 이상, `--created-until`은 미만(날짜만 쓰면 UTC 0시). `--json`에 `closedAt`, `authorFirstTime`을 쓸 수 있다 |
+| `yona issue list [-R <owner/project>] [--state] [--assignee] [--label] [--author] [--created-since] [--created-until] [-L N] [--page] [--json fields] [--web]` | 목록. `--created-since`는 이상, `--created-until`은 미만(날짜만 쓰면 UTC 0시). `--json`에 `closedAt`, `authorFirstTime`을 쓸 수 있다 |
 | `yona issue view <number> [-R ...] [--json fields] [--web]` | 조회 |
-| `yona issue create -R <owner/project> --title <제목> [--body]` | 생성 |
-| `yona issue edit <number> [-R ...] [--title] [--body]` | 제목/본문 수정(생략한 필드는 기존 값 유지) |
+| `yona issue create -R <owner/project> --title <제목> [--body] [--assignee] [--label]` | 생성 |
+| `yona issue edit <number> [-R ...] [--title] [--body] [--assignee\|--remove-assignee] [--label]` | 수정(생략한 항목은 그대로). `--label`은 라벨 전체를 지정한 것으로 바꾼다 |
 | `yona issue comment <number> [-R ...] --body <내용>` | 댓글 작성 |
 | `yona issue close <number> [-R ...]` | 닫기 |
 | `yona issue reopen <number> [-R ...]` | 다시 열기 |
@@ -116,10 +121,10 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 
 | 명령 | 설명 |
 |---|---|
-| `yona pr list [-R <owner/project>] [--state open\|closed\|merged\|all] [--author] [--review-requested] [--label] [--created-since] [--created-until] [--updated-before] [--merged-since] [--merged-until] [--sort updated\|created] [-L N] [--json fields] [--web]` | 목록. 기간 옵션은 이상과 미만(날짜만 쓰면 UTC 0시), `--json`에 `authorFirstTime`을 쓸 수 있다 |
+| `yona pr list [-R <owner/project>] [--state open\|closed\|merged\|all] [--author] [--assignee] [--review-requested] [--search] [--label] [--created-since] [--created-until] [--updated-before] [--merged-since] [--merged-until] [--sort updated\|created] [-L N] [--page] [--json fields] [--web]` | 목록. 기간 옵션은 이상과 미만(날짜만 쓰면 UTC 0시), `--json`에 `authorFirstTime`을 쓸 수 있다 |
 | `yona pr view <number> [-R ...] [--json fields] [--web]` | 조회 |
-| `yona pr create -R <owner/project> --title <제목> --from <owner/project> --from-branch <브랜치> --to-branch <브랜치>` | 생성(`--from`은 fork 프로젝트를 "owner/project" 형식으로 지정) |
-| `yona pr edit <number> [-R ...] [--title] [--body] [--add-reviewer ID[,ID]] [--remove-reviewer ID[,ID]]` | 제목/본문 수정(생략한 필드는 기존 값 유지). 리뷰어에는 팀(`조직/팀`)도 쓸 수 있다 |
+| `yona pr create -R <owner/project> --title <제목> --from <owner/project> --from-branch <브랜치> --to-branch <브랜치> [--body]` | 생성(`--from`은 fork 프로젝트를 "owner/project" 형식으로 지정) |
+| `yona pr edit <number> [-R ...] [--title] [--body] [--assignee\|--remove-assignee] [--add-label] [--remove-label] [--add-reviewer ID[,ID]] [--remove-reviewer ID[,ID]]` | 수정(생략한 항목은 그대로). 리뷰어에는 팀(`조직/팀`)도 쓸 수 있다 |
 | `yona pr merge <number> [-R ...] [--method merge\|squash\|rebase] [--commit-title] [--commit-message] [--json fields]` | 머지. `--method`를 생략하면 프로젝트의 기본 방식이고, 프로젝트가 허용하지 않은 방식은 서버가 거절한다. `--json`에 `mergedCommitIdTo`, `mergeMethod`를 쓸 수 있다 |
 | `yona pr close <number> [-R ...]` | 닫기 |
 | `yona pr reopen <number> [-R ...]` | 다시 열기 |
@@ -134,7 +139,7 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 |---|---|
 | `yona project list <owner> [-L N] [--json fields]` | owner 아래 프로젝트 목록 |
 | `yona project view <owner/project> [--json fields] [--web]` | 프로젝트 조회 |
-| `yona project create <owner/name> [--overview] [--scope PUBLIC\|PRIVATE] [--vcs GIT]` | 생성(세션 로그인/레거시 전권 토큰만 가능) |
+| `yona project create <owner/name> [--overview] [--scope PUBLIC\|PROTECTED\|PRIVATE] [--vcs GIT\|Subversion]` | 생성. owner가 본인이면 내 계정에, 아니면 그 조직에 만든다. 토큰에 `repo` 범위가 있어야 한다 |
 | `yona project fork <owner/project> [--to-owner <대상>] [--to-name <이름>]` | 자신의 계정 또는 조직 아래로 fork |
 | `yona project edit <owner/project> [--name] [--overview] [--scope] [--default-branch]` | 설정 수정(생략한 필드는 기존 값 유지) |
 | `yona project delete <owner/project> --yes` | 삭제(되돌릴 수 없음) |
@@ -179,9 +184,9 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 
 | 명령 | 설명 |
 |---|---|
-| `yona search issues <query> [--page] [--size] [--json fields]` | 이슈 검색 |
-| `yona search prs <query> [--page] [--size] [--json fields]` | 풀 리퀘스트 검색 |
-| `yona search projects <query> [--page] [--size] [--json fields]` | 프로젝트 검색 |
+| `yona search issues <query> [--page] [--json fields]` | 이슈 검색 |
+| `yona search prs <query> [--state] [--page] [--json fields]` | 풀 리퀘스트 검색 |
+| `yona search projects <query> [--page] [--json fields]` | 프로젝트 검색 |
 
 ### `yona org`
 
@@ -215,21 +220,23 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 
 ### `yona admin`
 
-| 명령 | 설명 | 상태 |
-|---|---|---|
-| `yona admin backup export [-o <파일>]` | 전체 백업 다운로드(사이트 매니저 전용) | 구현됨 |
-| `yona admin backup import <파일>` | 전체 복원(기존 데이터 완전 교체) | 구현됨 |
-| `yona admin webhook create --repo <owner/project> --url <URL> [--secret][--git-push][--type]` | 웹훅 생성 | 구현됨 |
-| `yona admin webhook delete <id> --repo <owner/project>` | 웹훅 삭제 | 구현됨 |
-| `yona admin webhook list --repo <owner/project>` | 웹훅 목록 | 미구현 |
-| `yona admin permission add <loginId> --repo <owner/project>` | 멤버 추가 | 구현됨 |
-| `yona admin permission update-role <userId> <roleId> --repo <owner/project>` | 역할 변경 | 구현됨 |
-| `yona admin permission remove <userId> --repo <owner/project>` | 멤버 제거 | 구현됨 |
-| `yona admin permission list --repo <owner/project>` | 멤버/권한 목록 | 미구현 |
+| 명령 | 설명 |
+|---|---|
+| `yona admin backup export [-o <파일>]` | 전체 백업 다운로드(사이트 매니저 전용) |
+| `yona admin backup import <파일>` | 전체 복원(기존 데이터 완전 교체) |
+| `yona admin webhook create --repo <owner/project> --url <URL> [--secret][--git-push][--type]` | 웹훅 생성 |
+| `yona admin webhook delete <id> --repo <owner/project>` | 웹훅 삭제 |
+| `yona admin webhook list --repo <owner/project> [--json fields]` | 웹훅 목록 |
+| `yona admin permission add <loginId> --repo <owner/project> [--role manager\|member]` | 멤버 추가 |
+| `yona admin permission update-role <loginId> <manager\|member> --repo <owner/project>` | 역할 변경 |
+| `yona admin permission remove <loginId> --repo <owner/project>` | 멤버 제거 |
+| `yona admin permission list --repo <owner/project> [--json fields]` | 멤버/권한 목록 |
 
 ### `yona api`
 
-CLI가 감싸지 않은 엔드포인트를 직접 호출한다.
+| 명령 | 설명 |
+|---|---|
+| `yona api <path> [-X <메서드>] [-f key=value] [-H "Key: Value"] [--input <파일>]` | CLI가 감싸지 않은 엔드포인트를 직접 호출한다. `--input -`는 표준입력이다 |
 
 ```bash
 yona api /-_-api/v1/owners/acme/projects
@@ -260,6 +267,10 @@ echo '{"title":"raw body"}' | yona api -X PATCH --input - /-_-api/v1/owners/acme
 
 ### 기타
 
+| 명령 | 설명 |
+|---|---|
+| `yona status [--json fields]` | 담당 이슈와 풀 리퀘스트, 리뷰 요청, 멘션, 최근 알림을 한 화면에 표시 |
+
 - `yona --version` — 버전 출력
 - `yona completion [bash|zsh|fish|powershell]` — 쉘 자동완성 스크립트 생성
 
@@ -285,7 +296,5 @@ go test ./...
 
 ## 알려진 제한사항
 
-- `project create`는 Fine-grained 토큰으로 인증할 수 없다(세션 로그인 또는 레거시 전권 토큰 필요).
-- `yona admin webhook list`, `yona admin permission list`는 서버에 대응 API가 없어 미구현이다.
 - SSH 인증, `runner`/`workflow`, `mcp serve`는 CLI 명령으로 제공하지 않는다.
 - Homebrew/Scoop/`.deb`/`.rpm` 패키지 배포는 아직 지원하지 않는다.

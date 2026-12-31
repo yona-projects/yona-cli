@@ -46,7 +46,7 @@ func NewRootCmd() *cobra.Command {
 		SilenceErrors: true,
 	}
 	root.PersistentFlags().StringVar(ctx.server, "server", "", "yona 서버 URL (기본값: 설정 파일의 현재 서버 또는 YONA_HOST 환경변수)")
-	root.PersistentFlags().StringVar(ctx.token, "token", "", "이 호출에만 쓸 API 토큰 (기본값: 설정 파일에 저장된 토큰 또는 YONA_TOKEN 환경변수) — 범위가 제한된 Fine-grained 토큰을 쓰고 싶을 때 지정한다")
+	root.PersistentFlags().StringVar(ctx.token, "token", "", "이 호출에만 쓸 API 토큰 (기본값: 설정 파일에 저장된 토큰 또는 YONA_TOKEN 환경변수) — 범위를 좁힌 토큰을 쓰고 싶을 때 지정한다")
 
 	root.AddCommand(newAuthCmd(ctx))
 	root.AddCommand(newIssueCmd(ctx))
@@ -66,11 +66,8 @@ func NewRootCmd() *cobra.Command {
 	root.AddCommand(newConfigCmd(ctx))
 	root.AddCommand(newAliasCmd(ctx))
 
+	// guard가 Cobra의 "completion" 명령도 함께 등록한다.
 	guard(root)
-
-	// "completion" 서브커맨드는 Cobra가 서브커맨드를 가진 루트 커맨드에 자동으로 등록한다
-	// (ExecuteC() -> InitDefaultCompletionCmd(), CompletionOptions.DisableDefaultCmd 기본값
-	// false) — 별도 구현이 필요 없다.
 	return root
 }
 

@@ -42,7 +42,7 @@ func newStatusCmd(ctx *cmdContext) *cobra.Command {
 				fmt.Fprintf(out, "  (없음)\n")
 			}
 			for _, n := range status.Notifications {
-				fmt.Fprintf(out, "  [%s] %s\n", n.Type, n.Title)
+				fmt.Fprintf(out, "  [%s] %s\n", n.Type, oneLine(n.Title))
 			}
 			return nil
 		},
@@ -54,7 +54,7 @@ func newStatusCmd(ctx *cmdContext) *cobra.Command {
 func issueLines(issues []api.IssueSummary) []string {
 	lines := make([]string, 0, len(issues))
 	for _, issue := range issues {
-		lines = append(lines, fmt.Sprintf("#%d\t%s", issue.Number, issue.Title))
+		lines = append(lines, fmt.Sprintf("#%d\t%s", issue.Number, oneLine(issue.Title)))
 	}
 	return lines
 }
@@ -62,7 +62,7 @@ func issueLines(issues []api.IssueSummary) []string {
 func pullRequestLines(prs []api.PullRequest) []string {
 	lines := make([]string, 0, len(prs))
 	for _, pr := range prs {
-		lines = append(lines, fmt.Sprintf("%s/%s#%d\t%s", pr.ToProject.Owner, pr.ToProject.Name, pr.Number, pr.Title))
+		lines = append(lines, fmt.Sprintf("%s/%s#%d\t%s", pr.ToProject.Owner, pr.ToProject.Name, pr.Number, oneLine(pr.Title)))
 	}
 	return lines
 }
