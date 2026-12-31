@@ -354,3 +354,10 @@ func TestFetchBranch_PrefersLoginToNetrc(t *testing.T) {
 	assert.NotContains(t, users, "other:NETRC")
 	assert.Contains(t, users, "jiho:SECRET")
 }
+
+// TestMain은 개발자의 전역 Git 설정(커밋 서명 등)이 시험에 닿지 않게 한다.
+func TestMain(m *testing.M) {
+	_ = os.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	_ = os.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
+	os.Exit(m.Run())
+}

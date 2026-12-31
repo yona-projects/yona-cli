@@ -1,5 +1,5 @@
 // Package api는 yona 서버(REST API + 일부 레거시 세션 기반 컨트롤러)에 HTTP로 접근하는 얇은
-// 클라이언트다. 인증은 yona의 config/ApiTokenAuthenticationFilter.kt가 지원하는
+// 클라이언트다. 인증은 yona의 security/YonaAuthenticationFilter.kt가 지원하는
 // "Authorization: token <값>" 헤더 방식을 사용한다(대안인 "Yona-Token" 헤더도 필터가 지원하지만,
 // GitHub CLI(gh)와 동일한 관례를 따르기 위해 Authorization 헤더를 기본으로 쓴다).
 package api

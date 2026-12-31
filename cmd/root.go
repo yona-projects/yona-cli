@@ -48,8 +48,8 @@ func NewRootCmd() *cobra.Command {
 		// 오류는 main.go가 "오류:"로 한 번 출력하므로 Cobra의 "Error:" 출력은 끈다.
 		SilenceErrors: true,
 	}
-	root.PersistentFlags().StringVar(ctx.server, "server", "", "yona 서버 URL (기본값: 설정 파일의 현재 서버 또는 YONA_HOST 환경변수)")
-	root.PersistentFlags().StringVar(ctx.token, "token", "", "이 호출에만 쓸 API 토큰 (기본값: 설정 파일에 저장된 토큰 또는 YONA_TOKEN 환경변수) — 범위를 좁힌 토큰을 쓰고 싶을 때 지정한다")
+	root.PersistentFlags().StringVar(ctx.server, "server", "", "yona 서버 URL (기본값: YONA_HOST 환경변수, 없으면 설정 파일의 현재 서버)")
+	root.PersistentFlags().StringVar(ctx.token, "token", "", "이 호출에만 쓸 API 토큰 (기본값: YONA_TOKEN 환경변수, 없으면 설정 파일에 저장된 토큰) — 범위를 좁힌 토큰을 쓰고 싶을 때 지정한다")
 
 	root.AddCommand(newAuthCmd(ctx))
 	root.AddCommand(newIssueCmd(ctx))

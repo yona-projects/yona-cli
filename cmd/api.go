@@ -24,7 +24,7 @@ func newAPICmd(ctx *cmdContext) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "api <path>",
 		Short: "yona 서버 REST API를 원시 HTTP 요청으로 직접 호출한다 (디버깅/스크립팅용)",
-		Long: "gh api와 동일한 컨셉이다. 예:\n" +
+		Long: "gh api와 동일한 컨셉이다. 경로는 앞에 /를 붙인다. 예:\n" +
 			`  yona api /-_-api/v1/owners/acme/projects` + "\n" +
 			`  yona api -X PATCH -f title=hello -f body=world /-_-api/v1/owners/acme/projects/widgets/issues/1`,
 		Args: cobra.ExactArgs(1),
@@ -45,7 +45,11 @@ func newAPICmd(ctx *cmdContext) *cobra.Command {
 				if !ok {
 					return fmt.Errorf(`--header 값은 "Key: Value" 형식이어야 합니다 (입력값: %q)`, h)
 				}
-				reqHeaders[http.CanonicalHeaderKey(strings.TrimSpace(k))] = strings.TrimSpace(v)
+				name := http.CanonicalHeaderKey(strings.TrimSpace(k))
+				if _, given := reqHeaders[name]; given {
+					return fmt.Errorf("--header %s을(를) 두 번 주었습니다. 값이 여럿이면 한 줄에 적으세요", name)
+				}
+				reqHeaders[name] = strings.TrimSpace(v)
 			}
 
 			body, err := buildAPIRequestBody(fields, inputFile, cmd)
@@ -94,7 +98,7 @@ func newAPICmd(ctx *cmdContext) *cobra.Command {
 
 	cmd.Flags().StringVarP(&method, "method", "X", "", "HTTP 메서드 (생략 시 --field나 --input이 있으면 POST, 없으면 GET)")
 	cmd.Flags().StringArrayVarP(&fields, "field", "f", nil, `JSON 요청 본문 필드, "key=value" 형식 (여러 번 지정 가능. 값은 언제나 문자열이다. 참, 거짓이나 숫자는 --input으로 보낸다)`)
-	cmd.Flags().StringArrayVarP(&headers, "header", "H", nil, `추가 HTTP 헤더, "Key: Value" 형식 (여러 번 지정 가능)`)
+	cmd.Flags().StringArrayVarP(&headers, "header", "H", nil, `추가 HTTP 헤더, "Key: Value" 형식 (이름마다 한 번씩 여러 번 지정 가능)`)
 	cmd.Flags().StringVar(&inputFile, "input", "", `요청 본문을 파일에서 그대로 읽는다("-"는 표준입력). --field와 함께 쓸 수 없다`)
 	return cmd
 }

@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -369,10 +370,17 @@ func Environment(name string) (string, error) {
 	return value, nil
 }
 
+// userInfo는 주소의 `아이디:비밀번호@`이다. 웹에 보이는 복제 주소에 아이디가 있다. 비밀번호에 `%`나 `@`가 그대로 들어 있기도 해서 주소를
+// 읽기 전에 뗀다.
+var userInfo = regexp.MustCompile(`^([a-zA-Z][a-zA-Z0-9+.-]*://)[^/]*@`)
+
+// beforeAt은 읽을 수 없는 주소를 오류에 보일 때 가리는 부분이다. 어디까지가 비밀번호인지 몰라 마지막 `@`까지 모두 가린다.
+var beforeAt = regexp.MustCompile(`^([a-zA-Z][a-zA-Z0-9+.-]*://)?.*@`)
+
 // CleanAddress는 저장하고 견줄 때 쓰는 주소다. 같은 서버이면 어떻게 적어도 같은 글자가 되게, 방식과 호스트를 소문자의 ASCII로
 // 바꾸고 사용자 이름, 기본 포트와 끝의 점, 슬래시를 뗀다. 주소로 읽을 수 없으면 앞뒤 공백과 끝의 슬래시만 뗀다.
 func CleanAddress(address string) string {
-	address = strings.TrimRight(strings.TrimSpace(address), "/")
+	address = userInfo.ReplaceAllString(strings.TrimRight(strings.TrimSpace(address), "/"), "$1")
 	u, err := url.Parse(address)
 	if err != nil || u.Scheme == "" || u.Host == "" {
 		return address
@@ -384,7 +392,7 @@ func CleanAddress(address string) string {
 	if port := u.Port(); port != "" && !(u.Scheme == "http" && port == "80" || u.Scheme == "https" && port == "443") {
 		host += ":" + port
 	}
-	u.Host, u.User = host, nil // 웹에 보이는 복제 주소에는 `아이디@`가 있다
+	u.Host = host
 	return u.String()
 }
 
@@ -420,7 +428,7 @@ func RequireAddress(address string) (string, error) {
 		return "", ErrBlankAddress
 	}
 	if u, err := url.Parse(address); err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
-		return "", fmt.Errorf("서버 주소(%s)를 읽을 수 없습니다. https://yona.example.com처럼 http나 https로 시작하고 물음표나 #이 없는 주소를 주세요", address)
+		return "", fmt.Errorf("서버 주소(%s)를 읽을 수 없습니다. https://yona.example.com처럼 http나 https로 시작하고 물음표나 #이 없는 주소를 주세요", beforeAt.ReplaceAllString(address, "$1"))
 	}
 	return address, nil
 }

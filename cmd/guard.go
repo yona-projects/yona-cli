@@ -124,6 +124,7 @@ var cobraErrors = []struct {
 	korean  string
 }{
 	{regexp.MustCompile(`^unknown flag: (.*)$`), "없는 옵션입니다: $1"},
+	{regexp.MustCompile(`^unknown shorthand flag: .* in (-_-.*)$`), "경로는 앞에 /를 붙여 적으세요: /$1"},
 	{regexp.MustCompile(`^unknown shorthand flag: .* in (.*)$`), "없는 옵션입니다: $1"},
 	{regexp.MustCompile(`^bad flag syntax: (.*)$`), "옵션을 잘못 적었습니다: $1"},
 	{regexp.MustCompile(`^flag needs an argument: (?:'.*' in )?(.*)$`), "옵션에 값이 없습니다: $1"},

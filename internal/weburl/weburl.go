@@ -1,6 +1,6 @@
 // Package weburl은 yona 서버의 Thymeleaf 웹 UI 페이지 URL을 계산한다("--web" 플래그와
 // "yona browse"가 공유한다). REST API(JSON) 경로와 달리 이 경로들은 사람이 브라우저로 보는
-// 페이지라 web/ProjectViewController.kt/IssueViewController.kt/PullRequestViewController.kt의
+// 페이지라 ProjectHomeController.kt/IssueViewController.kt/PullRequestViewController.kt의
 // @GetMapping 경로를 그대로 반영한다.
 package weburl
 
