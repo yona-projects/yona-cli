@@ -233,6 +233,18 @@ func oneLine(s string) string { return textsafe.OneLine(s) }
 
 func printable(s string) string { return textsafe.Printable(s) }
 
+// nameText는 그것으로 다시 찾거나 가리키는 이름이다. 공백을 줄이거나 숨은 문자를 지우면 다른 이름이 되므로 드러낸다.
+func nameText(s string) string { return textsafe.VisibleName(s) }
+
+// bodyText는 이슈의 본문처럼 읽는 글이다. 단말기에서는 다듬고, 파일이나 다른 명령으로 보낼 때는 고쳐서 되돌려 보내도 달라지지
+// 않도록 원문 그대로 둔다.
+func bodyText(cmd *cobra.Command, s string) string {
+	if isTerminal(cmd.OutOrStdout()) {
+		return printable(s)
+	}
+	return s
+}
+
 // verbatim은 위키 원문이나 diff처럼 그대로 옮겨야 하는 글이다. 단말기에 보일 때만 제어 문자와 보이지 않는 문자를
 // `<U+202E>`처럼 드러내고, 파일이나 다른 명령으로 보낼 때는 원문 그대로 둔다. 말없이 지우면 검토한 코드와 병합되는
 // 코드가 다르다.

@@ -5,9 +5,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/yona-projects/yona-cli/internal/api"
+	"github.com/yona-projects/yona-cli/internal/textsafe"
 )
 
 // newWikiCmd는 yona 서버의 프로젝트 위키 REST(X-17, D-60, ExternalWikiApiController)를 감싼다. 위키
@@ -86,7 +88,7 @@ func newWikiListCmd(ctx *cmdContext) *cobra.Command {
 				return nil
 			}
 			for _, p := range pages {
-				fmt.Fprintln(cmd.OutOrStdout(), oneLine(p.Title))
+				fmt.Fprintln(cmd.OutOrStdout(), nameText(p.Title))
 			}
 			return nil
 		},
@@ -368,7 +370,11 @@ func newWikiAttachCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Fprintln(cmd.OutOrStdout(), oneLine(uploaded.Markdown))
+			snippet := oneLine(uploaded.Markdown)
+			if at := strings.LastIndex(uploaded.Markdown, "]("); at >= 0 {
+				snippet = oneLine(uploaded.Markdown[:at]) + "](" + textsafe.LinkTarget(uploaded.Markdown[at+2:])
+			}
+			fmt.Fprintln(cmd.OutOrStdout(), snippet)
 			return nil
 		},
 	}

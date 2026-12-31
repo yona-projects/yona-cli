@@ -128,7 +128,7 @@ func newTeamViewCmd(ctx *cmdContext) *cobra.Command {
 				}{*team, members, projects}, jsonFields)
 			}
 			out := cmd.OutOrStdout()
-			fmt.Fprintf(out, "%s\n%s\n\n조직의 모든 프로젝트: %s\n\n구성원:\n", team.Path, printable(text(team.Description)), allProjects(*team))
+			fmt.Fprintf(out, "%s\n%s\n\n조직의 모든 프로젝트: %s\n\n구성원:\n", team.Path, bodyText(cmd, text(team.Description)), allProjects(*team))
 			for _, m := range members {
 				fmt.Fprintf(out, "  %s\t%s\t%s\n", m.LoginID, m.Role, oneLine(text(m.Name)))
 			}

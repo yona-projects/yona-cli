@@ -55,7 +55,7 @@ func newTagListCmd(ctx *cmdContext) *cobra.Command {
 				if t.Commit != nil {
 					commit = t.Commit.ID
 				}
-				fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\n", oneLine(t.Name), kind, commit)
+				fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\n", nameText(t.Name), kind, commit)
 			}
 			return nil
 		},

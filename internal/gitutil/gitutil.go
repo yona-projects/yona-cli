@@ -115,6 +115,21 @@ func samePort(a, b *url.URL) bool {
 	return api.Port(a) == api.Port(b) || standard(api.Port(a)) && standard(api.Port(b))
 }
 
+// sameServer는 http와 https, 기본 포트, 끝의 `/`만 다르게 적은 같은 서버이면 참이다.
+func sameServer(a, b string) bool {
+	x, errX := url.Parse(a)
+	y, errY := url.Parse(b)
+	return errX == nil && errY == nil && api.SameHost(x, y) && samePort(x, y) && subPath(a) == subPath(b)
+}
+
+func subPath(server string) string {
+	u, err := url.Parse(server)
+	if err != nil {
+		return ""
+	}
+	return strings.Trim(u.Path, "/")
+}
+
 // sshHost는 SSH 별칭(~/.ssh/config의 Host)이 가리키는 실제 호스트다. ssh가 없거나 별칭이 아니면 빈 문자열이다. 시험에서
 // 바꿔 끼운다.
 var sshHost = func(ctx context.Context, alias string) string {
@@ -161,16 +176,20 @@ func DetectRepo(ctx context.Context, server string, others []string, explicit bo
 
 	var matched []string
 	for _, candidate := range append([]string{server}, others...) {
-		if _, ok := r.under(candidate); ok && !slices.Contains(matched, candidate) {
+		known := slices.ContainsFunc(matched, func(m string) bool { return sameServer(m, candidate) })
+		if _, ok := r.under(candidate); ok && !known {
 			matched = append(matched, candidate)
 		}
+	}
+	if len(matched) == 0 && shown == "" {
+		return "", "", fmt.Errorf("이 저장소의 origin(%s)은 서버의 주소가 아닙니다", r.path)
 	}
 	if len(matched) == 0 {
 		return "", "", fmt.Errorf("이 저장소(%s)는 지금 서버(%s)의 것이 아닙니다", shown, server)
 	}
 	best := matched[0]
 	for _, candidate := range matched[1:] {
-		if r.web && len(candidate) > len(best) {
+		if r.web && len(subPath(candidate)) > len(subPath(best)) {
 			best = candidate
 		}
 	}

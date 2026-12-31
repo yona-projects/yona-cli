@@ -148,7 +148,7 @@ func newPRViewCmd(ctx *cmdContext) *cobra.Command {
 				return printJSON(cmd, pr, jsonFields)
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "#%d %s\n상태: %s\n%s -> %s\n\n%s\n",
-				pr.Number, oneLine(pr.Title), pr.State, oneLine(pr.FromBranch), oneLine(pr.ToBranch), printable(pr.Body))
+				pr.Number, oneLine(pr.Title), pr.State, nameText(pr.FromBranch), nameText(pr.ToBranch), bodyText(cmd, pr.Body))
 			return nil
 		},
 	}

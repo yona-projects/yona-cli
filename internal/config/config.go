@@ -5,9 +5,11 @@ package config
 
 import (
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -112,8 +114,61 @@ func Save(cfg *Config) error {
 		return fmt.Errorf("설정을 직렬화할 수 없습니다: %w", err)
 	}
 
-	if err := os.WriteFile(path, data, 0o600); err != nil {
+	if err := replaceFile(path, data); err != nil {
 		return fmt.Errorf("설정 파일을 쓸 수 없습니다(%s): %w", path, err)
+	}
+	return nil
+}
+
+// CheckWritable은 설정을 저장할 수 있는지 본다. 토큰을 발급받기 전에 부른다.
+func CheckWritable() error {
+	dir, err := Dir()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("설정 디렉터리를 만들 수 없습니다(%s): %w", dir, err)
+	}
+	path, err := Path()
+	if err != nil {
+		return err
+	}
+	_, missing := os.Stat(path)
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE, 0o600)
+	if err != nil {
+		return fmt.Errorf("설정 파일을 쓸 수 없습니다(%s): %w", path, err)
+	}
+	if missing != nil {
+		defer os.Remove(path)
+	}
+	return file.Close()
+}
+
+// replaceFile은 옆에 새 파일을 다 쓴 뒤 이름을 바꾼다. 디스크가 차서 쓰지 못해도 있던 토큰이 남는다. 읽기 전용 파일은
+// 바꾸지 않고, 심볼릭 링크는 가리키는 파일을 바꾼다. 옆에 파일을 만들 수 없는 곳(파일 하나만 붙인 컨테이너)에서는 직접 쓴다.
+func replaceFile(path string, data []byte) error {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+		file, err := os.OpenFile(path, os.O_WRONLY, 0)
+		if err != nil {
+			return err
+		}
+		_ = file.Close()
+	}
+	temp, err := os.CreateTemp(filepath.Dir(path), ".config-*.tmp") // 권한은 0600이다
+	if err != nil {
+		return os.WriteFile(path, data, 0o600)
+	}
+	defer os.Remove(temp.Name())
+	_, err = temp.Write(data)
+	if closeErr := temp.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	if os.Rename(temp.Name(), path) != nil {
+		return os.WriteFile(path, data, 0o600)
 	}
 	return nil
 }
@@ -133,20 +188,40 @@ func (c *Config) SetHostUser(server, token, user string) {
 	c.Hosts[server] = Host{Token: token, User: user}
 }
 
-// LookupCredential은 Git이 물어 온 스킴(protocol)과 호스트(host, 포트가 있으면 "host:port")에 해당하는
-// 서버의 자격 증명을 찾는다. 서버 URL에 경로(컨텍스트 경로)나 끝 슬래시가 있어도 스킴과 호스트만 비교하고,
-// 호스트 이름은 대소문자를 가리지 않는다.
-func (c *Config) LookupCredential(protocol, host string) (Credential, bool) {
-	for server, entry := range c.Hosts {
+// LookupCredential은 Git이 물어 온 스킴(protocol), 호스트(host, 포트가 있으면 "host:port"), 저장소의 경로(path)에
+// 해당하는 서버의 자격 증명을 찾는다. 호스트 이름은 대소문자를 가리지 않고 기본 포트는 적지 않은 것과 같다. 한 호스트에
+// 서버가 여럿이면 하위 경로가 가장 길게 맞는 서버이다. 경로를 받지 못했는데 서버가 여럿이면 다른 서버에 토큰을 보내지 않도록
+// 찾지 못한 것으로 답하고, ambiguous에 그 서버들을 돌려준다.
+func (c *Config) LookupCredential(protocol, host, path string) (found Credential, ambiguous []string) {
+	path = strings.Trim(path, "/") + "/"
+	origin := func(scheme, host string) string {
+		scheme, host = strings.ToLower(scheme), strings.ToLower(host)
+		return strings.TrimSuffix(host, map[string]string{"http": ":80", "https": ":443"}[scheme]) + " " + scheme
+	}
+	longest := -1
+	bases := map[string]bool{}
+	servers := slices.Sorted(maps.Keys(c.Hosts))
+	for _, server := range servers {
+		entry := c.Hosts[server]
 		u, err := url.Parse(server)
-		if err != nil || u.Host == "" {
+		if err != nil || u.Host == "" || entry.Token == "" || origin(u.Scheme, u.Host) != origin(protocol, host) {
 			continue
 		}
-		if strings.EqualFold(u.Scheme, protocol) && strings.EqualFold(u.Host, host) && entry.Token != "" {
-			return Credential{Server: server, User: entry.User, Token: entry.Token}, true
+		base := strings.Trim(u.Path, "/") + "/"
+		if path != "/" && base != "/" && !strings.HasPrefix(path, base) {
+			continue
+		}
+		bases[base] = true
+		ambiguous = append(ambiguous, server)
+		if len(base) > longest || len(base) == longest && server == c.CurrentHost {
+			longest = len(base)
+			found = Credential{Server: server, User: entry.User, Token: entry.Token}
 		}
 	}
-	return Credential{}, false
+	if path == "/" && len(bases) > 1 {
+		return Credential{}, ambiguous
+	}
+	return found, nil
 }
 
 // RemoveHost는 서버 URL에 대한 저장된 인증 정보를 삭제한다. 그 서버가 current host였다면

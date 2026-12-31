@@ -75,6 +75,9 @@ func newAuthLoginCmd(ctx *cmdContext) *cobra.Command {
 			if _, err := config.Load(); err != nil {
 				return err
 			}
+			if err := config.CheckWritable(); err != nil {
+				return err
+			}
 			out := cmd.OutOrStdout()
 
 			token := strings.TrimSpace(tokenFlag)
@@ -125,6 +128,9 @@ func newAuthLoginCmd(ctx *cmdContext) *cobra.Command {
 			}
 			cfg.SetHostUser(server, token, user.LoginID)
 			if err := config.Save(cfg); err != nil {
+				if issuedNow {
+					return fmt.Errorf("토큰은 발급되었지만 저장하지 못했습니다. 고친 뒤 'yona auth login'을 다시 실행하세요: %w", err)
+				}
 				return err
 			}
 			if user.LoginID == "" {

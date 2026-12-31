@@ -139,8 +139,8 @@ func PollDeviceToken(ctx context.Context, baseURL string, code *DeviceCode, slee
 		if err == nil {
 			_ = json.Unmarshal(data, &e)
 		}
-		if err != nil || status >= 500 && e.Code == "" {
-			// 연결이 잠깐 끊기거나 앞단의 서버가 502로 답해도 코드는 그대로 쓸 수 있다. 만료될 때까지 간격을 늘려 다시 묻는다.
+		if err != nil || e.Code == "" && (status >= 500 || status == http.StatusTooManyRequests || status == http.StatusRequestTimeout) {
+			// 연결이 잠깐 끊기거나 앞단의 서버가 502나 429로 답해도 코드는 그대로 쓸 수 있다. 만료될 때까지 간격을 늘려 다시 묻는다.
 			var refused *RedirectError
 			if err != nil && (ctx.Err() != nil || errors.As(err, &refused)) {
 				return nil, err

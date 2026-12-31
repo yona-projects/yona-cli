@@ -82,6 +82,7 @@ func credentialKey(server string) (string, error) {
 
 // setupGitCredential은 Git 전역 설정에 "credential.<서버>.helper"를 둔다. 첫 줄은 빈 값으로 이미 걸린 다른
 // 도우미(운영체제 키체인 등)를 끊고, 둘째 줄이 이 CLI의 도우미다. 여러 번 실행해도 두 줄만 남는다.
+// 한 호스트의 서버들을 하위 경로로 가리도록 Git이 저장소의 경로도 알려 주게 한다(useHttpPath).
 func setupGitCredential(server string) error {
 	key, err := credentialKey(server)
 	if err != nil {
@@ -99,7 +100,10 @@ func setupGitCredential(server string) error {
 	if err := runGit("config", "--global", "--add", name, ""); err != nil {
 		return err
 	}
-	return runGit("config", "--global", "--add", name, helper)
+	if err := runGit("config", "--global", "--add", name, helper); err != nil {
+		return err
+	}
+	return runGit("config", "--global", "credential."+key+".useHttpPath", "true")
 }
 
 // shellQuote는 경로에 공백이 있을 때만 작은따옴표로 감싼다(Git은 "!" 도우미를 셸로 실행한다).
@@ -151,8 +155,11 @@ func newAuthGitCredentialCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			cred, ok := cfg.LookupCredential(attrs["protocol"], attrs["host"])
-			if !ok {
+			cred, ambiguous := cfg.LookupCredential(attrs["protocol"], attrs["host"], attrs["path"])
+			if len(ambiguous) > 0 {
+				fmt.Fprintf(cmd.ErrOrStderr(), "yona: %s 가운데 어느 서버의 저장소인지 알 수 없습니다. 'yona auth setup-git'을 한 번 실행하세요\n", strings.Join(ambiguous, ", "))
+			}
+			if cred.Server == "" {
 				return nil
 			}
 			if cred.User == "" {
@@ -162,25 +169,19 @@ func newAuthGitCredentialCmd() *cobra.Command {
 					return nil
 				}
 				cred.User = user.LoginID
-				cfg.SetHostUser(cred.Server, cred.Token, user.LoginID)
-				cfg.CurrentHost = firstNonEmpty(cfg.CurrentHost, cred.Server)
-				if err := config.Save(cfg); err != nil {
-					return err
+				// 그사이 바뀐 설정을 되돌리지 않도록 다시 읽고, 지금 서버는 그대로 둔다. 저장하지 못해도 git에는 답한다.
+				if cfg, err = config.Load(); err == nil && cfg.Hosts[cred.Server].Token == cred.Token {
+					cfg.Hosts[cred.Server] = config.Host{Token: cred.Token, User: user.LoginID}
+					err = config.Save(cfg)
+				}
+				if err != nil {
+					fmt.Fprintf(cmd.ErrOrStderr(), "yona: 로그인 ID를 저장하지 못했습니다: %v\n", err)
 				}
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "username=%s\npassword=%s\n", cred.User, cred.Token)
 			return nil
 		},
 	}
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, v := range values {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
 }
 
 // readCredentialAttrs는 빈 줄이나 입력 끝까지 key=value 줄을 읽는다.

@@ -131,7 +131,7 @@ func newIssueViewCmd(ctx *cmdContext) *cobra.Command {
 			if cmd.Flags().Changed("json") {
 				return printJSON(cmd, issue, jsonFields)
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "#%d %s\n상태: %s\n\n%s\n", issue.Number, oneLine(issue.Title), issue.State, printable(issue.Body))
+			fmt.Fprintf(cmd.OutOrStdout(), "#%d %s\n상태: %s\n\n%s\n", issue.Number, oneLine(issue.Title), issue.State, bodyText(cmd, issue.Body))
 			return nil
 		},
 	}

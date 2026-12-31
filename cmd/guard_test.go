@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -336,6 +337,9 @@ func TestBlankFilterAndMistypedCommandWithFlag(t *testing.T) {
 
 // 사람이 읽는 화면의 글에 든 제어 문자는 단말기를 움직이지 않게 지운다. 줄바꿈은 남긴다.
 func TestViews_DropControlCharacters(t *testing.T) {
+	original := isTerminal
+	t.Cleanup(func() { isTerminal = original })
+	isTerminal = func(any) bool { return true }
 	isolateConfigDir(t)
 	server, _ := newTeamServer(t, map[string]string{
 		"GET /owners/a/projects/b/issues/1":       `{"result":{"number":1,"title":"제목\u001b[2K","state":"open","body":"첫 줄\n\u001b[1A둘째 줄","author":{"loginId":"x"}},"number":1,"title":"제목\u001b[2K","state":"open","body":"첫 줄\n\u001b[1A둘째 줄","author":{"loginId":"x"}}`,
@@ -791,4 +795,116 @@ func TestCreatedNames_AreCleaned(t *testing.T) {
 		assert.NotContains(t, out, "\x1b", args)
 		assert.Equal(t, 1, strings.Count(out, "\n"), args)
 	}
+}
+
+// 이름은 그것으로 다시 찾을 수 있게 보인다. 이어진 공백은 위키 페이지를 가리고, 숨은 문자는 드러낸다.
+func TestNames_AreShownSoTheyIdentify(t *testing.T) {
+	isolateConfigDir(t)
+	server, _ := newTeamServer(t, map[string]string{
+		"GET /owners/a/projects/b/wiki/pages":     `{"result":[{"name":"API---v2","title":"API   v2"}],"pages":[{"name":"API---v2","title":"API   v2"}]}`,
+		"GET /owners/a/projects/b/tags":           `{"tags":[{"name":"v\u202e1"}],"result":[{"name":"v\u202e1"}]}`,
+		"GET /owners/a/projects/b/pullrequests/1": `{"number":1,"title":"t","state":"open","fromBranch":"x\u200by","toBranch":"master"}`,
+	})
+	for _, c := range []struct {
+		args []string
+		want string
+	}{{[]string{"wiki", "list"}, "API   v2"}, {[]string{"tag", "list"}, "v<U+202E>1"}, {[]string{"pr", "view", "1"}, "x<U+200B>y"}} {
+		out, err := runCLI(t, "", append(c.args, "-R", "a/b", "--server", server.URL, "--token", "t")...)
+		require.NoError(t, err)
+		assert.Contains(t, out, c.want, c.args)
+	}
+}
+
+// 링크의 주소에 든 공백과 숨은 문자는 %로 적는다. 바꾸거나 지우면 없는 파일을 가리킨다.
+func TestWikiAttach_KeepsLinkTarget(t *testing.T) {
+	isolateConfigDir(t)
+	server, _ := newTeamServer(t, map[string]string{"POST /owners/a/projects/b/wiki/files": `{"file":{"name":"x","path":"x","size":1,"markdown":"![a\u202fb\u202e.png](uploads/a%20\u202fb\u200b\u3000가.png)"}}`})
+	file := filepath.Join(t.TempDir(), "x.png")
+	require.NoError(t, os.WriteFile(file, []byte("x"), 0o600))
+	out, err := runCLI(t, "", "wiki", "attach", file, "-R", "a/b", "--server", server.URL, "--token", "t")
+	require.NoError(t, err)
+	assert.Equal(t, "![a b.png](uploads/a%20%E2%80%AFb%E2%80%8B%E3%80%80가.png)\n", out)
+}
+
+// 파일이나 다른 명령으로 보내는 본문은 원문 그대로이고, 단말기에서만 다듬는다.
+func TestBodies_AreKeptWhenNotTerminal(t *testing.T) {
+	isolateConfigDir(t)
+	raw := "가\r\n나\u200b\u00ad"
+	quoted := `"가\r\n나\u200b\u00ad"`
+	server, _ := newTeamServer(t, map[string]string{
+		"GET /owners/a/projects/b/issues/5":       `{"result":{"number":5,"title":"t","state":"open","body":` + quoted + `}}`,
+		"GET /owners/a/projects/b/pullrequests/5": `{"number":5,"title":"t","state":"open","body":` + quoted + `}`,
+		"GET /owners/a/projects/b":                `{"owner":"a","name":"b","overview":` + quoted + `}`,
+		"GET /orgs/acme":                          `{"result":{"name":"acme","description":` + quoted + `}}`,
+		"GET /owners/acme/projects":               `{"projects":[]}`,
+		"GET /orgs/acme/teams/x":                  `{"result":{"path":"acme/x","name":"x","description":` + quoted + `}}`,
+		"GET /orgs/acme/teams/x/members":          `{"result":[]}`, "GET /orgs/acme/teams/x/projects": `{"result":[]}`,
+	})
+	original := isTerminal
+	t.Cleanup(func() { isTerminal = original })
+	for _, args := range [][]string{{"issue", "view", "5", "-R", "a/b"}, {"pr", "view", "5", "-R", "a/b"}, {"project", "view", "a/b"}, {"org", "view", "acme"}, {"team", "view", "acme/x"}} {
+		for _, terminal := range []bool{true, false} {
+			isTerminal = func(any) bool { return terminal }
+			out, err := runCLI(t, "", append(args, "--server", server.URL, "--token", "t")...)
+			require.NoError(t, err, args)
+			assert.Equal(t, !terminal, strings.Contains(out, raw), "%v %v %q", args, terminal, out)
+		}
+	}
+}
+
+// 로그인 ID를 채우는 git의 요청이 지금 서버나 그사이 바꾼 설정을 되돌리지 않는다.
+func TestGitCredential_DoesNotSwitchServer(t *testing.T) {
+	isolateConfigDir(t)
+	fake := newFakeYona(t)
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cfg, err := config.Load()
+		if assert.NoError(t, err) {
+			cfg.SetSetting("browser", "firefox")
+			assert.NoError(t, config.Save(cfg))
+		}
+		fake.Config.Handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(front.Close)
+	cfg := &config.Config{}
+	cfg.SetHost(front.URL, fake.ValidToken)
+	cfg.SetHostUser("https://b.example.com", "b", "b")
+	require.NoError(t, config.Save(cfg))
+	_, err := runCLI(t, "protocol=http\nhost="+strings.TrimPrefix(front.URL, "http://")+"\n\n", "auth", "git-credential", "get")
+	require.NoError(t, err)
+	saved, err := config.Load()
+	require.NoError(t, err)
+	assert.Equal(t, "https://b.example.com", saved.CurrentHost)
+	assert.Equal(t, fake.User, saved.Hosts[front.URL].User)
+	assert.Equal(t, "firefox", saved.Settings["browser"])
+}
+
+func TestGitCredential_AsksGitForPathAndExplainsAmbiguity(t *testing.T) {
+	isolateConfigDir(t)
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "gitconfig"))
+	cfg := &config.Config{}
+	cfg.SetHostUser("https://y.example.com/yona", "one", "u")
+	cfg.SetHostUser("https://y.example.com/yona2", "two", "u")
+	require.NoError(t, config.Save(cfg))
+	_, err := runCLI(t, "", "auth", "setup-git")
+	require.NoError(t, err)
+	value, _ := exec.Command("git", "config", "--global", "--get", "credential.https://y.example.com.useHttpPath").Output()
+	assert.Equal(t, "true", strings.TrimSpace(string(value)))
+	out, err := runCLI(t, "protocol=https\nhost=y.example.com\n\n", "auth", "git-credential", "get")
+	require.NoError(t, err)
+	assert.NotContains(t, out, "password=")
+	assert.Contains(t, out, "setup-git")
+}
+
+// 저장할 수 없으면 토큰을 받기 전에 알린다. 서버는 새 토큰을 만들며 옛 토큰을 지운다.
+func TestLogin_ChecksThatConfigIsWritableFirst(t *testing.T) {
+	isolateConfigDir(t)
+	if os.Geteuid() == 0 {
+		t.Skip("root는 읽기 전용 파일에도 쓴다")
+	}
+	server := newFakeYona(t)
+	path := filepath.Join(os.Getenv(config.ConfigDirEnvVar), "config.yml")
+	require.NoError(t, os.WriteFile(path, []byte("current_host: x\n"), 0o400))
+	_, err := runCLI(t, "", "auth", "login", "--server", server.URL)
+	require.Error(t, err)
+	assert.Empty(t, server.DeviceForms)
 }

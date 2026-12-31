@@ -3,33 +3,37 @@ package textsafe
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 	"unicode"
 )
 
+// separators는 낱말이나 줄을 가르지만 단말기에서는 그렇게 보이지 않는 문자다. 지우면 앞뒤 낱말이 붙는다.
+var separators = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\u2028", "\n", "\u2029", "\n", "\u2800", " ")
+
 // Printable은 줄바꿈과 탭을 뺀 제어 문자와, 글의 방향을 바꾸거나 보이지 않는 문자를 지운다. 제목이나 본문에
 // 든 그런 문자가 읽는 사람의 단말기를 움직이거나 앞의 출력을 지우거나 글을 다르게 보이게 하지 못한다. 그림
-// 문자를 잇는 문자(U+200C, U+200D)는 남긴다.
+// 문자를 잇는 문자(U+200C, U+200D)는 남긴다. 줄을 나누는 다른 문자는 줄바꿈으로, 빈 점자는 공백으로 바꾼다.
 func Printable(s string) string {
 	return strings.Map(func(r rune) rune {
 		if r != '\n' && r != '\t' && (unicode.IsControl(r) || misleading(r)) {
 			return -1
 		}
 		return r
-	}, s)
+	}, separators.Replace(s))
 }
 
 // OneLine은 줄바꿈과 탭, 제어 문자를 공백 하나로 바꾼 한 줄이다. 한 줄에 한 건씩 탭으로 나눠 출력하는 목록에서 쓴다.
 func OneLine(s string) string {
 	return strings.Join(strings.Fields(strings.Map(func(r rune) rune {
 		switch {
-		case unicode.IsControl(r), r == 0x2028, r == 0x2029:
+		case unicode.IsControl(r):
 			return ' '
 		case misleading(r):
 			return -1
 		}
 		return r
-	}, s)), " ")
+	}, separators.Replace(s))), " ")
 }
 
 // Visible은 숨은 문자를 지우지 않고 `<U+202E>`처럼 눈에 보이게 바꾼다. 코드의 변경을 검토하는 사람이 숨은 문자를
@@ -53,6 +57,21 @@ func VisibleName(s string) string {
 	return strings.NewReplacer("\n", "<U+000A>", "\t", "<U+0009>", "\r", "<U+000D>").Replace(Visible(s))
 }
 
+// LinkTarget은 마크다운 링크의 주소에 든 공백과, 제어 문자와 보이지 않는 문자를 `%E2%80%AF`처럼 적는다. 바꾸거나 지우면
+// 다른 파일을 가리킨다.
+func LinkTarget(s string) string {
+	var b strings.Builder
+	runes := []rune(s)
+	for i, r := range runes {
+		if unicode.IsSpace(r) || r == 0x200D || hidden(runes, i) {
+			b.WriteString(url.PathEscape(string(r)))
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
 func hidden(runes []rune, i int) bool {
 	at := func(k int) rune {
 		if k < 0 || k >= len(runes) {
@@ -66,7 +85,7 @@ func hidden(runes []rune, i int) bool {
 	case r == '\r':
 		return i+1 < len(runes) && at(i+1) != '\n'
 	case r == 0xFE0F, r == 0xFE0E: // 앞 글자를 그림이나 글자 모양으로 보이게 한다
-		return !pictured(at(i-1)) && !strings.ContainsRune("0123456789#*‼⁉ℹ〰", at(i-1))
+		return !pictured(at(i-1)) && !strings.ContainsRune("0123456789#*‼⁉ℹ〰〽", at(i-1))
 	case r == 0x200D: // 그림 문자 둘을 하나로 잇는다
 		before := at(i-1) == 0xFE0F && pictured(at(i-2)) || skinTone(at(i-1)) || unicode.Is(unicode.So, at(i-1))
 		return !before || !pictured(at(i+1))

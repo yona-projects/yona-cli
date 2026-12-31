@@ -195,10 +195,11 @@ func TestDetectRepo_StopsForOtherServer(t *testing.T) {
 		{"https://x.example.com/acme/backend/web", x, false, "acme/backend/web"}, {"git@x.example.com:acme/web.git", x, false, "acme/web"}, {"git@work:acme/web.git", x, false, "acme/web"},
 		{"https://y.example.com/yona/acme/web", x, false, "!" + y}, {"git@github.com:acme/web.git", x, false, "!github.com"}, {"git@home:acme/web.git", x, false, "!home"}, {"https://bot:SECRET@github.com/acme/web", x, true, "!github.com"},
 		{"https://y.example.com/yona/acme/web", root, false, "!" + y}, {"https://y.example.com/yona2/acme/web", y2, false, "acme/web"}, {"https://y.example.com/acme/web", root, false, "acme/web"},
+		{"http://x.example.com/acme/web", "http://x.example.com", false, "acme/web"}, {"https://x.example.com:443/acme/web", x, false, "acme/web"}, {"git@x.example.com:acme/web.git", "http://x.example.com/", false, "acme/web"}, {"/srv/mirror/acme/web.git", x, false, "!srv/mirror/acme/web"},
 		{"git@y.example.com:acme/web.git", y, false, "!--server"}, {"git@y.example.com:acme/web.git", y, true, "acme/web"}, {"git@github.com:acme/web.git", "", false, "acme/web"},
 	} {
 		require.NoError(t, exec.Command("git", "remote", "set-url", "origin", c.origin).Run())
-		owner, project, err := DetectRepo(context.Background(), c.server, []string{x, y, y2, root}, c.explicit)
+		owner, project, err := DetectRepo(context.Background(), c.server, []string{x, "http://x.example.com", x + ":443", y, y2, root}, c.explicit)
 		if want, stop := strings.CutPrefix(c.want, "!"); stop {
 			if assert.ErrorContains(t, err, want, c.origin+" "+c.server) {
 				assert.NotContains(t, err.Error(), "SECRET")

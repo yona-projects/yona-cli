@@ -131,6 +131,25 @@ func TestGetCurrentUser_CallsUserEndpointWithToken(t *testing.T) {
 	assert.Equal(t, []string{"repo"}, user.Scopes)
 }
 
+// 앞단의 서버가 잠깐 거절해도 코드는 그대로 쓸 수 있다.
+func TestPollDeviceToken_RetriesTemporaryRefusal(t *testing.T) {
+	replies := []int{http.StatusTooManyRequests, http.StatusRequestTimeout}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if len(replies) > 0 {
+			w.WriteHeader(replies[0])
+			_, _ = w.Write([]byte("<html>"))
+			replies = replies[1:]
+			return
+		}
+		_, _ = w.Write([]byte(`{"access_token":"tok"}`))
+	}))
+	defer server.Close()
+	token, err := PollDeviceToken(context.Background(), server.URL, &DeviceCode{DeviceCode: "d", Interval: 1, ExpiresIn: 900}, func(time.Duration) {})
+	if assert.NoError(t, err) {
+		assert.Equal(t, "tok", token.AccessToken)
+	}
+}
+
 // 응답이 오래 걸려도 코드가 만료된 뒤까지 기다리지 않는다.
 func TestPollDeviceToken_CountsRequestTimeTowardExpiry(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

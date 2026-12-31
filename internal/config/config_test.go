@@ -234,31 +234,70 @@ func TestLookupCredential_MatchesSchemeHostAndPort(t *testing.T) {
 	cfg.SetHostUser("https://yona.example.com", "tok-a", "alice")
 	cfg.SetHostUser("http://localhost:9000", "tok-b", "bob")
 
-	host, ok := cfg.LookupCredential("https", "yona.example.com")
-	assert.True(t, ok)
+	host, _ := cfg.LookupCredential("https", "yona.example.com", "")
+	assert.NotEmpty(t, host.Token)
 	assert.Equal(t, "https://yona.example.com", host.Server)
 	assert.Equal(t, "alice", host.User)
 	assert.Equal(t, "tok-a", host.Token)
 
-	host, ok = cfg.LookupCredential("http", "localhost:9000")
-	assert.True(t, ok)
+	host, _ = cfg.LookupCredential("http", "localhost:9000", "")
+	assert.NotEmpty(t, host.Token)
 	assert.Equal(t, "bob", host.User)
 
-	_, ok = cfg.LookupCredential("http", "yona.example.com")
-	assert.False(t, ok, "스킴이 다르면 다른 서버다")
-	_, ok = cfg.LookupCredential("https", "other.example.com")
-	assert.False(t, ok)
-	_, ok = cfg.LookupCredential("https", "YONA.example.com")
-	assert.True(t, ok, "호스트 이름은 대소문자를 가리지 않는다")
+	host, _ = cfg.LookupCredential("http", "yona.example.com", "")
+	assert.Empty(t, host.Token, "스킴이 다르면 다른 서버다")
+	host, _ = cfg.LookupCredential("https", "other.example.com", "")
+	assert.Empty(t, host.Token)
+	host, _ = cfg.LookupCredential("https", "YONA.example.com", "")
+	assert.NotEmpty(t, host.Token, "호스트 이름은 대소문자를 가리지 않는다")
 }
 
 func TestLookupCredential_ServerWithTrailingSlashAndContextPath(t *testing.T) {
 	cfg := &Config{Hosts: map[string]Host{}}
 	cfg.SetHostUser("https://example.com/yona/", "tok", "alice")
 
-	host, ok := cfg.LookupCredential("https", "example.com")
-	assert.True(t, ok)
+	host, _ := cfg.LookupCredential("https", "example.com", "")
+	assert.NotEmpty(t, host.Token)
 	assert.Equal(t, "tok", host.Token)
+}
+
+// 한 호스트의 서버들은 하위 경로로 가린다. 경로를 모르면 다른 서버의 토큰을 보낼 수 있으므로 답하지 않는다.
+func TestLookupCredential_ChoosesServerBySubPath(t *testing.T) {
+	cfg := &Config{Hosts: map[string]Host{}}
+	for server, token := range map[string]string{"https://y.example.com": "root", "https://y.example.com/yona": "one", "https://y.example.com/yona2/": "two", "https://z.example.com/yona": "z"} {
+		cfg.SetHostUser(server, token, "u")
+	}
+	for range 5 {
+		for _, c := range []struct{ host, path, want string }{
+			{"y.example.com", "yona2/acme/web.git", "two"}, {"y.example.com", "yona/acme/web.git", "one"}, {"y.example.com", "acme/web.git", "root"}, {"y.example.com:443", "yona/acme/web", "one"},
+			{"y.example.com", "", ""}, {"z.example.com", "", "z"}, {"z.example.com", "other/acme/web.git", ""},
+		} {
+			found, _ := cfg.LookupCredential("https", c.host, c.path)
+			assert.Equal(t, c.want, found.Token, c.host+" "+c.path)
+		}
+	}
+}
+
+// 쓰다가 실패해도 있던 설정이 남도록 다른 파일에 쓴 뒤 바꾼다. 심볼릭 링크는 링크로 남긴다.
+func TestSave_ReplacesFileAtOnceAndKeepsLink(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv(ConfigDirEnvVar, dir)
+	target := filepath.Join(t.TempDir(), "real.yml")
+	require.NoError(t, os.WriteFile(target, []byte("current_host: a\n"), 0o600))
+	require.NoError(t, os.Symlink(target, filepath.Join(dir, "config.yml")))
+	before, err := os.Stat(target)
+	require.NoError(t, err)
+	require.NoError(t, Save(&Config{CurrentHost: "b"}))
+	after, err := os.Stat(target)
+	require.NoError(t, err)
+	assert.False(t, os.SameFile(before, after), "있던 파일을 비우고 쓰지 않는다")
+	assert.Equal(t, os.FileMode(0o600), after.Mode().Perm())
+	link, err := os.Lstat(filepath.Join(dir, "config.yml"))
+	require.NoError(t, err)
+	assert.NotZero(t, link.Mode()&os.ModeSymlink)
+	left, err := os.ReadDir(filepath.Dir(target))
+	require.NoError(t, err)
+	assert.Len(t, left, 1, "임시 파일을 남기지 않는다")
 }
 
 // unsetenv는 시험 동안 환경 변수를 지우고 끝나면 되돌린다. 빈 값은 오류이므로 비우는 것으로는 안 된다.
