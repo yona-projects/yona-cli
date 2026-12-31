@@ -397,12 +397,13 @@ func newIssueTransferCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if _, err := client.TransferIssue(cmd.Context(), owner, project, number, api.TransferIssueRequest{
+			moved, err := client.TransferIssue(cmd.Context(), owner, project, number, api.TransferIssueRequest{
 				TargetOwner: targetOwner, TargetProject: targetProject,
-			}); err != nil {
+			})
+			if err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "이슈 #%d을(를) %s으로 옮겼습니다.\n", number, target)
+			fmt.Fprintf(cmd.OutOrStdout(), "이슈 #%d을(를) %s/%s#%d(으)로 옮겼습니다.\n", number, targetOwner, targetProject, moved.Number)
 			return nil
 		},
 	}
@@ -445,12 +446,25 @@ func newIssueStatusCmd(ctx *cmdContext) *cobra.Command {
 			if err := oneOf("--state", strings.ToLower(state), []string{"open", "closed", "all"}); err != nil {
 				return err
 			}
+			known := []string{}
+			for _, section := range issueStatusSections {
+				known = append(known, section.Filter)
+			}
 			sections := issueStatusSections
 			if filter != "" {
+				if err := oneOf("--filter", filter, append(slices.Clone(known), "all")); err != nil {
+					return err
+				}
 				sections = []struct{ Filter, Heading string }{{filter, filter}}
+				known = []string{filter}
 			}
 			if cmd.Flags().Changed("json") { // 고르지 않은 구분은 읽지 않는다
 				wanted := splitFields(jsonFields)
+				for _, name := range wanted {
+					if !slices.Contains(known, name) {
+						return fmt.Errorf("--json에는 구분의 이름을 줍니다(%s). %q은(는) 없습니다", strings.Join(known, ", "), name)
+					}
+				}
 				sections = slices.DeleteFunc(slices.Clone(sections), func(s struct{ Filter, Heading string }) bool { return !slices.Contains(wanted, s.Filter) })
 			}
 			result := map[string][]api.MyIssue{}
@@ -517,34 +531,16 @@ func printIssueStatusSection(out io.Writer, heading string, issues []api.MyIssue
 // myIssuesPerPage는 내 이슈를 모두 읽을 때 한 번에 받는 수이다.
 const myIssuesPerPage = 100
 
-// allMyIssues는 내 이슈를 모든 쪽에서 읽는다. 읽는 동안 이슈가 고쳐지거나 빠지면 쪽의 경계가 앞뒤로 밀려, 같은 이슈가 또 오거나
-// 읽지 않은 이슈가 이미 읽은 쪽으로 간다. 그래서 새것이 없을 때까지 처음부터 다시 읽는다. 한 쪽뿐이면 밀릴 경계가 없다.
+// allMyIssues는 내 이슈를 모든 쪽에서 읽는다.
 func allMyIssues(ctx context.Context, client *api.Client, filter string) ([]api.MyIssue, error) {
 	found := []api.MyIssue{} // --json이 null이 아니라 빈 목록을 내보낸다
-	seen := map[string]bool{}
-	for {
-		before := len(found)
-		for page := 1; ; page++ {
-			issues, err := client.ListMyIssues(ctx, filter, page, myIssuesPerPage)
-			if err != nil {
-				return nil, err
-			}
-			for _, issue := range issues {
-				key := fmt.Sprintf("%s/%s#%d", issue.Owner, issue.Project.Name, issue.Number)
-				if !seen[key] {
-					seen[key] = true
-					found = append(found, issue)
-				}
-			}
-			if len(issues) == myIssuesPerPage {
-				continue
-			}
-			if page == 1 {
-				return found, nil
-			}
-			break
+	for page := 1; ; page++ {
+		issues, err := client.ListMyIssues(ctx, filter, page, myIssuesPerPage)
+		if err != nil {
+			return nil, err
 		}
-		if len(found) == before {
+		found = append(found, issues...)
+		if len(issues) < myIssuesPerPage {
 			return found, nil
 		}
 	}

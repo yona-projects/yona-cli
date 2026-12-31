@@ -116,7 +116,10 @@ func expandAlias(args []string, root *cobra.Command) []string {
 	if !ok {
 		return args
 	}
-	words := strings.Fields(expansion)
+	words, err := splitWords(expansion)
+	if err != nil {
+		return args
+	}
 	if helping { // 도움말은 명령의 이름만 본다
 		if i := slices.IndexFunc(words, func(w string) bool { return strings.HasPrefix(w, "-") }); i >= 0 {
 			words = words[:i]

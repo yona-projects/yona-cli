@@ -390,7 +390,7 @@ func TestIssueTransfer_SendsTargetProject(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, map[string]interface{}{"targetOwner": "acme", "targetProject": "other"}, gotBody)
-	assert.Contains(t, out, "옮겼습니다")
+	assert.Contains(t, out, "acme/other#4")
 }
 
 func myIssueJSON(number int, title, state string) string {

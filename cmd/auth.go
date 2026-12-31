@@ -70,8 +70,9 @@ func newAuthLoginCmd(ctx *cmdContext) *cobra.Command {
 			if server == "" {
 				return fmt.Errorf("서버 URL이 필요합니다 — --server 플래그 또는 %s 환경변수를 지정하세요", config.ServerEnvVar)
 			}
-			if server = config.CleanAddress(server); server == "" {
-				return config.ErrBlankAddress
+			server, err := config.RequireAddress(server)
+			if err != nil {
+				return err
 			}
 			// 설정 파일을 읽을 수 없으면 토큰을 발급받아도 저장하지 못하므로 먼저 읽는다.
 			if _, err := config.Load(); err != nil {

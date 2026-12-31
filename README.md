@@ -172,7 +172,7 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 | `yona wiki create <title> [-R ...] (--content <텍스트>\|--content-file <파일>) [--message]` | 페이지 생성 |
 | `yona wiki edit <title> [-R ...] [--new-title] [--content\|--content-file] [--message]` | 페이지 수정(`--new-title`만 주면 이름만 바뀐다) |
 | `yona wiki delete <title> [-R ...] [--message]` | 페이지 삭제 |
-| `yona wiki history <title> [-R ...] [--page] [--page-size] [--json fields]` | 리비전 목록 |
+| `yona wiki history <title> [-R ...] [--page] [--page-size] [--json fields]` | 리비전 목록(다른 명령과 달리 `--page`는 0부터 센다) |
 | `yona wiki diff <commit-id> <title> [-R ...]` | 해당 리비전의 변경 내용 |
 | `yona wiki compare <rev-a> <rev-b> <title> [-R ...]` | 두 리비전 사이의 변경 내용 |
 | `yona wiki attach <file> [-R ...] [--name] [--message]` | 파일을 위키 `uploads/`에 올리고 본문에 넣을 마크다운 조각을 출력 |

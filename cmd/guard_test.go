@@ -1393,33 +1393,6 @@ func TestPaging_RejectsOutOfRange(t *testing.T) {
 	assert.Empty(t, *calls)
 }
 
-// 쪽을 넘기는 동안 순서가 바뀌면 같은 이슈가 두 번 온다.
-func TestIssueStatus_CountsOnce(t *testing.T) {
-	isolateConfigDir(t)
-	reads := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		row := func(n int) string {
-			return fmt.Sprintf(`{"number":%d,"title":"t","state":"OPEN","owner":"a","project":{"name":"b"}}`, n)
-		}
-		rows := []string{row(100), row(101)} // 100번은 밀려서 또 오고, 102번은 첫 쪽을 읽은 뒤 맨 앞으로 갔다
-		if r.URL.Query().Get("page") == "1" {
-			rows = nil
-			if reads++; reads > 1 {
-				rows = append(rows, row(102))
-			}
-			for n := 1; len(rows) < 100; n++ {
-				rows = append(rows, row(n))
-			}
-		}
-		_, _ = w.Write([]byte(`{"result":[` + strings.Join(rows, ",") + `]}`))
-	}))
-	t.Cleanup(server.Close)
-	out, err := runCLI(t, "", "issue", "status", "--filter", "assigned", "--server", server.URL, "--token", "t")
-	require.NoError(t, err)
-	assert.Contains(t, out, "(102건)")
-	assert.Contains(t, out, "a/b#102")
-}
-
 func TestScopeWarning_OnlyWhenProjectsAreShown(t *testing.T) {
 	isolateConfigDir(t)
 	server, _ := newTeamServer(t, map[string]string{

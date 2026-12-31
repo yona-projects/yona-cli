@@ -692,8 +692,13 @@ func newPRCheckoutCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			var login *gitutil.Login // --token이나 YONA_TOKEN은 저장되지 않아 Git 자격 증명 도우미가 모른다
-			if *ctx.token != "" || os.Getenv(config.TokenEnvVar) != "" {
+			// --token이나 YONA_TOKEN은 저장되지 않아 Git 자격 증명 도우미가 모른다. 저장된 토큰도 git에 걸지 않은 서버이면 여기서 준다
+			cfg, err := config.Load()
+			if err != nil {
+				return err
+			}
+			var login *gitutil.Login
+			if *ctx.token != "" || os.Getenv(config.TokenEnvVar) != "" || !cfg.Hosts[client.BaseURL].Git {
 				me, err := client.GetCurrentUser(cmd.Context())
 				if err != nil {
 					return err

@@ -424,9 +424,13 @@ func (c *Config) oneForm() {
 // ErrBlankAddress는 서버 주소에 슬래시와 공백뿐일 때의 오류다.
 var ErrBlankAddress = fmt.Errorf("서버 주소가 비어 있습니다. --server나 %s에 https://yona.example.com 같은 주소를 주세요", ServerEnvVar)
 
-func requireAddress(address string) (string, error) {
+// RequireAddress는 사용자가 준 서버 주소를 [CleanAddress]의 표기로 돌려준다. http나 https의 주소가 아니면 오류다.
+func RequireAddress(address string) (string, error) {
 	if address = CleanAddress(address); address == "" {
 		return "", ErrBlankAddress
+	}
+	if u, err := url.Parse(address); err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" {
+		return "", fmt.Errorf("서버 주소(%s)를 읽을 수 없습니다. https://yona.example.com처럼 http나 https로 시작하는 주소를 주세요", address)
 	}
 	return address, nil
 }
@@ -435,12 +439,12 @@ func requireAddress(address string) (string, error) {
 // 사용할 서버 URL을 결정한다.
 func ResolveServer(flagServer string) (string, error) {
 	if flagServer != "" {
-		return requireAddress(flagServer)
+		return RequireAddress(flagServer)
 	}
 	if envServer, err := Environment(ServerEnvVar); err != nil {
 		return "", err
 	} else if envServer != "" {
-		return requireAddress(envServer)
+		return RequireAddress(envServer)
 	}
 	cfg, err := Load()
 	if err != nil {

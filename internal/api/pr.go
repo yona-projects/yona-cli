@@ -102,7 +102,7 @@ type UpdatePullRequestRequest struct {
 }
 
 // PullRequestListOptions는 `GET $P/pullrequests`의 선택 쿼리다. 비어 있는 값은 생략한다.
-//   - State: `open` 또는 `closed`(`closed`는 닫힌 것과 병합된 것을 함께 뜻한다)
+//   - State: `open`, `closed`(닫힌 것과 병합된 것), `merged`, `all`
 //   - Query: 제목, 본문, 커밋 메시지, 리뷰 댓글에서 찾을 낱말(`q`)
 //   - Author, Assignee, ReviewRequested: 로그인 ID. 없는 사용자는 서버가 400으로 답한다
 //   - LabelIDs: 모두 가진 풀 리퀘스트만 찾는다
