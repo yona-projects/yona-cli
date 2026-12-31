@@ -59,13 +59,14 @@ func newServerUseCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := cfg.UseHost(args[0]); err != nil {
+			server := config.CleanAddress(args[0])
+			if err := cfg.UseHost(server); err != nil {
 				return err
 			}
 			if err := config.Save(cfg); err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "현재 서버를 %s(으)로 전환했습니다.\n", args[0])
+			fmt.Fprintf(cmd.OutOrStdout(), "현재 서버를 %s(으)로 전환했습니다.\n", server)
 			return nil
 		},
 	}

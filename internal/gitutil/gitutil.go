@@ -6,9 +6,11 @@ package gitutil
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/yona-projects/yona-cli/internal/config"
@@ -27,51 +29,55 @@ func RemoteOriginURL(ctx context.Context) (string, error) {
 
 // ParseOwnerProject는 yona clone URL(TemplateHelper.getCloneUrl() 참고, 형식
 // "scheme://[user@]host[:port]/{owner}/{project}[.git]")과, git@host:owner/project.git 같은
-// scp 스타일 SSH URL을 모두 지원해 owner/project를 뽑아낸다. gh CLI가 "github.com/owner/repo"를
-// 파싱하듯, 호스트 뒤 마지막 두 경로 세그먼트를 owner/project로 취급한다.
-func ParseOwnerProject(remoteURL string) (owner string, project string, err error) {
+// scp 스타일 SSH URL을 모두 지원해 owner/project를 뽑아낸다. server(로그인한 서버의 주소)와 호스트가 같으면
+// server의 하위 경로를 떼고 마지막 조각을 프로젝트, 앞의 모두를 소유자로 본다. 하위 경로에 설치한 서버와 서브 조직
+// (`조직/서브조직/프로젝트`)을 구분하기 위해서다. 호스트가 다르거나 server가 비어 있으면 마지막 두 조각만 본다.
+func ParseOwnerProject(remoteURL, server string) (owner string, project string, err error) {
 	trimmed := strings.TrimSpace(remoteURL)
 	if trimmed == "" {
 		return "", "", fmt.Errorf("빈 remote URL입니다")
 	}
+	unknown := fmt.Errorf("remote URL에서 owner/project를 알아낼 수 없습니다: %q", remoteURL)
 
-	path := trimmed
-	if idx := strings.Index(trimmed, "://"); idx >= 0 {
-		// scheme://[user@]host[:port]/path 형태 — scheme+host 부분을 버리고 path만 남긴다.
-		rest := trimmed[idx+3:]
-		if slash := strings.Index(rest, "/"); slash >= 0 {
-			path = rest[slash+1:]
-		} else {
-			path = ""
+	host, path := "", trimmed
+	if strings.Contains(trimmed, "://") {
+		u, err := url.Parse(trimmed)
+		if err != nil {
+			return "", "", unknown
 		}
-	} else if at := strings.LastIndex(trimmed, "@"); strings.Contains(trimmed, ":") && !strings.Contains(trimmed[:strings.Index(trimmed, ":")], "/") {
+		host, path = u.Hostname(), u.Path
+	} else if before, after, ok := strings.Cut(trimmed, ":"); ok && !strings.Contains(before, "/") {
 		// git@host:owner/project.git 같은 scp 스타일 SSH URL.
-		rest := trimmed
-		if at >= 0 {
-			rest = trimmed[at+1:]
-		}
-		if colon := strings.Index(rest, ":"); colon >= 0 {
-			path = rest[colon+1:]
-		}
+		host, path = before[strings.LastIndex(before, "@")+1:], after
 	}
 
-	path = strings.Trim(path, "/")
-	path = strings.TrimSuffix(path, ".git")
-	segments := strings.Split(path, "/")
-	if len(segments) < 2 || segments[len(segments)-1] == "" || segments[len(segments)-2] == "" {
-		return "", "", fmt.Errorf("remote URL에서 owner/project를 알아낼 수 없습니다: %q", remoteURL)
+	path = strings.TrimSuffix(strings.Trim(path, "/"), ".git")
+	known := false
+	if base, err := url.Parse(server); err == nil && host != "" && strings.EqualFold(base.Hostname(), host) {
+		known = true
+		if prefix := strings.Trim(base.Path, "/"); prefix != "" {
+			path = strings.TrimPrefix(path, prefix+"/")
+		}
 	}
-	return segments[len(segments)-2], segments[len(segments)-1], nil
+	segments := strings.Split(path, "/")
+	if n := len(segments); !known && n > 2 {
+		segments = segments[n-2:]
+	}
+	if len(segments) < 2 || slices.Contains(segments, "") {
+		return "", "", unknown
+	}
+	last := len(segments) - 1
+	return strings.Join(segments[:last], "/"), segments[last], nil
 }
 
 // DetectRepo는 현재 디렉터리의 git origin remote로부터 owner/project를 자동감지한다.
-// --repo/-R이 없을 때 이 함수를 호출하고, 실패하면 호출자가 "--repo 필수" 오류로 폴백해야 한다.
-func DetectRepo(ctx context.Context) (owner string, project string, err error) {
-	url, err := RemoteOriginURL(ctx)
+// server는 로그인한 서버의 주소이고 비워도 된다([ParseOwnerProject]). --repo/-R이 없을 때 이 함수를 호출하고, 실패하면 호출자가 "--repo 필수" 오류로 폴백해야 한다.
+func DetectRepo(ctx context.Context, server string) (owner string, project string, err error) {
+	remote, err := RemoteOriginURL(ctx)
 	if err != nil {
 		return "", "", err
 	}
-	return ParseOwnerProject(url)
+	return ParseOwnerProject(remote, server)
 }
 
 // FetchBranch는 "git fetch <remoteURL> <branch>"를 현재 디렉터리에서 실행한다("yona pr checkout"의

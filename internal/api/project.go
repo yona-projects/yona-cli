@@ -120,7 +120,7 @@ type ForkProjectRequest struct {
 // ForkProject는 `POST $P/forks`를 호출하고 만들어진 포크(`result`)를 돌려준다.
 func (c *Client) ForkProject(ctx context.Context, owner, project string, req ForkProjectRequest) (*Project, error) {
 	var out projectResult
-	if err := c.DoJSON(ctx, http.MethodPost, projectPath(owner, project)+"/forks", req, &out); err != nil {
+	if err := c.Patient().DoJSON(ctx, http.MethodPost, projectPath(owner, project)+"/forks", req, &out); err != nil {
 		return nil, err
 	}
 	return &out.Result, nil

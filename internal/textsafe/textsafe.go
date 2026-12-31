@@ -2,6 +2,7 @@
 package textsafe
 
 import (
+	"fmt"
 	"strings"
 	"unicode"
 )
@@ -31,10 +32,27 @@ func OneLine(s string) string {
 	}, s)), " ")
 }
 
-// misleading은 글의 방향을 바꾸는 문자와 폭이 없는 문자다.
+// Visible은 [Printable]이 지우는 문자를 지우지 않고 `<U+202E>`처럼 눈에 보이게 바꾼다. 코드의 변경을 검토하는 사람이
+// 숨은 문자를 모르고 지나치지 않게 한다. 줄 끝의 CRLF는 그대로 둔다.
+func Visible(s string) string {
+	var b strings.Builder
+	runes := []rune(s)
+	for i, r := range runes {
+		crlf := r == '\r' && i+1 < len(runes) && runes[i+1] == '\n'
+		if r != '\n' && r != '\t' && !crlf && (unicode.IsControl(r) || misleading(r)) {
+			fmt.Fprintf(&b, "<U+%04X>", r)
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// misleading은 글의 방향을 바꾸는 문자와 보이지 않는 문자다. 꼬리표 문자(U+E0000~U+E007F)는 사람에게는 보이지 않고
+// 출력을 읽는 프로그램에게만 전해지는 글을 숨길 수 있다.
 func misleading(r rune) bool {
 	switch {
-	case r == 0x061C, r == 0x200B, r == 0x200E, r == 0x200F, r == 0xFEFF, r >= 0x202A && r <= 0x202E, r >= 0x2060 && r <= 0x206F:
+	case r == 0x00AD, r == 0x061C, r == 0x180E, r == 0x200B, r == 0x200E, r == 0x200F, r == 0xFEFF, r >= 0x202A && r <= 0x202E, r >= 0x2060 && r <= 0x206F, r >= 0xE0000 && r <= 0xE007F:
 		return true
 	}
 	return false

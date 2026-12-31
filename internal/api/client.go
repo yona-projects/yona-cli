@@ -38,25 +38,56 @@ type Client struct {
 	HTTP    *http.Client
 }
 
+// Timeout은 평범한 요청을 기다리는 시간이다. 시험에서 줄인다.
+var Timeout = 30 * time.Second
+
 // NewClient는 baseURL 끝의 슬래시를 정리하고 기본 타임아웃을 가진 Client를 만든다.
 func NewClient(baseURL, token string) *Client {
 	return &Client{
 		BaseURL: strings.TrimRight(baseURL, "/"),
 		Token:   token,
-		HTTP:    &http.Client{Timeout: 30 * time.Second, CheckRedirect: checkRedirect},
+		HTTP:    &http.Client{Timeout: Timeout, CheckRedirect: checkRedirect},
 	}
 }
 
-// checkRedirect는 읽는 요청만 다른 주소로 따라간다. http.Client는 301과 302를 만나면 DELETE나 PATCH를
-// GET으로 바꿔 보내므로, 따라가면 아무것도 바뀌지 않았는데 성공으로 보인다.
+// checkRedirect는 바꾸는 요청이 뜻을 잃는 넘김을 막는다. http.Client는 301, 302, 303을 만나면 DELETE나 PATCH를 GET으로
+// 바꿔 보내므로, 따라가면 아무것도 바뀌지 않았는데 성공으로 보인다. 307과 308은 메서드와 본문을 그대로 두므로 같은 서버
+// 안에서는 따라간다.
 func checkRedirect(req *http.Request, via []*http.Request) error {
-	if first := via[0].Method; first != http.MethodGet && first != http.MethodHead {
-		return fmt.Errorf("서버가 다른 주소(%s)로 넘겨 요청을 보내지 않았습니다. --server나 로그인한 서버의 주소를 고치세요", req.URL.Scheme+"://"+req.URL.Host)
-	}
 	if len(via) >= 10 {
 		return fmt.Errorf("서버가 주소를 열 번 넘게 넘겼습니다")
 	}
-	return nil
+	first := via[0]
+	if first.Method == http.MethodGet || first.Method == http.MethodHead {
+		return nil
+	}
+	if req.Method == first.Method && req.URL.Hostname() == first.URL.Hostname() {
+		return nil
+	}
+	return redirected(req)
+}
+
+// refuseRedirect는 읽는 요청도 넘겨지면 오류로 끝낸다. 로그인이 저장할 주소를 확인할 때 쓴다.
+func refuseRedirect(req *http.Request, _ []*http.Request) error { return redirected(req) }
+
+func redirected(req *http.Request) error {
+	return fmt.Errorf("서버가 다른 주소(%s)로 넘겨 요청을 보내지 않았습니다. --server나 로그인한 서버의 주소를 고치세요", req.URL.Scheme+"://"+req.URL.Host)
+}
+
+// RefusingRedirects는 넘겨지면 오류로 끝나는 Client다.
+func (c *Client) RefusingRedirects() *Client {
+	return c.with(func(h *http.Client) { h.CheckRedirect = refuseRedirect })
+}
+
+// Patient는 끝날 때까지 기다리는 Client다. 백업, 병합, 포크, 파일처럼 서버가 오래 일하는 요청에 쓴다. 도중에 끊으면 서버는
+// 계속 하는데 실패로 보인다. 연결하지 못하는 서버는 http.DefaultTransport의 연결 시간 제한이 끊는다.
+func (c *Client) Patient() *Client { return c.with(func(h *http.Client) { h.Timeout = 0 }) }
+
+func (c *Client) with(change func(*http.Client)) *Client {
+	copied, client := *c, *c.HTTP
+	change(&client)
+	copied.HTTP = &client
+	return &copied
 }
 
 // APIError는 서버가 4xx/5xx를 반환했을 때의 오류다. Body에는 서버가 돌려준 원문(대개
@@ -155,7 +186,7 @@ func (c *Client) DoJSON(ctx context.Context, method, path string, reqBody interf
 
 // DownloadRaw는 GET 요청의 원문 바이트를 그대로 반환한다(예: 사이트 백업 export).
 func (c *Client) DownloadRaw(ctx context.Context, path string) ([]byte, error) {
-	resp, data, err := c.RawRequest(ctx, http.MethodGet, path, nil, nil)
+	resp, data, err := c.Patient().RawRequest(ctx, http.MethodGet, path, nil, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -181,7 +212,7 @@ func (c *Client) UploadMultipart(ctx context.Context, path, fieldName, fileName 
 	}
 
 	headers := map[string]string{"Content-Type": writer.FormDataContentType(), "Accept": "application/json"}
-	resp, data, err := c.RawRequest(ctx, http.MethodPost, path, &buf, headers)
+	resp, data, err := c.Patient().RawRequest(ctx, http.MethodPost, path, &buf, headers)
 	if err != nil {
 		return nil, err
 	}

@@ -66,7 +66,7 @@ func newAuthLoginCmd(ctx *cmdContext) *cobra.Command {
 			if server == "" {
 				return fmt.Errorf("서버 URL이 필요합니다 — --server 플래그 또는 %s 환경변수를 지정하세요", config.ServerEnvVar)
 			}
-			server = strings.TrimRight(strings.TrimSpace(server), "/")
+			server = config.CleanAddress(server)
 			out := cmd.OutOrStdout()
 
 			token := strings.TrimSpace(tokenFlag)
@@ -88,7 +88,8 @@ func newAuthLoginCmd(ctx *cmdContext) *cobra.Command {
 				token = issued
 			}
 
-			user, err := api.NewClient(server, token).GetCurrentUser(cmd.Context())
+			// 넘겨지는 주소를 저장하면 읽기만 되고 바꾸는 요청은 모두 실패한다. 저장하기 전에 알린다.
+			user, err := api.NewClient(server, token).RefusingRedirects().GetCurrentUser(cmd.Context())
 			if err != nil {
 				var apiErr *api.APIError
 				if errors.As(err, &apiErr) && apiErr.StatusCode == 401 {

@@ -57,12 +57,12 @@ func newAPICmd(ctx *cmdContext) *cobra.Command {
 				}
 			}
 
-			resp, data, err := client.RawRequest(cmd.Context(), strings.ToUpper(method), path, body, reqHeaders)
+			resp, data, err := client.Patient().RawRequest(cmd.Context(), strings.ToUpper(method), path, body, reqHeaders)
 			if err != nil {
 				return err
 			}
 
-			fmt.Fprintln(cmd.OutOrStdout(), string(data))
+			fmt.Fprintln(cmd.OutOrStdout(), verbatim(cmd, string(data)))
 			if resp.StatusCode >= 400 {
 				return fmt.Errorf("HTTP %d", resp.StatusCode)
 			}

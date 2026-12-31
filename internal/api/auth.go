@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/yona-projects/yona-cli/internal/textsafe"
 )
 
 // 기기 인증(Device Flow, RFC 8628) 경로다. 서버는 토큰 없이 이 두 경로를 받는다.
@@ -57,7 +59,7 @@ func postDeviceForm(ctx context.Context, baseURL, path string, form url.Values) 
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
-	resp, err := (&http.Client{Timeout: 30 * time.Second, CheckRedirect: checkRedirect}).Do(req)
+	resp, err := (&http.Client{Timeout: Timeout, CheckRedirect: refuseRedirect}).Do(req)
 	if err != nil {
 		return 0, nil, fmt.Errorf("POST %s 요청 실패: %w", path, err)
 	}
@@ -88,7 +90,7 @@ func RequestDeviceCode(ctx context.Context, baseURL, clientName, scope string) (
 	}
 	var out DeviceCode
 	if err := json.Unmarshal(data, &out); err != nil || out.DeviceCode == "" {
-		return nil, fmt.Errorf("기기 코드 응답을 해석할 수 없습니다: %s", strings.TrimSpace(string(data)))
+		return nil, fmt.Errorf("기기 코드 응답을 해석할 수 없습니다: %s", textsafe.Printable(strings.TrimSpace(string(data))))
 	}
 	return &out, nil
 }
@@ -97,9 +99,9 @@ func RequestDeviceCode(ctx context.Context, baseURL, clientName, scope string) (
 func describeDeviceError(path string, status int, data []byte) error {
 	var e deviceError
 	if json.Unmarshal(data, &e) == nil && e.Code != "" {
-		return fmt.Errorf("POST %s: %s: %s", path, e.Code, e.Description)
+		return fmt.Errorf("POST %s: %s: %s", path, textsafe.Printable(e.Code), textsafe.Printable(e.Description))
 	}
-	return fmt.Errorf("POST %s: HTTP %d: %s", path, status, strings.TrimSpace(string(data)))
+	return fmt.Errorf("POST %s: HTTP %d: %s", path, status, textsafe.Printable(strings.TrimSpace(string(data))))
 }
 
 // PollDeviceToken은 사용자가 승인할 때까지 기기 코드를 토큰으로 바꿔 보며 기다린다(RFC 8628 3.5).
@@ -132,7 +134,7 @@ func PollDeviceToken(ctx context.Context, baseURL string, code *DeviceCode, slee
 		if status == http.StatusOK {
 			var out DeviceToken
 			if err := json.Unmarshal(data, &out); err != nil || out.AccessToken == "" {
-				return nil, fmt.Errorf("토큰 응답을 해석할 수 없습니다: %s", strings.TrimSpace(string(data)))
+				return nil, fmt.Errorf("토큰 응답을 해석할 수 없습니다: %s", textsafe.Printable(strings.TrimSpace(string(data))))
 			}
 			return &out, nil
 		}

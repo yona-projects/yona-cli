@@ -204,7 +204,7 @@ func newAdminWebhookListCmd(ctx *cmdContext) *cobra.Command {
 				return nil
 			}
 			for _, wh := range webhooks {
-				fmt.Fprintf(cmd.OutOrStdout(), "#%d\t%s\t%s\n", wh.ID, wh.PayloadURL, wh.WebhookType)
+				fmt.Fprintf(cmd.OutOrStdout(), "#%d\t%s\t%s\n", wh.ID, oneLine(wh.PayloadURL), wh.WebhookType)
 			}
 			return nil
 		},

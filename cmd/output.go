@@ -5,9 +5,12 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 
 	"github.com/spf13/cobra"
+	"github.com/yona-projects/yona-cli/internal/config"
 	"github.com/yona-projects/yona-cli/internal/gitutil"
+	"github.com/yona-projects/yona-cli/internal/textsafe"
 )
 
 // parseNumberArg는 이슈/PR 번호 인자를 파싱한다.
@@ -21,11 +24,11 @@ func parseNumberArg(arg string) (int64, error) {
 
 // parseRepo는 gh CLI의 "-R owner/repo" 관례를 그대로 따른 "owner/project" 표기를 나눈다.
 func parseRepo(repo string) (owner string, project string, err error) {
-	parts := strings.SplitN(repo, "/", 2)
-	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+	i := strings.LastIndex(repo, "/") // 서브 조직의 프로젝트는 `조직/서브조직/프로젝트`이다
+	if i <= 0 || i == len(repo)-1 {
 		return "", "", fmt.Errorf(`--repo 값은 "owner/project" 형식이어야 합니다 (입력값: %q)`, repo)
 	}
-	return parts[0], parts[1], nil
+	return repo[:i], repo[i+1:], nil
 }
 
 // resolveRepo는 --repo/-R 플래그 값이 주어지면 그것을 파싱하고, 비어 있으면 현재 디렉터리의 git
@@ -36,7 +39,13 @@ func resolveRepo(cmd *cobra.Command, repo string) (owner string, project string,
 	if repo != "" {
 		return parseRepo(repo)
 	}
-	owner, project, err = gitutil.DetectRepo(cmd.Context())
+	// 로그인한 서버의 하위 경로를 떼려고 주소를 함께 준다. 서버를 모르면 마지막 두 조각만 본다.
+	option := ""
+	if flag := cmd.Flag("server"); flag != nil {
+		option = flag.Value.String()
+	}
+	server, _ := config.ResolveServer(option)
+	owner, project, err = gitutil.DetectRepo(cmd.Context(), server)
 	if err != nil {
 		return "", "", fmt.Errorf("--repo(-R) 값이 필요합니다 — 현재 디렉터리에서 대상 프로젝트를 자동감지할 수 없습니다"+
 			"(git 저장소가 아니거나 origin remote가 없음): %w", err)
@@ -64,8 +73,24 @@ func printJSON(cmd *cobra.Command, v interface{}, fields string) error {
 	if err != nil {
 		return fmt.Errorf("JSON으로 변환할 수 없습니다: %w", err)
 	}
-	fmt.Fprintln(cmd.OutOrStdout(), string(data))
+	fmt.Fprintln(cmd.OutOrStdout(), escapeInvisible(string(data)))
 	return nil
+}
+
+// escapeInvisible은 JSON이 그대로 두는 제어 문자(U+0080~)와 보이지 않는 문자를 `\\u202e`처럼 적는다. 글자가 문자열 안에만
+// 있으므로 읽는 쪽의 값은 같다.
+func escapeInvisible(encoded string) string {
+	var b strings.Builder
+	for _, r := range encoded {
+		if r >= 0x80 && textsafe.Printable(string(r)) == "" {
+			for _, unit := range utf16.Encode([]rune{r}) {
+				fmt.Fprintf(&b, `\u%04x`, unit)
+			}
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }
 
 func splitFields(fields string) []string {

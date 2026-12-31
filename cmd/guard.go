@@ -149,11 +149,12 @@ func oneLine(s string) string { return textsafe.OneLine(s) }
 
 func printable(s string) string { return textsafe.Printable(s) }
 
-// verbatim은 위키 원문이나 diff처럼 그대로 옮겨야 하는 글이다. 단말기에 보일 때만 제어 문자를 지우고, 파일이나 다른
-// 명령으로 보낼 때는 원문 그대로 둔다.
+// verbatim은 위키 원문이나 diff처럼 그대로 옮겨야 하는 글이다. 단말기에 보일 때만 제어 문자와 보이지 않는 문자를
+// `<U+202E>`처럼 드러내고, 파일이나 다른 명령으로 보낼 때는 원문 그대로 둔다. 말없이 지우면 검토한 코드와 병합되는
+// 코드가 다르다.
 func verbatim(cmd *cobra.Command, s string) string {
 	if isTerminal(cmd.OutOrStdout()) {
-		return printable(s)
+		return textsafe.Visible(s)
 	}
 	return s
 }

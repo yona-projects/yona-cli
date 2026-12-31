@@ -18,7 +18,7 @@ func isolateConfigDir(t *testing.T) {
 }
 
 func TestParseOwnerProject_HTTPCloneURL(t *testing.T) {
-	owner, project, err := ParseOwnerProject("http://alice@yona.example.com:8080/acme/widgets.git")
+	owner, project, err := ParseOwnerProject("http://alice@yona.example.com:8080/acme/widgets.git", "")
 
 	require.NoError(t, err)
 	assert.Equal(t, "acme", owner)
@@ -26,7 +26,7 @@ func TestParseOwnerProject_HTTPCloneURL(t *testing.T) {
 }
 
 func TestParseOwnerProject_HTTPCloneURLWithoutUserOrGitSuffix(t *testing.T) {
-	owner, project, err := ParseOwnerProject("https://yona.example.com/acme/widgets")
+	owner, project, err := ParseOwnerProject("https://yona.example.com/acme/widgets", "")
 
 	require.NoError(t, err)
 	assert.Equal(t, "acme", owner)
@@ -34,7 +34,7 @@ func TestParseOwnerProject_HTTPCloneURLWithoutUserOrGitSuffix(t *testing.T) {
 }
 
 func TestParseOwnerProject_ScpStyleSSHURL(t *testing.T) {
-	owner, project, err := ParseOwnerProject("git@github.com:yona-projects/yona-cli.git")
+	owner, project, err := ParseOwnerProject("git@github.com:yona-projects/yona-cli.git", "")
 
 	require.NoError(t, err)
 	assert.Equal(t, "yona-projects", owner)
@@ -42,13 +42,13 @@ func TestParseOwnerProject_ScpStyleSSHURL(t *testing.T) {
 }
 
 func TestParseOwnerProject_ErrorsOnUnparseableURL(t *testing.T) {
-	_, _, err := ParseOwnerProject("not-a-url")
+	_, _, err := ParseOwnerProject("not-a-url", "")
 
 	assert.Error(t, err)
 }
 
 func TestParseOwnerProject_ErrorsOnEmptyURL(t *testing.T) {
-	_, _, err := ParseOwnerProject("")
+	_, _, err := ParseOwnerProject("", "")
 
 	assert.Error(t, err)
 }
@@ -67,7 +67,7 @@ func TestDetectRepo_ReadsOriginRemoteOfCurrentDirectory(t *testing.T) {
 	run("init", "-q")
 	run("remote", "add", "origin", "http://yona.example.com/acme/widgets.git")
 
-	owner, project, err := DetectRepo(context.Background())
+	owner, project, err := DetectRepo(context.Background(), "")
 
 	require.NoError(t, err)
 	assert.Equal(t, "acme", owner)
@@ -80,7 +80,7 @@ func TestDetectRepo_ErrorsOutsideGitRepository(t *testing.T) {
 	}
 	t.Chdir(t.TempDir())
 
-	_, _, err := DetectRepo(context.Background())
+	_, _, err := DetectRepo(context.Background(), "")
 
 	assert.Error(t, err)
 }
@@ -112,4 +112,24 @@ func TestBrowserOverride_EmptyWhenNothingConfigured(t *testing.T) {
 	t.Setenv("BROWSER", "")
 
 	assert.Empty(t, browserOverride())
+}
+
+// 로그인한 서버의 하위 경로를 떼고 남은 것에서 마지막이 프로젝트, 앞의 모두가 소유자다. 서브 조직과 하위 경로에
+// 설치한 서버를 구분한다. 모르는 서버이면 마지막 둘만 본다.
+func TestParseOwnerProject_UsesServerPath(t *testing.T) {
+	for _, c := range []struct{ remote, server, owner, project string }{
+		{"https://y.example.com/acme/backend/web.git", "https://y.example.com", "acme/backend", "web"},
+		{"https://jiho@y.example.com/yona/acme/web", "https://y.example.com/yona", "acme", "web"},
+		{"https://y.example.com/yona/acme/backend/web", "https://y.example.com/yona/", "acme/backend", "web"},
+		{"ssh://git@y.example.com:2222/acme/backend/web.git", "https://y.example.com", "acme/backend", "web"},
+		{"git@y.example.com:acme/backend/web.git", "https://y.example.com", "acme/backend", "web"},
+		{"https://other.example.com/yona/acme/web", "https://y.example.com", "acme", "web"},
+		{"https://y.example.com/acme/%EC%9B%B9", "https://y.example.com", "acme", "웹"},
+	} {
+		owner, project, err := ParseOwnerProject(c.remote, c.server)
+		require.NoError(t, err, c.remote)
+		assert.Equal(t, []string{c.owner, c.project}, []string{owner, project}, c.remote)
+	}
+	_, _, err := ParseOwnerProject("https://y.example.com/yona/web", "https://y.example.com/yona")
+	assert.Error(t, err, "하위 경로를 떼면 소유자가 없다")
 }

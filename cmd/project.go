@@ -145,7 +145,7 @@ func newProjectCreateCmd(ctx *cmdContext) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&overview, "overview", "", "프로젝트 설명")
 	cmd.Flags().StringVar(&scope, "scope", "", "공개 범위 (PUBLIC, PROTECTED, PRIVATE, 생략 시 사이트 설정의 기본값)")
-	cmd.Flags().StringVar(&vcs, "vcs", "", "버전관리시스템 (GIT 또는 Subversion, 생략 시 GIT)")
+	cmd.Flags().StringVar(&vcs, "vcs", "", "버전관리시스템 (GIT, Subversion, Mercurial, 생략 시 GIT)")
 	return cmd
 }
 

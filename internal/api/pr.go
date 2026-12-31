@@ -224,7 +224,7 @@ func (c *Client) changePullRequestState(ctx context.Context, owner, project stri
 // 생략하면 프로젝트의 기본 방식으로 병합한다. 충돌하거나 규칙 묶음의 조건에 걸리면 서버가 409로
 // 답한다.
 func (c *Client) MergePullRequest(ctx context.Context, owner, project string, number int64) (*PullRequest, error) {
-	return c.changePullRequestState(ctx, owner, project, number, "merge")
+	return c.Patient().changePullRequestState(ctx, owner, project, number, "merge")
 }
 
 // MergeOptions는 병합 방식과 커밋 문구이다. 모두 생략하면 프로젝트의 기본 방식이다.
@@ -252,7 +252,7 @@ func (c *Client) MergePullRequestWith(ctx context.Context, owner, project string
 		return c.MergePullRequest(ctx, owner, project, number)
 	}
 	var out PullRequest
-	if err := c.DoJSON(ctx, http.MethodPost, pullRequestPath(owner, project, number)+"/merge", body, &out); err != nil {
+	if err := c.Patient().DoJSON(ctx, http.MethodPost, pullRequestPath(owner, project, number)+"/merge", body, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil

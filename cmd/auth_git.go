@@ -21,7 +21,6 @@ func newAuthTokenCmd(ctx *cmdContext) *cobra.Command {
 	return &cobra.Command{
 		Use:   "token",
 		Short: "저장된 토큰을 출력한다",
-		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			_, token, err := config.ResolveToken(*ctx.server, *ctx.token)
 			if err != nil {
@@ -39,7 +38,6 @@ func newAuthSetupGitCmd(ctx *cmdContext) *cobra.Command {
 	return &cobra.Command{
 		Use:   "setup-git",
 		Short: "git clone/push가 저장된 토큰을 쓰도록 Git 자격 증명 도우미를 설정한다",
-		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := config.Load()
 			if err != nil {
@@ -47,7 +45,7 @@ func newAuthSetupGitCmd(ctx *cmdContext) *cobra.Command {
 			}
 			servers := []string{}
 			if *ctx.server != "" {
-				server := strings.TrimRight(*ctx.server, "/")
+				server := config.CleanAddress(*ctx.server)
 				if _, ok := cfg.Hosts[server]; !ok {
 					return config.ErrHostNotRegistered
 				}

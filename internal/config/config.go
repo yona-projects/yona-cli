@@ -218,17 +218,17 @@ func Environment(name string) (string, error) {
 	return value, nil
 }
 
-// cleanAddress는 저장할 때처럼 앞뒤 공백과 끝의 슬래시를 뗀 주소다. 남겨 두면 저장된 로그인을 찾지 못한다.
-func cleanAddress(address string) string { return strings.TrimRight(strings.TrimSpace(address), "/") }
+// CleanAddress는 저장할 때처럼 앞뒤 공백과 끝의 슬래시를 뗀 주소다. 남겨 두면 저장된 로그인을 찾지 못한다.
+func CleanAddress(address string) string { return strings.TrimRight(strings.TrimSpace(address), "/") }
 
 // ResolveServer는 명령행 --server 플래그, YONA_HOST 환경변수, 설정 파일의 current_host 순으로
 // 사용할 서버 URL을 결정한다.
 func ResolveServer(flagServer string) (string, error) {
 	if flagServer != "" {
-		return cleanAddress(flagServer), nil
+		return CleanAddress(flagServer), nil
 	}
 	if envServer, err := Environment(ServerEnvVar); err != nil || envServer != "" {
-		return cleanAddress(envServer), err
+		return CleanAddress(envServer), err
 	}
 	cfg, err := Load()
 	if err != nil {
@@ -248,7 +248,7 @@ func ResolveToken(flagServer, flagToken string) (server string, token string, er
 		if err != nil {
 			return "", "", err
 		}
-		return server, flagToken, nil
+		return server, strings.TrimSpace(flagToken), nil
 	}
 	envToken, err := Environment(TokenEnvVar)
 	if err != nil {

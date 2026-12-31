@@ -67,7 +67,7 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 
 `gh` CLI와 동일한 관례를 따른다.
 
-- **`--repo`/`-R`**: 생략하면 현재 디렉터리의 `git remote get-url origin`으로 owner/project를 자동감지한다(호스트 뒤 마지막 두 경로 세그먼트를 owner/project로 사용). git 저장소 밖이면 오류를 반환한다.
+- **`--repo`/`-R`**: 생략하면 현재 디렉터리의 `git remote get-url origin`으로 owner/project를 자동감지한다(로그인한 서버이면 그 하위 경로를 떼고 마지막 조각을 프로젝트로, 앞의 모두를 owner로 본다. 모르는 서버이면 마지막 두 조각만 본다). git 저장소 밖이면 오류를 반환한다.
 - **`--json <fields>`**: 콤마로 구분한 필드만 JSON으로 출력한다(예: `--json number,title,state`). 필드 목록은 필수다.
 - **`-L, --limit <N>`**: 결과 개수를 제한한다.
 - **`--web`**: API 호출 대신 해당 리소스의 웹 페이지를 브라우저로 연다(`view`/`list` 계열).
@@ -139,7 +139,7 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 |---|---|
 | `yona project list <owner> [-L N] [--json fields]` | owner 아래 프로젝트 목록 |
 | `yona project view <owner/project> [--json fields] [--web]` | 프로젝트 조회 |
-| `yona project create <owner/name> [--overview] [--scope PUBLIC\|PROTECTED\|PRIVATE] [--vcs GIT\|Subversion]` | 생성. owner가 본인이면 내 계정에, 아니면 그 조직에 만든다. 토큰에 `repo` 범위가 있어야 한다 |
+| `yona project create <owner/name> [--overview] [--scope PUBLIC\|PROTECTED\|PRIVATE] [--vcs GIT\|Subversion\|Mercurial]` | 생성. owner가 본인이면 내 계정에, 아니면 그 조직에 만든다. 토큰에 `repo` 범위가 있어야 한다 |
 | `yona project fork <owner/project> [--to-owner <대상>] [--to-name <이름>]` | 자신의 계정 또는 조직 아래로 fork |
 | `yona project edit <owner/project> [--name] [--overview] [--scope] [--default-branch]` | 설정 수정(생략한 필드는 기존 값 유지) |
 | `yona project delete <owner/project> --yes` | 삭제(되돌릴 수 없음) |

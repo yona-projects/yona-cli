@@ -4,14 +4,17 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/yona-projects/yona-cli/internal/api"
 	"github.com/yona-projects/yona-cli/internal/config"
 )
 
@@ -142,7 +145,7 @@ func TestTeamView_WarnsAboutHiddenProjectsAndKeepsNull(t *testing.T) {
 func TestLeafCommands_RejectExtraArguments(t *testing.T) {
 	isolateConfigDir(t)
 	server, calls := newTeamServer(t, nil)
-	for _, args := range [][]string{{"auth", "logout"}, {"issue", "list"}, {"pr", "list"}, {"org", "list"}, {"status"}, {"issue", "create", "-R", "a/b", "--title", "t"}, {"admin", "backup", "export"}} {
+	for _, args := range [][]string{{"auth", "logout"}, {"auth", "token"}, {"auth", "setup-git"}, {"issue", "list"}, {"pr", "list"}, {"org", "list"}, {"status"}, {"issue", "create", "-R", "a/b", "--title", "t"}, {"admin", "backup", "export"}} {
 		_, err := runCLI(t, "", append(append(args, "extra"), "--server", server.URL, "--token", "t")...)
 		assert.ErrorContains(t, err, "인자를 받지 않습니다", args)
 		assert.ErrorContains(t, err, "extra", args)
@@ -334,8 +337,13 @@ func TestServerAddress_TrailingSlashAndEnvironment(t *testing.T) {
 	defer server.Close()
 	_, err := runCLI(t, "", "auth", "login", "--server", server.URL+"/", "--token", server.ValidToken)
 	require.NoError(t, err)
-	_, err = runCLI(t, "", "auth", "status", "--server", server.URL+"/")
-	assert.NoError(t, err)
+	out, err := runCLI(t, "", "auth", "token", "--server", " "+server.URL+"/ ")
+	require.NoError(t, err)
+	assert.Equal(t, server.ValidToken, strings.TrimSpace(out))
+	for _, args := range [][]string{{"server", "use", server.URL + "/"}, {"auth", "setup-git", "--server", server.URL + "/ "}} {
+		_, err = runCLI(t, "", args...)
+		assert.NoError(t, err, args)
+	}
 	t.Setenv(config.ServerEnvVar, " "+server.URL+"/ ")
 	_, err = runCLI(t, "", "auth", "login", "--token", server.ValidToken)
 	assert.NoError(t, err)
@@ -348,7 +356,7 @@ func TestServerAddress_TrailingSlashAndEnvironment(t *testing.T) {
 
 func TestIssueStatus_RejectsUnknownStateAndKeepsEmptyList(t *testing.T) {
 	isolateConfigDir(t)
-	server, calls := newTeamServer(t, map[string]string{"GET /user/issues": `{"items":[{"number":1,"title":"열림","state":"open"}]}`})
+	server, calls := newTeamServer(t, map[string]string{"GET /user/issues": `{"result":[{"number":1,"title":"열림","state":"OPEN"},{"number":2,"title":"닫힘","state":"CLOSED"}]}`})
 	run := func(args ...string) (string, error) {
 		return runCLI(t, "", append(append([]string{"issue", "status", "--filter", "assigned"}, args...), "--server", server.URL, "--token", "t")...)
 	}
@@ -356,6 +364,11 @@ func TestIssueStatus_RejectsUnknownStateAndKeepsEmptyList(t *testing.T) {
 	assert.ErrorContains(t, err, "open, closed, all")
 	assert.Empty(t, *calls)
 	out, err := run("--state", "CLOSED", "--json", "assigned")
+	require.NoError(t, err)
+	assert.Contains(t, out, "닫힘")
+	assert.NotContains(t, out, "열림")
+	empty, _ := newTeamServer(t, map[string]string{"GET /user/issues": `{"result":[{"number":1,"title":"열림","state":"OPEN"}]}`})
+	out, err = runCLI(t, "", "issue", "status", "--filter", "assigned", "--state", "closed", "--json", "assigned", "--server", empty.URL, "--token", "t")
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"assigned":[]}`, out)
 }
@@ -378,18 +391,22 @@ func TestPREdit_ReportsWhatWasAlreadyChanged(t *testing.T) {
 func TestRawContent_IsCleanedOnlyOnTerminal(t *testing.T) {
 	isolateConfigDir(t)
 	server, _ := newTeamServer(t, map[string]string{
-		"GET /owners/a/projects/b/wiki/pages/Home":      `{"page":{"name":"Home","title":"Home","content":"글\u001b[2K"}}`,
-		"GET /owners/a/projects/b/pullrequests/5/files": `{"files":[{"path":"a","status":"modified","patch":"+줄\u001b[2K"}]}`,
+		"GET /owners/a/projects/b/wiki/pages/Home": `{"page":{"name":"Home","title":"Home","content":"글\u001b[2K\u202e"}}`, "GET /owners/a/projects/b/wiki/files/a.txt": "파일\x1b[2K\u202e", "GET /raw": "답\x1b[2K\u202e",
+		"GET /owners/a/projects/b/pullrequests/5/files": `{"files":[{"path":"a","status":"modified","patch":"+줄\u001b[2K\u202e"}]}`,
 	})
 	original := isTerminal
 	t.Cleanup(func() { isTerminal = original })
 	for _, terminal := range []bool{true, false} {
 		isTerminal = func(any) bool { return terminal }
-		for _, args := range [][]string{{"wiki", "view", "Home"}, {"pr", "diff", "5"}} {
-			out, err := runCLI(t, "", append(args, "-R", "a/b", "--server", server.URL, "--token", "t")...)
+		for _, args := range [][]string{{"wiki", "view", "Home"}, {"pr", "diff", "5"}, {"wiki", "file", "a.txt"}, {"api", "/-_-api/v1/raw"}} {
+			if args[0] != "api" {
+				args = append(args, "-R", "a/b")
+			}
+			out, err := runCLI(t, "", append(args, "--server", server.URL, "--token", "t")...)
 			require.NoError(t, err, args)
 			assert.Contains(t, out, "[2K", args)
 			assert.Equal(t, !terminal, strings.Contains(out, "\u001b"), args)
+			assert.Equal(t, terminal, strings.Contains(out, "<U+001B>[2K") && strings.Contains(out, "<U+202E>"), "숨기지 않고 보인다: %v", args)
 		}
 	}
 	broken := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -399,4 +416,92 @@ func TestRawContent_IsCleanedOnlyOnTerminal(t *testing.T) {
 	t.Cleanup(broken.Close)
 	_, err := runCLI(t, "", "team", "list", "acme", "--server", broken.URL, "--token", "t")
 	assert.ErrorContains(t, err, "bad [2K name")
+}
+
+// 307과 308은 메서드와 본문을 그대로 두므로 같은 서버 안에서는 따라간다. 다른 서버로는 토큰이 필요한 변경을 보내지 않는다.
+func TestRedirects_KeepMethodOn308(t *testing.T) {
+	isolateConfigDir(t)
+	target, calls := newTeamServer(t, map[string]string{"POST /orgs/acme/teams": `{"result":` + designJSON + `}`})
+	front := func(host string) *httptest.Server {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, strings.Replace(target.URL, "127.0.0.1", host, 1)+r.URL.EscapedPath(), http.StatusPermanentRedirect)
+		}))
+		t.Cleanup(server.Close)
+		return server
+	}
+	_, err := runCLI(t, "", "team", "create", "acme/디자인", "--server", front("127.0.0.1").URL, "--token", "t")
+	require.NoError(t, err)
+	assert.Equal(t, []teamCall{{"POST /orgs/acme/teams", `{"name":"디자인"}`}}, *calls)
+	_, err = runCLI(t, "", "team", "create", "acme/디자인", "--server", front("localhost").URL, "--token", "t")
+	assert.ErrorContains(t, err, "--server")
+	assert.Len(t, *calls, 1)
+}
+
+// 넘겨지는 주소를 저장하면 읽기만 되고 변경은 모두 실패하므로 로그인할 때 알린다.
+func TestLogin_RejectsRedirectedAddress(t *testing.T) {
+	isolateConfigDir(t)
+	server := newFakeYona(t)
+	defer server.Close()
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, server.URL+r.URL.Path, http.StatusMovedPermanently)
+	}))
+	t.Cleanup(front.Close)
+	_, err := runCLI(t, "", "auth", "login", "--server", front.URL, "--token", server.ValidToken)
+	assert.ErrorContains(t, err, server.URL)
+	cfg, err := config.Load()
+	require.NoError(t, err)
+	assert.Empty(t, cfg.Hosts)
+}
+
+// 서버가 오래 일하는 요청은 끝날 때까지 기다린다. 도중에 끊으면 서버는 계속 하는데 실패로 보인다.
+func TestLongOperations_WaitForServer(t *testing.T) {
+	isolateConfigDir(t)
+	original := api.Timeout
+	api.Timeout = 50 * time.Millisecond
+	t.Cleanup(func() { api.Timeout = original })
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(150 * time.Millisecond)
+		_, _ = w.Write([]byte(`{"imported":[],"failed":[]}`))
+	}))
+	t.Cleanup(server.Close)
+	file := filepath.Join(t.TempDir(), "backup.json")
+	require.NoError(t, os.WriteFile(file, []byte("{}"), 0o600))
+	for _, args := range [][]string{
+		{"admin", "backup", "export"}, {"admin", "backup", "import", file}, {"pr", "merge", "5", "-R", "a/b"}, {"project", "fork", "a/b"},
+		{"wiki", "attach", file, "-R", "a/b"}, {"wiki", "file", "a.txt", "-R", "a/b"}, {"api", "/x"},
+	} {
+		_, err := runCLI(t, "", append(args, "--server", server.URL, "--token", "t")...)
+		assert.NoError(t, err, args)
+	}
+	_, err := runCLI(t, "", "org", "list", "--server", server.URL, "--token", "t")
+	assert.Error(t, err, "평범한 요청은 기다리는 시간이 있다")
+}
+
+func TestNamesFromOthers_AreCleaned(t *testing.T) {
+	isolateConfigDir(t)
+	server, calls := newTeamServer(t, map[string]string{
+		"GET /owners/a/projects/b/pullrequests/1": `{"number":1,"title":"t","state":"open","fromBranch":"x\u009b\u202ey","toBranch":"master"}`,
+		"GET /owners/a/projects/b/tags":           `{"tags":[{"name":"v\u202e1"}],"result":[{"name":"v\u202e1"}]}`,
+		"GET /owners/a/projects/b/hooks":          `{"hooks":[{"id":1,"payloadUrl":"https://x/\u202e"}],"result":[{"id":1,"payloadUrl":"https://x/\u202e"}]}`,
+		"GET /orgs/acme/teams":                    `{"result":[{"path":"acme/x","description":"\u202e\u009b"}]}`,
+	})
+	for _, args := range [][]string{{"pr", "view", "1", "-R", "a/b"}, {"tag", "list", "-R", "a/b"}, {"admin", "webhook", "list", "-R", "a/b"}, {"team", "list", "acme", "--json", "description"}} {
+		out, err := runCLI(t, "", append(args, "--server", server.URL, "--token", "t\r\n")...)
+		require.NoError(t, err, args)
+		assert.NotContains(t, out, "\u202e", args)
+		assert.NotContains(t, out, "\u009b", args)
+		if args[0] == "team" {
+			assert.JSONEq(t, `[{"description":"\u202e\u009b"}]`, out, "JSON의 값은 그대로이다")
+		}
+	}
+	assert.Len(t, *calls, 4)
+}
+
+// 서브 조직의 프로젝트는 마지막 `/`에서 나눈다.
+func TestRepoOption_SplitsAtLastSlash(t *testing.T) {
+	isolateConfigDir(t)
+	server, calls := newTeamServer(t, map[string]string{"GET /owners/acme%2Fbackend/projects/web/issues/5": `{"number":5}`})
+	_, err := runCLI(t, "", "issue", "view", "5", "-R", "acme/backend/web", "--server", server.URL, "--token", "t")
+	require.NoError(t, err)
+	assert.Len(t, *calls, 1)
 }

@@ -398,7 +398,7 @@ func newWikiFileCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			_, err = cmd.OutOrStdout().Write(data)
+			_, err = fmt.Fprint(cmd.OutOrStdout(), verbatim(cmd, string(data)))
 			return err
 		},
 	}
