@@ -87,9 +87,9 @@ func printJSON(cmd *cobra.Command, v interface{}, fields string) error {
 		return noJSONNames(nil)
 	}
 
-	generic, err := toGenericJSON(v)
+	generic, err := api.Answer(v)
 	if err != nil {
-		return err
+		return fmt.Errorf("JSON으로 변환할 수 없습니다: %w", err)
 	}
 	filtered := pickFields(generic, fieldList)
 
@@ -191,18 +191,6 @@ func splitFields(fields string) []string {
 		}
 	}
 	return out
-}
-
-func toGenericJSON(v interface{}) (interface{}, error) {
-	data, err := json.Marshal(v)
-	if err != nil {
-		return nil, fmt.Errorf("JSON으로 변환할 수 없습니다: %w", err)
-	}
-	var generic interface{}
-	if err := json.Unmarshal(data, &generic); err != nil {
-		return nil, fmt.Errorf("JSON을 해석할 수 없습니다: %w", err)
-	}
-	return generic, nil
 }
 
 func pickFields(v interface{}, fields []string) interface{} {

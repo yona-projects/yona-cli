@@ -224,7 +224,12 @@ func ReplaceFile(path string, data []byte, mode func(existing os.FileMode) os.Fi
 		return err
 	}
 	if statErr == nil {
-		if err := errors.Join(keepOwner(temp.Name(), existing), os.Chmod(temp.Name(), mode(existing.Mode().Perm()))); err != nil {
+		perm := mode(existing.Mode().Perm())
+		group, err := keepOwner(temp.Name(), existing)
+		if !group {
+			perm &^= 0o070
+		}
+		if err := errors.Join(err, os.Chmod(temp.Name(), perm)); err != nil {
 			return err
 		}
 	}

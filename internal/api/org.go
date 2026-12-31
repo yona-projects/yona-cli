@@ -10,6 +10,7 @@ import (
 // 주인이 볼 수 있는 프로젝트 수이고, Role은 토큰 주인이 구성원일 때만 있다(`admin` 또는
 // `member`). 조직의 프로젝트 목록은 이 응답에 없고 ListProjects(조직 이름)로 얻는다.
 type Organization struct {
+	Raw
 	Name         string  `json:"name"`
 	Description  *string `json:"description"`
 	CreatedAt    string  `json:"createdAt"`

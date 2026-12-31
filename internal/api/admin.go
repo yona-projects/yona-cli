@@ -46,6 +46,7 @@ func (c *Client) ImportBackup(ctx context.Context, fileName string, content io.R
 // Webhook은 서버의 `HookDetail`(웹훅 한 건)이다. 비밀 값은 응답에 없고 HasSecret만 알린다.
 // WebhookType은 `SIMPLE`, `DETAIL_SLACK`, `DETAIL_HANGOUT_CHAT`, `JSON` 중 하나이다.
 type Webhook struct {
+	Raw
 	ID          int64   `json:"id"`
 	PayloadURL  string  `json:"payloadUrl"`
 	WebhookType string  `json:"webhookType"`
@@ -105,6 +106,7 @@ const (
 // ProjectMember는 서버의 `ProjectMember`(프로젝트 구성원)다. Role은 `manager` 또는 `member`
 // 이다.
 type ProjectMember struct {
+	Raw
 	LoginID string `json:"loginId"`
 	Name    string `json:"name"`
 	Role    string `json:"role,omitempty"`

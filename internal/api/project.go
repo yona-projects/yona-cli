@@ -41,6 +41,7 @@ type OriginalProjectRef struct {
 // Project는 서버의 `ProjectDetail`(프로젝트 한 건)과 필드가 같다. 설명은 널이 와도 빈 문자열로 받고,
 // 조직이 없는 프로젝트의 Organization은 nil이다.
 type Project struct {
+	Raw
 	ID              int64               `json:"id"`
 	Owner           string              `json:"owner"`
 	Name            string              `json:"name"`

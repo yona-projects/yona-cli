@@ -40,6 +40,7 @@ type CommentNode struct {
 // `{"result": IssueDetail}` 껍데기에 담겨 온다. State는 `OPEN` 또는 `CLOSED`(대문자)이다. 첨부와
 // 이벤트는 CLI가 해석하지 않아 느슨하게 받는다.
 type IssueDetail struct {
+	Raw
 	Number         int64                    `json:"number"`
 	ID             int64                    `json:"id"`
 	Title          string                   `json:"title"`
@@ -76,6 +77,7 @@ type MilestoneRef struct {
 // IssueSummary는 이슈 목록의 항목(`IssueSummary`)이다. 본문과 댓글은 담지 않는다. 목록의
 // State는 `open` 또는 `closed`(소문자)로, 한 건 조회의 대문자와 다르다.
 type IssueSummary struct {
+	Raw
 	Number        int64          `json:"number"`
 	ID            int64          `json:"id"`
 	Title         string         `json:"title"`

@@ -17,6 +17,7 @@ import (
 
 // WikiPageRef는 서버의 `WikiPageRef`다. 목록의 한 줄이고 만들기와 고치기의 응답이기도 하다.
 type WikiPageRef struct {
+	Raw
 	Name  string `json:"name"`
 	Title string `json:"title"`
 }
@@ -28,6 +29,7 @@ type WikiCommitAuthor struct {
 
 // WikiCommit은 서버의 `WikiCommitNode`(위키 커밋 한 건)다.
 type WikiCommit struct {
+	Raw
 	ID      string           `json:"id"`
 	Message string           `json:"message"`
 	Author  WikiCommitAuthor `json:"author"`
@@ -36,6 +38,7 @@ type WikiCommit struct {
 
 // WikiPage는 서버의 `WikiPageNode`(위키 페이지 한 건)다. LastCommit은 이 내용을 마지막으로 바꾼 커밋이다.
 type WikiPage struct {
+	Raw
 	Name       string      `json:"name"`
 	Title      string      `json:"title"`
 	Content    string      `json:"content"`

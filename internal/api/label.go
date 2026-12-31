@@ -14,6 +14,7 @@ import (
 // Label은 서버의 `LabelDetail`(프로젝트의 라벨)과 필드가 같다. 라벨 목록(`GET $P/labels`)의
 // 각 항목과 라벨 수정 응답(`PATCH $P/labels/{labelId}`)의 `result`가 이 모양이다.
 type Label struct {
+	Raw
 	ID          int64   `json:"id"`
 	Name        string  `json:"labelName"`
 	Color       string  `json:"labelColor"`

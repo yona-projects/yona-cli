@@ -24,6 +24,7 @@ type PullRequestStatusSection struct {
 // StatusNotification은 최근 알림 한 건(`StatusNotification`)이다. 이전 서버의 저장소 활동
 // (`repositoryActivity`)을 대신한다.
 type StatusNotification struct {
+	Raw
 	ID        int64        `json:"id"`
 	Type      string       `json:"type"`
 	Title     string       `json:"title"`
@@ -35,6 +36,7 @@ type StatusNotification struct {
 // UserStatus는 `GET /user/status`의 응답 `UserStatusResponse`다("gh status" 대응): 담당 이슈,
 // 담당 풀 리퀘스트, 리뷰 요청, 멘션된 이슈, 최근 알림 10건.
 type UserStatus struct {
+	Raw
 	AssignedIssues       IssueStatusSection       `json:"assignedIssues"`
 	AssignedPullRequests PullRequestStatusSection `json:"assignedPullRequests"`
 	ReviewRequests       PullRequestStatusSection `json:"reviewRequests"`

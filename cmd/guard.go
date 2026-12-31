@@ -222,8 +222,13 @@ func unknownCommand(cmd *cobra.Command, name string) error {
 	return fmt.Errorf("%q은(는) %s에 없는 명령입니다. %s --help로 쓸 수 있는 명령을 볼 수 있습니다", name, cmd.CommandPath(), cmd.CommandPath())
 }
 
-// spacedSwitch는 켜고 끄는 옵션의 값을 띄어 써서 인자가 되었으면 붙여 적으라고 알린다.
+// spacedSwitch는 켜고 끄는 옵션의 값을 띄어 써서 인자가 되었으면(그런 옵션을 준 때만) 붙여 적으라고 알린다.
 func spacedSwitch(cmd *cobra.Command, args []string) error {
+	given := false
+	cmd.Flags().Visit(func(f *pflag.Flag) { given = given || f.Value.Type() == "bool" })
+	if !given {
+		return nil
+	}
 	for _, arg := range args {
 		if arg == "true" || arg == "false" {
 			return fmt.Errorf("인자 %q를 쓸 수 없습니다. 켜고 끄는 옵션은 --옵션=%s처럼 붙여 적으세요 (사용법: %s)", arg, arg, cmd.UseLine())

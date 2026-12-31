@@ -18,6 +18,7 @@ type SearchAuthor struct {
 // 다르다. 이슈는 Number, Title, URL, Project(`소유자/이름`), Author, CreatedAt이고, 프로젝트는
 // Owner, Name, Overview, OriginalProject(포크의 원본), CreatedAt이다.
 type SearchItem struct {
+	Raw
 	Number          *int64              `json:"number"`
 	Title           string              `json:"title"`
 	URL             string              `json:"url"`

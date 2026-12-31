@@ -287,6 +287,7 @@ func decode(method, path string, data []byte, out interface{}) error {
 	if err := json.Unmarshal(data, out); err != nil {
 		return fmt.Errorf("%s %s 응답 JSON을 해석할 수 없습니다. 서버의 주소가 맞는지 확인하세요: %w", method, path, err)
 	}
+	keepRaw(reflect.ValueOf(out), data)
 	return nil
 }
 

@@ -10,6 +10,7 @@ import (
 // 있다(`member` 또는 `maintainer`). ProjectCount는 [Client.ListTeamProjects]가 돌려주는 것만 센다.
 // 포인터인 항목은 값이 없으면 null이다.
 type Team struct {
+	Raw
 	Name                  string  `json:"name"`
 	Path                  string  `json:"path"`
 	Description           *string `json:"description"`
@@ -31,6 +32,7 @@ type TeamRef struct {
 
 // TeamMember는 팀 구성원 한 명과 팀 안의 역할이다.
 type TeamMember struct {
+	Raw
 	LoginID string  `json:"loginId"`
 	Name    *string `json:"name"`
 	Role    string  `json:"role"`
@@ -38,6 +40,7 @@ type TeamMember struct {
 
 // TeamProject는 팀이 직접 권한을 가진 프로젝트다.
 type TeamProject struct {
+	Raw
 	Owner      string `json:"owner"`
 	Name       string `json:"name"`
 	Permission string `json:"permission"`

@@ -23,6 +23,7 @@ type TagCommit struct {
 // Tag는 서버의 `TagNode`(Git 태그 한 개)와 필드가 같다. 경량 태그는 Message와 Tagger가 없고,
 // 커밋이 아닌 대상을 가리키면 Commit이 없다.
 type Tag struct {
+	Raw
 	Name      string     `json:"name"`
 	Annotated bool       `json:"annotated"`
 	Message   string     `json:"message,omitempty"`

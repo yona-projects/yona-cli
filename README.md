@@ -70,7 +70,7 @@ yona issue list --repo acme/widgets --token <제한된 토큰>
 - **`--repo`/`-R`**: 생략하면 현재 디렉터리의 `git remote get-url origin`으로 owner/project를 자동감지한다(지금 서버의 하위 경로를 떼고 마지막 조각을 프로젝트로, 앞의 모두를 owner로 본다). 다른 서버의 저장소이면 멈춘다. git 저장소 밖이면 오류를 반환한다.
 - **`--json <fields>`**: 콤마로 구분한 필드만 JSON으로 출력한다(예: `--json number,title,state`). 필드 목록은 필수이고, 없는 이름을 주면 쓸 수 있는 이름을 알리고 끝난다.
 - **`-L, --limit <N>`**: 결과 개수를 제한한다. `issue list`와 `pr list`는 한 쪽의 개수(1에서 100)이고 나머지는 `--page`로 본다. `project list`에는 상한이 없다.
-- **`--web`**: API 호출 대신 해당 리소스의 웹 페이지를 브라우저로 연다(`view`/`list` 계열).
+- **`--web`**: API 호출 대신 해당 리소스의 웹 페이지를 브라우저로 연다(`issue list`, `issue view`, `pr list`, `pr view`, `project view`).
 
 이름, 역할, 리뷰어, `--token`, `--server`, `--repo`처럼 비울 수 없는 옵션과 인자에 빈 값을 주면 요청을 보내지 않고 오류로 끝난다. 본문과 설명은 빈 값을 주면 비워지고, 목록과 검색의 거르는 조건은 빈 값이면 생략한 것과 같다(`--state`를 생략하면 목록은 열린 것만, `yona search prs`는 모두 나온다).
 

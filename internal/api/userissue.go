@@ -35,6 +35,7 @@ type MyIssueProject struct {
 // MyIssue는 내 이슈 목록의 항목(`MyIssue`)이다. Owner는 프로젝트 소유자이고, 프로젝트는 이름만
 // 있다. State는 서버가 주는 값 그대로(`OPEN`, `CLOSED`)이다.
 type MyIssue struct {
+	Raw
 	ID          int64          `json:"id"`
 	Number      int64          `json:"number"`
 	State       string         `json:"state"`

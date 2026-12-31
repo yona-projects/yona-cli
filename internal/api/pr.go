@@ -45,6 +45,7 @@ type ApprovalState struct {
 // State는 `open`, `closed`, `merged` 중 하나이고 Mergeable은 `clean`, `conflicting`, `unknown`
 // 중 하나이다.
 type PullRequest struct {
+	Raw
 	Number             int64          `json:"number"`
 	ID                 int64          `json:"id"`
 	Title              string         `json:"title"`
@@ -296,6 +297,7 @@ func (c *Client) ReopenPullRequest(ctx context.Context, owner, project string, n
 // `renamed`, `copied`, `modified` 중 하나이고, Patch는 헝크를 이은 통합 diff이다(이진 파일이거나
 // 너무 크면 비어 있다).
 type PullRequestFile struct {
+	Raw
 	Path      string  `json:"path"`
 	OldPath   *string `json:"oldPath"`
 	Status    string  `json:"status"`
