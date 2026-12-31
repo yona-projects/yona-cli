@@ -123,27 +123,22 @@ func TestLists_KeepOneLinePerRow(t *testing.T) {
 }
 
 // 토큰의 범위 때문에 빠진 프로젝트가 있으면 알리고, 값이 없는 항목은 null로 둔다.
-func TestTeamView_WarnsAboutHiddenProjectsAndKeepsNull(t *testing.T) {
+func TestTeamView_WarnsAboutTokenScopeAndKeepsNull(t *testing.T) {
 	isolateConfigDir(t)
-	team := func(count string) string {
-		return `{"result":{"name":"ux","path":"acme/ux","description":null,"organization":"acme","memberCount":0,"projectCount":` + count + `,"allProjectsPermission":null,"notificationsEnabled":true,"createdAt":null}}`
+	answers := map[string]string{
+		"GET /orgs/acme/teams/ux":          `{"result":{"name":"ux","path":"acme/ux","description":null,"organization":"acme","memberCount":0,"projectCount":1,"allProjectsPermission":null,"notificationsEnabled":true,"createdAt":null}}`,
+		"GET /orgs/acme/teams/ux/members":  `{"result":[]}`,
+		"GET /orgs/acme/teams/ux/projects": `{"result":[{"owner":"acme","name":"web","permission":"read"}]}`,
 	}
-	answers := map[string]string{"GET /orgs/acme/teams/ux": team("2"), "GET /orgs/acme/teams/ux/members": `{"result":[]}`, "GET /orgs/acme/teams/ux/projects": `{"result":[{"owner":"acme","name":"web","permission":"read"}]}`}
 	server, _ := newTeamServer(t, answers)
-	run := func(args ...string) (string, string) {
-		out, errOut, err := runCLISplit(t, append([]string{"team", "view", "acme/ux", "--server", server.URL, "--token", "t"}, args...)...)
+	// 서버는 토큰으로 볼 수 없는 프로젝트를 수에도 넣지 않으므로 토큰의 범위로 알린다. 범위가 없는 토큰은 제한이 없다
+	for scopes, warns := range map[string]bool{`["read:org"]`: true, `["read:org","public_repo"]`: true, `["read:org","repo"]`: false, `["read:org","read:repo"]`: false, `[]`: false} {
+		answers["GET /user"] = `{"loginId":"jiho","scopes":` + scopes + `}`
+		out, warned, err := runCLISplit(t, "team", "view", "acme/ux", "--server", server.URL, "--token", "t", "--json", "path,description,createdAt,members,projects")
 		require.NoError(t, err)
-		return out, errOut
+		assert.Equal(t, warns, strings.Contains(warned, "read:repo"), scopes)
+		assert.JSONEq(t, `{"path":"acme/ux","description":null,"createdAt":null,"members":[],"projects":[{"owner":"acme","name":"web","permission":"read"}]}`, out)
 	}
-
-	_, warned := run()
-	assert.Contains(t, warned, "1개")
-	out, warned := run("--json", "path,description,createdAt,members,projects")
-	assert.Contains(t, warned, "repo")
-	assert.JSONEq(t, `{"path":"acme/ux","description":null,"createdAt":null,"members":[],"projects":[{"owner":"acme","name":"web","permission":"read"}]}`, out)
-	answers["GET /orgs/acme/teams/ux"] = team("1")
-	_, warned = run()
-	assert.Empty(t, warned)
 }
 
 // 인자를 받지 않는 명령은 남는 인자를 거절한다. 무시하면 엉뚱한 서버나 프로젝트를 다룬다.

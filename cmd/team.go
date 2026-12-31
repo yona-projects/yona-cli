@@ -117,9 +117,11 @@ func newTeamViewCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if hidden := team.ProjectCount - len(projects); hidden > 0 {
-				fmt.Fprintf(cmd.ErrOrStderr(), "주의: 토큰의 범위가 모자라 프로젝트 %d개를 표시하지 못했습니다. 비공개 프로젝트를 보려면 read:repo나 repo 범위가 필요합니다.\n", hidden)
+			// 서버는 토큰으로 볼 수 없는 프로젝트를 이름도 수도 알리지 않는다. 확인하지 못하면 알리지 않고 넘어간다
+			if me, err := client.GetCurrentUser(cmd.Context()); err == nil && len(me.Scopes) > 0 && !slices.Contains(me.Scopes, "repo") && !slices.Contains(me.Scopes, "read:repo") {
+				fmt.Fprintln(cmd.ErrOrStderr(), "주의: 이 토큰으로는 비공개 프로젝트는 나오지 않습니다. 보려면 read:repo나 repo 범위가 필요합니다.")
 			}
+
 			if cmd.Flags().Changed("json") {
 				return printJSON(cmd, struct {
 					api.Team
