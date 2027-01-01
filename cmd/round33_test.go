@@ -74,11 +74,11 @@ func TestPRMerge_RebaseHasNoMessage(t *testing.T) {
 func TestTypingMistakes_AreInKorean(t *testing.T) {
 	isolateConfigDir(t)
 	for want, args := range map[string][]string{
-		"필수 옵션이 없습니다: --title":    {"issue", "create", "-R", "a/b"},
-		"없는 옵션입니다: --yse":         {"team", "delete", "a/b", "--yse"},
-		"옵션에 값이 없습니다: --state":    {"pr", "list", "--state"},
-		"옵션의 값이 틀렸습니다":            {"pr", "list", "--page", "x"},
-		"\"foo\"은(는) yona에 없는 명령": {"foo"},
+		"필수 옵션이 없습니다: --title": {"issue", "create", "-R", "a/b"},
+		"없는 옵션입니다: --yse":      {"team", "delete", "a/b", "--yse"},
+		"옵션에 값이 없습니다: --state": {"pr", "list", "--state"},
+		"옵션의 값이 틀렸습니다":         {"pr", "list", "--page", "x"},
+		"yona에 없는 명령":          {"foo"},
 	} {
 		_, err := runCLI(t, "", args...)
 		assert.ErrorContains(t, err, want, args)

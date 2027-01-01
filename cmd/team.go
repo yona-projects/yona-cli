@@ -29,7 +29,7 @@ func newTeamCmd(ctx *cmdContext) *cobra.Command {
 func parseTeam(path string) (org, team string, err error) {
 	i := strings.LastIndex(path, "/")
 	if i < 0 || hasBlankPart(path) {
-		return "", "", fmt.Errorf("팀은 <조직>/<팀> 형식으로 적어야 합니다 (입력값: %q)", path)
+		return "", "", fmt.Errorf("팀은 <조직>/<팀> 형식으로 적어야 합니다")
 	}
 	return path[:i], path[i+1:], nil
 }
@@ -39,7 +39,7 @@ func oneOf(flag, value string, allowed []string) error {
 	if slices.Contains(allowed, value) {
 		return nil
 	}
-	return fmt.Errorf("%s 값은 %s 중 하나여야 합니다 (입력값: %q)", flag, strings.Join(allowed, ", "), value)
+	return fmt.Errorf("%s 값은 %s 중 하나여야 합니다", flag, strings.Join(allowed, ", "))
 }
 
 func newTeamListCmd(ctx *cmdContext) *cobra.Command {
@@ -409,7 +409,7 @@ func newTeamProjectCmd(ctx *cmdContext) *cobra.Command {
 // requireLoginID는 로그인 ID에 쓸 수 없는 `/`가 있으면 오류다.
 func requireLoginID(id string) error {
 	if strings.Contains(id, "/") {
-		return fmt.Errorf("로그인 ID에는 /를 쓸 수 없습니다 (입력값: %q)", id)
+		return fmt.Errorf("로그인 ID에는 /를 쓸 수 없습니다")
 	}
 	return nil
 }
@@ -423,12 +423,12 @@ func parseTeamProject(args []string) (org, team, project string, err error) {
 	project = args[1]
 	if i := strings.LastIndex(project, "/"); i >= 0 {
 		if !strings.EqualFold(project[:i], org) {
-			return "", "", "", fmt.Errorf("팀은 자기 조직(%s)의 프로젝트에만 권한을 가집니다 (입력값: %q)", org, project)
+			return "", "", "", fmt.Errorf("팀은 자기 조직(%s)의 프로젝트에만 권한을 가집니다", org)
 		}
 		project = project[i+1:]
 	}
 	if strings.TrimSpace(project) == "" {
-		return "", "", "", fmt.Errorf("프로젝트 이름이 비어 있습니다 (입력값: %q)", args[1])
+		return "", "", "", fmt.Errorf("프로젝트 이름이 비어 있습니다")
 	}
 	return org, team, project, nil
 }

@@ -30,7 +30,7 @@ func TestJSON_RepeatedNamesAreJoined(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, `[{"number":7,"title":"x"}]`, out)
 	_, err = runCLI(t, "", "issue", "list", "-R", "a/b", "--json", "nope", "--json", "title", "--server", url, "--token", "t")
-	assert.ErrorContains(t, err, "nope")
+	assert.ErrorContains(t, err, "쓸 수 없는 이름")
 }
 
 func TestOption_BlamesTheWrongOne(t *testing.T) {
@@ -49,7 +49,7 @@ func TestHelp_AfterOptionKeepsSubcommand(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, out, "yona issue list")
 	_, err = runCLI(t, "", "issue", "-R", "a/b", "--help", "lst")
-	assert.ErrorContains(t, err, `"lst"`)
+	assert.ErrorContains(t, err, "yona issue에 없는 명령")
 }
 
 func TestAliasSet_RejectsWrongSubcommandAfterOption(t *testing.T) {

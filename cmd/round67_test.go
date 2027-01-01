@@ -22,7 +22,7 @@ func TestErrors_ParticlesFitAnyName(t *testing.T) {
 	isolateConfigDir(t)
 	for want, args := range map[string][]string{
 		"--limit은(는) 1 이상": {"issue", "list", "-R", "a/b", "--limit", "0"}, "--limit은(는) 100 이하": {"issue", "list", "-R", "a/b", "-L101"},
-		`"issue"은(는) 이미`: {"alias", "set", "issue", "pr list"},
+		"이미 내장 명령인 이름": {"alias", "set", "issue", "pr list"},
 	} {
 		_, err := runCLI(t, "", args...)
 		assert.ErrorContains(t, err, want, args)

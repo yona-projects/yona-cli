@@ -15,7 +15,7 @@ import (
 // 옵션이 앞에 있어도 틀린 하위 명령과 빠진 하위 명령을 알린다.
 func TestSubcommand_NamedAfterOption(t *testing.T) {
 	isolateConfigDir(t)
-	for want, args := range map[string][]string{`"lst"은(는) yona issue에 없는 명령`: {"-R", "a/b", "issue", "lst"}, `"vew"은(는) yona team에 없는 명령`: {"team", "--json", "path", "vew", "acme/ux"}, "yona issue 뒤에 하위 명령": {"-R", "a/b", "issue"}} {
+	for want, args := range map[string][]string{`yona issue에 없는 명령`: {"-R", "a/b", "issue", "lst"}, `yona team에 없는 명령`: {"team", "--json", "path", "vew", "acme/ux"}, "yona issue 뒤에 하위 명령": {"-R", "a/b", "issue"}} {
 		_, err := runCLI(t, "", args...)
 		assert.ErrorContains(t, err, want, args)
 	}

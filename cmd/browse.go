@@ -32,7 +32,7 @@ func newBrowseCmd(ctx *cmdContext) *cobra.Command {
 					return fmt.Errorf(`사용법: yona browse [issue <번호> | pr <번호>]`)
 				}
 				if args[0] != "issue" && args[0] != "pr" {
-					return fmt.Errorf(`알 수 없는 대상입니다: %q ("issue" 또는 "pr"만 지원)`, args[0])
+					return fmt.Errorf(`알 수 없는 대상입니다 ("issue" 또는 "pr"만 지원)`)
 				}
 				number, err := parseNumberArg(args[1])
 				if err != nil {

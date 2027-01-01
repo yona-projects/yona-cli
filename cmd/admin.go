@@ -279,7 +279,7 @@ func newAdminPermissionCmd(ctx *cmdContext) *cobra.Command {
 // validMemberRole은 서버가 받는 프로젝트 구성원 역할(`manager`, `member`)인지 확인한다.
 func validMemberRole(role string) error {
 	if role != api.RoleManager && role != api.RoleMember {
-		return fmt.Errorf("역할은 %s 또는 %s여야 합니다 (입력값: %q)", api.RoleManager, api.RoleMember, role)
+		return fmt.Errorf("역할은 %s 또는 %s여야 합니다", api.RoleManager, api.RoleMember)
 	}
 	return nil
 }

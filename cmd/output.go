@@ -23,7 +23,7 @@ import (
 func parseNumberArg(arg string) (int64, error) {
 	n, err := strconv.ParseInt(strings.TrimPrefix(arg, "#"), 10, 64) // 목록은 #12로 보인다
 	if err != nil {
-		return 0, fmt.Errorf("번호는 숫자여야 합니다 (입력값: %q)", arg)
+		return 0, fmt.Errorf("번호는 숫자여야 합니다")
 	}
 	return n, nil
 }
@@ -32,7 +32,7 @@ func parseNumberArg(arg string) (int64, error) {
 func parseRepo(repo string) (owner string, project string, err error) {
 	i := strings.LastIndex(repo, "/") // 서브 조직의 프로젝트는 `조직/서브조직/프로젝트`이다
 	if i < 0 || hasBlankPart(repo) {
-		return "", "", fmt.Errorf(`프로젝트는 "owner/project" 형식으로 적어야 합니다 (입력값: %q)`, repo)
+		return "", "", fmt.Errorf(`프로젝트는 "owner/project" 형식으로 적어야 합니다`)
 	}
 	return repo[:i], repo[i+1:], nil
 }
@@ -40,7 +40,7 @@ func parseRepo(repo string) (owner string, project string, err error) {
 // checkOrganization은 조직이나 계정의 이름에 빈 조각이 있으면 오류다.
 func checkOrganization(name string) error {
 	if hasBlankPart(name) {
-		return fmt.Errorf("조직이나 계정의 이름에 빈 부분이 있습니다 (입력값: %q)", name)
+		return fmt.Errorf("조직이나 계정의 이름에 빈 부분이 있습니다")
 	}
 	return nil
 }
@@ -166,7 +166,7 @@ func setJSONNames(cmd *cobra.Command, names ...string) {
 func checkJSONNames(names, known []string) error {
 	for _, name := range names {
 		if len(known) > 0 && !slices.Contains(known, name) {
-			return fmt.Errorf("--json에 쓸 수 없는 이름입니다: %q. 쓸 수 있는 이름: %s", name, strings.Join(known, ", "))
+			return fmt.Errorf("--json에 쓸 수 없는 이름이 있습니다. 쓸 수 있는 이름: %s", strings.Join(known, ", "))
 		}
 	}
 	return nil

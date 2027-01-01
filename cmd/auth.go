@@ -161,7 +161,7 @@ func deviceLogin(cmd *cobra.Command, server, scopes string, noBrowser bool) (str
 	out := cmd.OutOrStdout()
 	scope := strings.Join(strings.FieldsFunc(scopes, func(r rune) bool { return r == ',' || r == ' ' }), " ")
 	if scope == "" && cmd.Flags().Changed("scopes") {
-		return "", fmt.Errorf("--scopes에 범위가 없습니다 (입력값: %q)", scopes)
+		return "", fmt.Errorf("--scopes에 범위가 없습니다")
 	}
 	code, err := api.RequestDeviceCode(cmd.Context(), server, deviceClientName(), scope)
 	if err != nil {

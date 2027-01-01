@@ -393,7 +393,7 @@ func newPRMergeCmd(ctx *cmdContext) *cobra.Command {
 				return err
 			}
 			if method != "" && method != "merge" && method != "squash" && method != "rebase" {
-				return fmt.Errorf("--method는 merge, squash, rebase 중 하나여야 합니다 (입력값: %q)", method)
+				return fmt.Errorf("--method는 merge, squash, rebase 중 하나여야 합니다")
 			}
 			for _, name := range []string{"commit-title", "commit-message"} {
 				if method == "rebase" && strings.TrimSpace(cmd.Flag(name).Value.String()) != "" {

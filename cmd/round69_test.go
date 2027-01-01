@@ -18,7 +18,7 @@ func TestErrors_HideSecretsInAliasHeaderAndAddress(t *testing.T) {
 	require.NoError(t, config.Save(cfg))
 	_, err = runCLI(t, "", "mk")
 	require.Error(t, err)
-	assert.NotContains(t, maskTokens(err, []string{"mk"}).Error(), "legacytok999")
+	assert.NotContains(t, err.Error(), "legacytok999")
 
 	for _, header := range []string{"Authorization: token legacySECRET", "authorization:Bearer yona_oat_SECRET", "Yona-Token: legacySECRET"} {
 		out, err := runCLI(t, "", "alias", "set", "raw", `api -H "`+header+`" /-_-api/v1/user`)
@@ -36,6 +36,5 @@ func TestErrors_HideSecretsInAliasHeaderAndAddress(t *testing.T) {
 		_, err := runCLI(t, "", append(args, "--server", "http://h", "--token", "t")...)
 		require.Error(t, err)
 		assert.NotContains(t, err.Error(), "SECRET", args)
-		assert.Contains(t, err.Error(), "@yona.example.com/acme/web")
 	}
 }

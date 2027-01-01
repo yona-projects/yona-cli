@@ -42,7 +42,7 @@ func TestCommandGroups_RejectUnknownSubcommand(t *testing.T) {
 	require.Greater(t, len(groups), 15)
 	for _, path := range groups {
 		_, err := runCLI(t, "", append(append([]string{}, path...), "no-such-command")...)
-		assert.ErrorContains(t, err, "no-such-command", path)
+		assert.ErrorContains(t, err, "없는 명령", path)
 		out, err := runCLI(t, "", path...)
 		assert.NoError(t, err, path)
 		assert.Contains(t, out, "Available Commands", path)
@@ -326,7 +326,7 @@ func TestBlankFilterAndMistypedCommandWithFlag(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, query)
 	_, err = runCLI(t, "", "team", "delte", "acme/ux", "--yes")
-	assert.ErrorContains(t, err, "delte")
+	assert.ErrorContains(t, err, "없는 명령")
 	for args, want := range map[string]string{"issue --repo a/b": "--repo", "pr --state open": "--state", "--verison": "--verison", "team --yes delete acme/ux": "--yes", "team member --role member": "--role"} {
 		_, err := runCLI(t, "", strings.Fields(args)...)
 		assert.ErrorContains(t, err, want, args)
@@ -576,7 +576,7 @@ func TestHelp_ShowsSubcommandAndRejectsUnknownNames(t *testing.T) {
 	}
 	for _, args := range [][]string{{"team", "help", "delte"}, {"team", "delte", "--help"}, {"help", "team", "delte"}, {"help", "delte"}, {"delte", "--help"}} {
 		_, err := runCLI(t, "", args...)
-		assert.ErrorContains(t, err, "delte", args)
+		assert.ErrorContains(t, err, "없는 명령", args)
 	}
 	_, err = runCLI(t, "", "team", "help", "delete", "--yes")
 	assert.ErrorContains(t, err, "--yes")

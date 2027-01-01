@@ -85,7 +85,7 @@ func TestJSON_RejectsUnknownFields(t *testing.T) {
 	isolateConfigDir(t)
 	url, seen := answering(t, `{}`)
 	_, err := runCLI(t, "", "org", "create", "x", "--json", "name,titel", "--server", url, "--token", "t")
-	assert.ErrorContains(t, err, "titel")
+	assert.ErrorContains(t, err, "쓸 수 없는 이름")
 	assert.ErrorContains(t, err, "description")
 	assert.Empty(t, *seen)
 	// 모든 명령의 --json이 이름을 안다

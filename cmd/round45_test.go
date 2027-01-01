@@ -17,7 +17,7 @@ func TestUnknownOption_BeforeCommand(t *testing.T) {
 		assert.EqualError(t, inKorean(err), "없는 옵션입니다: "+option)
 	}
 	_, err := runCLI(t, "", "--server", "http://h", "isue", "list")
-	assert.ErrorContains(t, inKorean(err), `"isue"은(는) yona에 없는 명령입니다`)
+	assert.ErrorContains(t, inKorean(err), `yona에 없는 명령입니다`)
 }
 
 func TestAPI_RejectsEmptyNames(t *testing.T) {

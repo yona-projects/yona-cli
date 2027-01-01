@@ -82,7 +82,7 @@ func Execute() error {
 	root := NewRootCmd()
 	args, err := expandAlias(os.Args[1:], root)
 	if err != nil {
-		return maskTokens(err, os.Args[1:])
+		return err
 	}
 	return run(root, args)
 }
@@ -228,7 +228,7 @@ func arrange(args []string, root *cobra.Command, completing bool) ([]string, err
 		case len(rest) > 0 && arg == "help":
 			return slices.Concat(names, args[at:]), nil
 		case len(rest) > 0:
-			return nil, unknownCommand(cmd, arg)
+			return nil, unknownCommand(cmd)
 		}
 		names = append(names, arg)
 		if cmd = next; !cmd.HasSubCommands() {
@@ -280,7 +280,7 @@ func replaceAlias(args []string, root *cobra.Command) ([]string, error) {
 	}
 	words, err := textsafe.SplitWords(expansion)
 	if err != nil {
-		return nil, fmt.Errorf("별칭 %s(%s)을 읽을 수 없습니다: %w. yona alias set으로 다시 등록하세요", args[at], expansion, err)
+		return nil, fmt.Errorf("별칭 %s의 내용을 읽을 수 없습니다: %w. yona alias set으로 다시 등록하세요", args[at], err)
 	}
 	typed := args[at+1:]
 	if end := slices.Index(typed, "--"); end >= 0 {

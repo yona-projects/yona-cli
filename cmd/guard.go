@@ -3,7 +3,6 @@ package cmd
 import (
 	"errors"
 	"fmt"
-	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -13,7 +12,6 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
-	"github.com/yona-projects/yona-cli/internal/config"
 	"github.com/yona-projects/yona-cli/internal/textsafe"
 )
 
@@ -70,7 +68,7 @@ func guard(root *cobra.Command) {
 	// 묶음이 모르는 옵션을 만났을 때 앞에 이름이 있으면 그 이름이 틀린 것이다(`team delte acme/ux --yes`).
 	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
 		if names := cmd.Flags().Args(); len(cmd.Commands()) > 0 && len(names) > 0 && names[0] != "help" {
-			return unknownCommand(cmd, names[0])
+			return unknownCommand(cmd)
 		}
 		if found := unknownOption.FindStringSubmatch(err.Error()); found != nil && len(cmd.Commands()) > 0 && !strings.HasPrefix(found[1], "-_") {
 			return wrongPlace(root, found[1])
@@ -109,7 +107,7 @@ func guard(root *cobra.Command) {
 		}
 		show(target, args)
 		if len(target.Commands()) > 0 && len(rest) > 0 && rest[0] != "help" {
-			setMistyped(root, unknownCommand(target, rest[0]).Error())
+			setMistyped(root, unknownCommand(target).Error())
 		}
 	})
 }
@@ -127,70 +125,30 @@ func setMistyped(root *cobra.Command, message string) {
 func run(root *cobra.Command, args []string) error {
 	root.SetArgs(args)
 	if err := root.Execute(); err != nil {
-		return maskTokens(inKorean(err), args)
+		return inKorean(err)
 	}
 	if message := root.Annotations[mistypedAnnotation]; message != "" {
-		return maskTokens(errors.New(message), args)
+		return errors.New(message)
 	}
 	return nil
 }
 
-// tokenShape는 Yona가 만든 개인용 토큰, OAuth 액세스 토큰, 갱신 토큰의 모양이다.
-var tokenShape = regexp.MustCompile(`yona_(?:pat|oat|ort)_[\w-]+`)
+// tokenHeader는 별칭에 적은 인증 머리글과 그 값이다.
+var tokenHeader = regexp.MustCompile(`(?i)((?:authorization|yona-token)\s*:\s*(?:(?:token|bearer|basic)\s+)?)[^\s"'\\]+`)
 
-// maskTokens는 err의 글에 든 토큰을 가린다. 오류는 틀리게 적은 것을 되풀이해 보이는데, 그 자리에 토큰을 적었으면 CI의 기록에 남는다. 새 토큰은
-// 모양으로, 모양이 없는 옛 토큰은 저장한 로그인, 환경 변수, args의 --token의 값으로 알아본다. 토큰이 없으면 err 그대로이다.
-func maskTokens(err error, args []string) error {
-	message := err.Error()
-	masked := hideSecrets(message)
-	tokens := []string{os.Getenv(config.TokenEnvVar)}
-	if saved, loadErr := config.Load(); loadErr == nil {
-		for _, host := range saved.Hosts {
-			tokens = append(tokens, host.Token)
-		}
-	}
-	for _, arg := range args {
-		if words, splitErr := textsafe.SplitWords(arg); splitErr == nil && len(words) > 1 { // 별칭의 내용은 인자 하나에 명령이 모두 들어 있다
-			args = append(slices.Clone(args), words...)
-		}
-	}
-	for at, arg := range args {
-		if value, joined := strings.CutPrefix(arg, "--token="); joined {
-			tokens = append(tokens, value)
-		} else if arg == "--token" && at+1 < len(args) {
-			tokens = append(tokens, args[at+1])
-		}
-	}
-	for _, token := range tokens {
-		if token = strings.TrimSpace(token); len(token) >= 8 { // 짧은 것은 토큰이 아니라 보통 낱말일 수 있다
-			masked = strings.ReplaceAll(masked, token, "***")
-		}
-	}
-	if masked == message {
-		return err
-	}
-	return errors.New(masked)
-}
+// tokenOption은 별칭에 적은 --token과 그 값이다.
+var tokenOption = regexp.MustCompile(`(--token(?:=|\s+))("[^"]*"|'[^']*'|[^\s"']+)`)
 
-// 글에서 자리로 알아보는 비밀이다: 명령에 적은 --token의 값, 인증 머리글의 값, 주소의 `아이디:비밀번호`.
-var (
-	tokenOption = regexp.MustCompile(`(--token(?:=|\s+))("[^"]*"|'[^']*'|[^\s"']+)`)
-	tokenHeader = regexp.MustCompile(`(?i)((?:authorization|yona-token)\s*:\s*(?:(?:token|bearer|basic)\s+)?)[^\s"'\\]+`)
-	addressUser = regexp.MustCompile(`(://)[^\s"']*@`)
-)
-
-// hideSecrets는 text에서 모양이나 자리로 알아볼 수 있는 토큰과 비밀번호를 가린다. 오류와 별칭의 내용을 보일 때 쓴다.
-func hideSecrets(text string) string {
-	text = tokenShape.ReplaceAllString(text, "***")
-	text = tokenOption.ReplaceAllString(text, "$1***")
-	text = tokenHeader.ReplaceAllString(text, "$1***")
-	return addressUser.ReplaceAllString(text, "$1***@")
+// hideToken은 별칭의 내용을 보일 때 --token과 인증 머리글의 값을 가린다.
+func hideToken(expansion string) string {
+	return tokenHeader.ReplaceAllString(tokenOption.ReplaceAllString(expansion, "$1***"), "$1***")
 }
 
 // withTokenHint는 토큰을 --with-token의 값으로 적었을 때의 안내다. 적은 값은 토큰이므로 보이지 않는다.
 const withTokenHint = "--with-token은 값을 받지 않고 표준입력에서 토큰을 읽습니다. 직접 주려면 --token <값>을 쓰세요"
 
-// cobraErrors는 Cobra와 pflag가 영어로 알리는 입력 오류와 그 우리말이다.
+// cobraErrors는 Cobra와 pflag가 영어로 알리는 입력 오류와 그 우리말이다. 적은 값은 되풀이하지 않는다. 자리를 틀린 토큰일 수 있고 오류는 CI의 기록에 남는다.
+// 다른 입력 오류도 같다.
 var cobraErrors = []struct {
 	pattern *regexp.Regexp
 	korean  string
@@ -204,8 +162,8 @@ var cobraErrors = []struct {
 	{regexp.MustCompile(`(?s)^bad flag syntax: ([^=]*).*$`), "옵션을 잘못 적었습니다: $1"},
 	{regexp.MustCompile(`^flag needs an argument: (?:'.*' in )?(.*)$`), "옵션에 값이 없습니다: $1"},
 	{regexp.MustCompile(`^invalid argument .* for "--with-token" flag: .*$`), withTokenHint},
-	{regexp.MustCompile(`^invalid argument (".*") for "(.*)" flag: .*$`), "옵션의 값이 틀렸습니다: $2 (입력값: $1)"},
-	{regexp.MustCompile(`(?s)^unknown command (".*?") for "(.*?)"(?:\n\nDid you mean this\?\n(.*))?$`), "${1}은(는) ${2}에 없는 명령입니다. $2 --help로 쓸 수 있는 명령을 볼 수 있습니다"},
+	{regexp.MustCompile(`^invalid argument (".*") for "(.*)" flag: .*$`), "옵션의 값이 틀렸습니다: $2"},
+	{regexp.MustCompile(`(?s)^unknown command (".*?") for "(.*?)"(?:\n\nDid you mean this\?\n(.*))?$`), "${2}에 없는 명령입니다. $2 --help로 쓸 수 있는 명령을 볼 수 있습니다"},
 }
 
 // unknownOption은 pflag가 모르는 옵션을 알리는 오류이다.
@@ -235,7 +193,7 @@ func inKorean(err error) error {
 func helpFor(parent *cobra.Command, names []string) error {
 	target, rest := descend(parent, names)
 	if len(rest) > 0 {
-		return unknownCommand(target, rest[0])
+		return unknownCommand(target)
 	}
 	target.InitDefaultHelpFlag()
 	target.InitDefaultVersionFlag()
@@ -295,7 +253,7 @@ func guardGroups(cmd *cobra.Command) {
 				return helpFor(cmd, args[1:])
 			}
 			if len(args) > 0 {
-				return unknownCommand(cmd, args[0])
+				return unknownCommand(cmd)
 			}
 			return cmd.Help()
 		}
@@ -305,8 +263,9 @@ func guardGroups(cmd *cobra.Command) {
 	}
 }
 
-func unknownCommand(cmd *cobra.Command, name string) error {
-	return fmt.Errorf("%q은(는) %s에 없는 명령입니다. %s --help로 쓸 수 있는 명령을 볼 수 있습니다", name, cmd.CommandPath(), cmd.CommandPath())
+// unknownCommand는 cmd 아래에 없는 이름을 적었을 때의 오류다.
+func unknownCommand(cmd *cobra.Command) error {
+	return fmt.Errorf("%s에 없는 명령입니다. %s --help로 쓸 수 있는 명령을 볼 수 있습니다", cmd.CommandPath(), cmd.CommandPath())
 }
 
 // misreadJSON은 `--json`에 이름을 주지 않아 뒤의 옵션을 이름으로 읽었거나, 콤마 뒤를 띄어 써서 나머지가 인자가 되었으면 그것을 알린다.
@@ -350,7 +309,7 @@ func switchHint(cmd *cobra.Command) string {
 	if len(given) == 0 {
 		return ""
 	}
-	hint := ". " + strings.Join(given, ", ") + "은(는) 값을 받지 않습니다"
+	hint := ". " + strings.Join(given, ", ") + "은(는) 켜고 끄는 옵션이라 글을 받지 않습니다. 끄려면 =false를 붙입니다"
 	if cmd.Name() == "review" {
 		hint += ". 글은 --body로 주세요"
 	}
@@ -475,7 +434,7 @@ func rejectBlankFlags(cmd *cobra.Command) error {
 				parts = strings.Split(value, ",")
 			}
 			if slices.ContainsFunc(parts, func(part string) bool { return strings.TrimSpace(part) == "" }) {
-				found = fmt.Errorf("--%s 값이 비어 있습니다 (입력값: %q)", f.Name, value)
+				found = fmt.Errorf("--%s 값이 비어 있습니다", f.Name)
 			}
 		}
 	})
