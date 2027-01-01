@@ -71,13 +71,10 @@ func postDeviceForm(ctx context.Context, baseURL, path string, form url.Values) 
 	return resp.StatusCode, data, nil
 }
 
-// RequestDeviceCode는 로그인을 시작한다. clientName은 승인 화면과 토큰 이름에 쓰이는 기기 이름(비워도 된다),
+// RequestDeviceCode는 로그인을 시작한다. clientName은 승인 화면과 토큰 이름에 쓰이는 기기 이름,
 // scope는 공백으로 이은 범위다(비우면 서버가 사이트 관리자 범위를 뺀 모든 일반 범위를 요청한 것으로 본다).
 func RequestDeviceCode(ctx context.Context, baseURL, clientName, scope string) (*DeviceCode, error) {
-	form := url.Values{}
-	if clientName != "" {
-		form.Set("client_name", clientName)
-	}
+	form := url.Values{"client_name": {clientName}}
 	if scope != "" {
 		form.Set("scope", scope)
 	}
@@ -112,7 +109,7 @@ func describeDeviceError(path string, status int, data []byte) error {
 
 // PollDeviceToken은 사용자가 승인할 때까지 기기 코드를 토큰으로 바꿔 보며 기다린다(RFC 8628 3.5).
 // 서버가 알려 준 간격(code.Interval)마다 부르고, slow_down을 받으면 간격을 5초 늘린다.
-// 거절은 ErrDeviceAccessDenied, 만료는 ErrDeviceExpired다. 기다린 시간이 ExpiresIn을 넘기거나 ctx가 끝나도 멈춘다. 연결이 끊긴 것은 만료될 때까지 다시 시도한다.
+// 거절은 ErrDeviceAccessDenied, 만료는 ErrDeviceExpired다. 기다린 시간이 ExpiresIn을 넘기면 멈춘다. 연결이 끊긴 것은 만료될 때까지 다시 시도한다.
 // sleep은 기다리는 함수다.
 func PollDeviceToken(ctx context.Context, baseURL string, code *DeviceCode, sleep func(time.Duration)) (*DeviceToken, error) {
 	interval := time.Duration(code.Interval) * time.Second
@@ -128,9 +125,6 @@ func PollDeviceToken(ctx context.Context, baseURL string, code *DeviceCode, slee
 		interval = min(interval, remaining)
 		sleep(interval)
 		waited += interval
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
 		status, data, err := postDeviceForm(ctx, baseURL, deviceTokenPath, url.Values{"grant_type": {deviceGrantType}, "device_code": {code.DeviceCode}})
 		var e deviceError
 		if err == nil {
@@ -140,7 +134,7 @@ func PollDeviceToken(ctx context.Context, baseURL string, code *DeviceCode, slee
 		if err != nil || status >= 500 || status == http.StatusTooManyRequests || status == http.StatusRequestTimeout {
 			// 연결이 잠깐 끊기거나 앞단의 서버가 502나 429로 답해도 코드는 그대로 쓸 수 있다. 만료될 때까지 다시 묻는다.
 			var refused *RedirectError
-			if err != nil && (ctx.Err() != nil || errors.As(err, &refused)) {
+			if errors.As(err, &refused) {
 				return nil, err
 			}
 			continue

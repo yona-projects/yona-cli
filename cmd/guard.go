@@ -65,9 +65,6 @@ func guard(root *cobra.Command) {
 		if names := cmd.Flags().Args(); len(cmd.Commands()) > 0 && len(names) > 0 && names[0] != "help" {
 			return unknownCommand(cmd)
 		}
-		if found := unknownOption.FindStringSubmatch(err.Error()); found != nil && len(cmd.Commands()) > 0 && !strings.HasPrefix(found[1], "-_") {
-			return wrongPlace(root, found[1])
-		}
 		if names := cmd.Flags().Lookup("json"); names != nil && err.Error() == "flag needs an argument: --json" {
 			return noJSONNames(names.Annotations[jsonNamesAnnotation])
 		}
@@ -130,9 +127,6 @@ var cobraErrors = []struct {
 	{regexp.MustCompile(`(?s)^unknown command (".*?") for "(.*?)"(?:\n\nDid you mean this\?\n(.*))?$`), "${2}에 없는 명령입니다. $2 --help로 쓸 수 있는 명령을 볼 수 있습니다"},
 }
 
-// unknownOption은 pflag가 모르는 옵션을 알리는 오류이다.
-var unknownOption = regexp.MustCompile(`^unknown (?:shorthand )?flag: (?:'.*' in )?(-.*)$`)
-
 var requiredFlags = regexp.MustCompile(`^required flag\(s\) (.*) not set$`)
 
 // inKorean은 Cobra의 입력 오류를 우리말로 바꾼다. 다른 오류는 그대로 돌려준다.
@@ -160,7 +154,6 @@ func helpFor(parent *cobra.Command, names []string) error {
 		return unknownCommand(target)
 	}
 	target.InitDefaultHelpFlag()
-	target.InitDefaultVersionFlag()
 	return target.Help()
 }
 
@@ -311,9 +304,9 @@ func rejectBlankFlags(cmd *cobra.Command) error {
 			return
 		}
 		if f.Name == "json" {
-			if f.Value.Type() == "string" && len(splitFields(f.Value.String())) == 0 {
+			if len(splitFields(f.Value.String())) == 0 {
 				found = noJSONNames(f.Annotations[jsonNamesAnnotation])
-			} else if f.Value.Type() == "string" {
+			} else {
 				found = checkJSONNames(splitFields(f.Value.String()), f.Annotations[jsonNamesAnnotation])
 			}
 			return

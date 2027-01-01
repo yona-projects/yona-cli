@@ -73,7 +73,7 @@ func newAuthLoginCmd(ctx *cmdContext) *cobra.Command {
 				}
 				server = value
 			}
-			// 설정 파일을 읽거나 쓸 수 없으면 토큰을 발급받아도 저장하지 못하므로 먼저 확인한다
+			// 설정 파일을 읽을 수 없으면 토큰을 발급받기 전에 알린다
 			cfg, err := config.Load()
 			if err != nil {
 				return err

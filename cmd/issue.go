@@ -484,6 +484,9 @@ func newIssueStatusCmd(ctx *cmdContext) *cobra.Command {
 			}
 			if cmd.Flags().Changed("json") { // 고르지 않은 구분은 읽지 않는다
 				wanted := splitFields(jsonFields)
+				if filter != "all" && slices.Contains(wanted, "all") {
+					return fmt.Errorf("--json의 all은 --filter all과 함께 씁니다")
+				}
 				if err := checkJSONNames(wanted, known); err != nil {
 					return err
 				}

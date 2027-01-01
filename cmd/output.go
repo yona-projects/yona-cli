@@ -58,12 +58,15 @@ func resolveRepo(cmd *cobra.Command, repo string) (owner string, project string,
 	if repo != "" {
 		return parseRepo(repo)
 	}
-	// 로그인한 서버의 하위 경로를 떼려고 주소를 함께 준다. 서버를 모르면 마지막 두 조각만 본다.
+	// 로그인한 서버의 하위 경로를 떼려고 주소를 함께 준다.
 	option := ""
 	if flag := cmd.Flag("server"); flag != nil {
 		option = flag.Value.String()
 	}
-	server, _ := config.ResolveServer(option)
+	server, err := config.ResolveServer(option)
+	if err != nil {
+		return "", "", err
+	}
 	explicit := option != "" || os.Getenv(config.ServerEnvVar) != "" // 어느 서버인지 직접 정했다
 	var loggedIn []string
 	if cfg, err := config.Load(); err == nil {
@@ -121,9 +124,6 @@ func escapeInvisible(encoded string) string {
 type joinedNames struct{ names *string }
 
 func (j joinedNames) String() string {
-	if j.names == nil {
-		return ""
-	}
 	return *j.names
 }
 
@@ -159,7 +159,7 @@ func setJSONNames(cmd *cobra.Command, names ...string) {
 // checkJSONNames는 `--json`에 모르는 이름이 있으면 쓸 수 있는 이름과 함께 오류를 돌려준다.
 func checkJSONNames(names, known []string) error {
 	for _, name := range names {
-		if len(known) > 0 && !slices.Contains(known, name) {
+		if !slices.Contains(known, name) {
 			return fmt.Errorf("--json에 쓸 수 없는 이름이 있습니다. 쓸 수 있는 이름: %s", strings.Join(known, ", "))
 		}
 	}

@@ -75,8 +75,6 @@ func answer(v reflect.Value) (interface{}, error) {
 			out[key.String()] = item
 		}
 		return out, nil
-	case !v.IsValid():
-		return nil, nil
 	}
 	data, err := json.Marshal(v.Interface())
 	if err != nil {

@@ -25,7 +25,7 @@ func isolateConfigDir(t *testing.T) {
 }
 
 func TestRemote_HTTPCloneURL(t *testing.T) {
-	owner, project, err := ownerAndProject("http://alice@yona.example.com:8080/acme/widgets.git", "")
+	owner, project, err := ownerAndProject("http://alice@yona.example.com:8080/acme/widgets.git", "http://yona.example.com:8080")
 
 	require.NoError(t, err)
 	assert.Equal(t, "acme", owner)
@@ -33,7 +33,7 @@ func TestRemote_HTTPCloneURL(t *testing.T) {
 }
 
 func TestRemote_HTTPCloneURLWithoutUserOrGitSuffix(t *testing.T) {
-	owner, project, err := ownerAndProject("https://yona.example.com/acme/widgets", "")
+	owner, project, err := ownerAndProject("https://yona.example.com/acme/widgets", "https://yona.example.com")
 
 	require.NoError(t, err)
 	assert.Equal(t, "acme", owner)
@@ -41,7 +41,7 @@ func TestRemote_HTTPCloneURLWithoutUserOrGitSuffix(t *testing.T) {
 }
 
 func TestRemote_ScpStyleSSHURL(t *testing.T) {
-	owner, project, err := ownerAndProject("git@github.com:yona-projects/yona-cli.git", "")
+	owner, project, err := ownerAndProject("git@github.com:yona-projects/yona-cli.git", "https://github.com")
 
 	require.NoError(t, err)
 	assert.Equal(t, "yona-projects", owner)
@@ -49,13 +49,13 @@ func TestRemote_ScpStyleSSHURL(t *testing.T) {
 }
 
 func TestRemote_ErrorsOnUnparseableURL(t *testing.T) {
-	_, _, err := ownerAndProject("not-a-url", "")
+	_, _, err := ownerAndProject("not-a-url", "https://y.example.com")
 
 	assert.Error(t, err)
 }
 
 func TestRemote_ErrorsOnEmptyURL(t *testing.T) {
-	_, _, err := ownerAndProject("", "")
+	_, _, err := ownerAndProject("", "https://y.example.com")
 
 	assert.Error(t, err)
 }
@@ -74,7 +74,7 @@ func TestDetectRepo_ReadsOriginRemoteOfCurrentDirectory(t *testing.T) {
 	run("init", "-q")
 	run("remote", "add", "origin", "http://yona.example.com/acme/widgets.git")
 
-	owner, project, err := DetectRepo(context.Background(), "", nil, false)
+	owner, project, err := DetectRepo(context.Background(), "http://yona.example.com", nil, false)
 
 	require.NoError(t, err)
 	assert.Equal(t, "acme", owner)
@@ -87,7 +87,7 @@ func TestDetectRepo_ErrorsOutsideGitRepository(t *testing.T) {
 	}
 	t.Chdir(t.TempDir())
 
-	_, _, err := DetectRepo(context.Background(), "", nil, false)
+	_, _, err := DetectRepo(context.Background(), "http://yona.example.com", nil, false)
 
 	assert.Error(t, err)
 }
@@ -122,7 +122,7 @@ func TestBrowserOverride_EmptyWhenNothingConfigured(t *testing.T) {
 }
 
 // 로그인한 서버의 하위 경로를 떼고 남은 것에서 마지막이 프로젝트, 앞의 모두가 소유자다. 서브 조직과 하위 경로에
-// 설치한 서버를 구분한다. 모르는 서버이면 마지막 둘만 본다.
+// 설치한 서버를 구분한다.
 func TestRemote_UsesServerPath(t *testing.T) {
 	for _, c := range []struct{ remote, server, owner, project string }{
 		{"https://y.example.com/acme/backend/web.git", "https://y.example.com", "acme/backend", "web"},
@@ -130,14 +130,11 @@ func TestRemote_UsesServerPath(t *testing.T) {
 		{"https://y.example.com/yona/acme/backend/web", "https://y.example.com/yona/", "acme/backend", "web"},
 		{"ssh://git@y.example.com:2222/acme/backend/web.git", "https://y.example.com", "acme/backend", "web"},
 		{"git@y.example.com:acme/backend/web.git", "https://y.example.com", "acme/backend", "web"},
-		{"https://other.example.com/yona/acme/web", "https://y.example.com", "acme", "web"},
 		{"https://y.example.com/acme/%EC%9B%B9", "https://y.example.com", "acme", "웹"},
 		{"git@y.example.com:acme/%EC%9B%B9.git", "https://y.example.com", "acme", "웹"},
-		{"https://y.example.com/yona2/acme/web", "https://y.example.com/yona1", "acme", "web"},
-		{"https://y.example.com:8443/scm/acme/web", "https://y.example.com", "acme", "web"},
 		{"http://y.example.com/acme/backend/web", "https://y.example.com:443", "acme/backend", "web"},
 		{"https://user:p%ss@y.example.com/acme/web", "https://y.example.com", "acme", "web"},
-		{"https://user:p@s%zz@y.example.com/acme/web", "", "acme", "web"},
+		{"https://user:p@s%zz@y.example.com/acme/web", "https://y.example.com", "acme", "web"},
 		{"git@y.example.com:yona/server.git", "https://y.example.com/yona", "yona", "server"},
 		{"ssh://git@y.example.com:2222/yona/backend/web", "https://y.example.com/yona", "yona/backend", "web"},
 	} {
@@ -147,13 +144,13 @@ func TestRemote_UsesServerPath(t *testing.T) {
 	}
 	_, _, err := ownerAndProject("https://y.example.com/yona/web", "https://y.example.com/yona")
 	assert.Error(t, err, "하위 경로를 떼면 소유자가 없다")
-	_, _, err = ownerAndProject("https://bot:SECRET@y.example.com/web", "")
+	_, _, err = ownerAndProject("https://bot:SECRET@y.example.com/web", "https://y.example.com")
 	assert.Error(t, err)
 	assert.NotContains(t, err.Error(), "SECRET")
-	_, _, err = ownerAndProject("https://SECRET@y.example.com/web", "")
+	_, _, err = ownerAndProject("https://SECRET@y.example.com/web", "https://y.example.com")
 	assert.Error(t, err)
 	assert.NotContains(t, err.Error(), "SECRET")
-	_, _, err = ownerAndProject("https://bot:SECRET@y.example.com:port/a/b", "")
+	_, _, err = ownerAndProject("https://bot:SECRET@y.example.com:port/a/b", "https://y.example.com")
 	assert.Error(t, err)
 	assert.NotContains(t, err.Error(), "SECRET")
 }
@@ -204,7 +201,7 @@ func TestDetectRepo_StopsForOtherServer(t *testing.T) {
 		{"http://x.example.com/acme/web", "http://x.example.com", false, "acme/web"}, {"https://x.example.com:443/acme/web", x, false, "acme/web"}, {"git@x.example.com:acme/web.git", "http://x.example.com/", false, "acme/web"}, {"/srv/mirror/acme/web.git", x, false, "!srv/mirror/acme/web"},
 		{"git@y.example.com:acme/web.git", x, false, "!" + y2}, {"git@y.example.com:acme/web.git", x, true, "!" + y2}, {"git@github.com:acme/web.git", x, true, "!-R"},
 		{"https://y.example.com/yona/acme/web", x, true, "!YONA_HOST"}, {"https://y.example.com/yona/web", root, false, "yona/web"}, {"https://y.example.com/yona/acme/web", root, true, "yona/acme/web"},
-		{"git@y.example.com:acme/web.git", y, false, "!--server"}, {"git@y.example.com:acme/web.git", y, true, "acme/web"}, {"git@github.com:acme/web.git", "", false, "acme/web"},
+		{"git@y.example.com:acme/web.git", y, false, "!--server"}, {"git@y.example.com:acme/web.git", y, true, "acme/web"},
 	} {
 		require.NoError(t, exec.Command("git", "remote", "set-url", "origin", c.origin).Run())
 		owner, project, err := DetectRepo(context.Background(), c.server, []string{x, "http://x.example.com", x + ":443", y, y2, root}, c.explicit)

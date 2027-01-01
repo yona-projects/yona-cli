@@ -104,9 +104,8 @@ func TestPRMerge_TellsWhenTextWasNotUsed(t *testing.T) {
 
 func TestIssueStatus_SuggestsOnlyWhatWorks(t *testing.T) {
 	isolateConfigDir(t)
-	_, err := runCLI(t, "", "issue", "status", "--json", "foo", "--server", "http://h", "--token", "t")
-	require.Error(t, err)
-	assert.NotContains(t, err.Error(), "이름: all")
+	_, err := runCLI(t, "", "issue", "status", "--json", "all", "--server", "http://h", "--token", "t")
+	assert.ErrorContains(t, err, "--filter all과 함께")
 	url, _ := answering(t, `{"result":[]}`)
 	_, err = runCLI(t, "", "issue", "status", "--filter", "all", "--json", "all", "--server", url, "--token", "t")
 	assert.NoError(t, err)

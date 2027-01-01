@@ -99,20 +99,6 @@ func TestPollDeviceToken_DeniedAndExpiredAreDistinctErrors(t *testing.T) {
 	}
 }
 
-func TestPollDeviceToken_StopsWhenContextIsCancelled(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusBadRequest)
-		_, _ = w.Write([]byte(`{"error":"authorization_pending"}`))
-	}))
-	defer server.Close()
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-
-	_, err := PollDeviceToken(ctx, server.URL, &DeviceCode{DeviceCode: "d", ExpiresIn: 900, Interval: 1}, func(time.Duration) {})
-
-	assert.ErrorIs(t, err, context.Canceled)
-}
-
 func TestGetCurrentUser_CallsUserEndpointWithToken(t *testing.T) {
 	var gotPath, gotAuth string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

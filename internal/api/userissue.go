@@ -16,7 +16,6 @@ const (
 	MyIssuesFavorite  = "favorite"
 	MyIssuesCommented = "commented"
 	MyIssuesShared    = "shared"
-	MyIssuesAll       = "all"
 )
 
 // MyIssueUser는 내 이슈 목록의 사용자(`MyIssueUser`)다.

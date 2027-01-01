@@ -91,18 +91,11 @@ func (r remote) under(server string) (path string, ok bool) {
 	return strings.TrimPrefix(strings.TrimPrefix(r.path, prefix), "/"), true
 }
 
-// split은 경로를 소유자와 프로젝트로 나눈다. server의 저장소이면 마지막 조각이 프로젝트이고 앞의 모두가 소유자이다. 서브
-// 조직의 저장소는 `조직/서브조직/프로젝트`이기 때문이다. 다른 서버의 저장소이거나 server가 비어 있으면 마지막 두 조각만
-// 본다. 오류에는 주소에 든 토큰을 적지 않는다.
+// split은 server의 저장소의 경로를 소유자와 프로젝트로 나눈다. 마지막 조각이 프로젝트이고 앞의 모두가 소유자이다. 서브 조직의 저장소는
+// `조직/서브조직/프로젝트`이기 때문이다. 오류에는 주소에 든 토큰을 적지 않는다.
 func (r remote) split(server string) (owner string, project string, err error) {
-	path, known := r.under(server)
-	if !known {
-		path = r.path
-	}
+	path, _ := r.under(server)
 	segments := strings.Split(path, "/")
-	if n := len(segments); !known && n > 2 {
-		segments = segments[n-2:]
-	}
 	if len(segments) < 2 || slices.Contains(segments, "") {
 		return "", "", fmt.Errorf("remote URL에서 owner/project를 알아낼 수 없습니다 (호스트 %q, 경로 %q)", r.at.Host, r.path)
 	}
@@ -150,7 +143,7 @@ var sshHost = func(ctx context.Context, alias string) string {
 }
 
 // DetectRepo는 현재 디렉터리의 git origin remote로부터 owner/project를 자동감지한다. server는 요청을 보낼 서버의
-// 주소이고 비워도 된다([remote.split]). others는 로그인한 서버들이고, explicit은 사용자가 server를 직접 정했으면
+// 주소이다. others는 로그인한 서버들이고, explicit은 사용자가 server를 직접 정했으면
 // 참이다. --repo/-R이 없을 때 이 함수를 호출하고, 실패하면 호출자가 "--repo 필수" 오류로 폴백해야 한다.
 //
 // 저장소가 server의 것이 아니면 오류다. 그대로 두면 server에 있는 이름이 같은 다른 프로젝트를 다룬다. 한 호스트에 서버가
@@ -164,9 +157,6 @@ func DetectRepo(ctx context.Context, server string, others []string, explicit bo
 	r, err := parseRemote(address)
 	if err != nil {
 		return "", "", err
-	}
-	if server == "" {
-		return r.split("")
 	}
 	shown := r.at.Host
 	candidates := append([]string{server}, others...)
@@ -242,7 +232,7 @@ func (login *Login) command(ctx context.Context, remoteURL string, args ...strin
 	var settings []string
 	for _, server := range servers {
 		scope := "credential." + server
-		if ascii := strings.IndexFunc(at.Host, func(r rune) bool { return r > 127 }) < 0; strings.Contains(at.Host, "_") || !ascii && base != "" {
+		if strings.Contains(at.Host, "_") {
 			scope = "credential" // git은 이런 호스트를 주소로 거는 설정과 맞추지 못한다. 도우미가 호스트를 확인한다
 		}
 		// 도우미가 하위 경로를 확인하게 경로도 묻는다. 모든 호스트에 걸면 다른 서버의 하위 모듈이 호스트로만 저장한 자격 증명을 찾지 못한다
