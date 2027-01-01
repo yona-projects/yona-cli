@@ -75,10 +75,6 @@ func checkRedirect(baseURL string) func(req *http.Request, via []*http.Request) 
 		if downgraded || outside || !SameHost(req.URL, first.URL) || !sameService(first.URL, req.URL) || !reading && req.Method != first.Method {
 			return redirected(req)
 		}
-		// 표기만 다른 같은 호스트에는 http.Client가 토큰을 빼므로 되돌린다.
-		if token := first.Header.Get("Authorization"); token != "" {
-			req.Header.Set("Authorization", token)
-		}
 		return nil
 	}
 }
@@ -218,10 +214,6 @@ func (c *Client) RawRequest(ctx context.Context, method, path string, body io.Re
 		return nil, nil, err
 	}
 	for k, v := range headers {
-		if strings.EqualFold(k, "Host") { // net/http는 머리글의 Host를 보내지 않는다
-			req.Host = v
-			continue
-		}
 		req.Header.Set(k, v)
 	}
 

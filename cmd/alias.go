@@ -36,7 +36,7 @@ func newAliasSetCmd() *cobra.Command {
 			if isBuiltinCommand(cmd.Root(), name) {
 				return fmt.Errorf("이미 내장 명령인 이름은 별칭으로 쓸 수 없습니다")
 			}
-			if name == "" || strings.HasPrefix(name, "-") || strings.ContainsFunc(name, unicode.IsSpace) {
+			if strings.HasPrefix(name, "-") || strings.ContainsFunc(name, unicode.IsSpace) {
 				return fmt.Errorf("별칭의 이름은 공백 없이 한 낱말이어야 하고 -로 시작할 수 없습니다")
 			}
 			words, err := textsafe.SplitWords(expansion)

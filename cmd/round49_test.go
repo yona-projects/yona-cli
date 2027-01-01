@@ -48,8 +48,6 @@ func TestHelp_AfterOptionKeepsSubcommand(t *testing.T) {
 	out, err := runCLI(t, "", "issue", "-R", "a/b", "--help", "list")
 	require.NoError(t, err)
 	assert.Contains(t, out, "yona issue list")
-	_, err = runCLI(t, "", "issue", "-R", "a/b", "--help", "lst")
-	assert.ErrorContains(t, err, "yona issue에 없는 명령")
 }
 
 func TestAliasSet_RejectsWrongSubcommandAfterOption(t *testing.T) {

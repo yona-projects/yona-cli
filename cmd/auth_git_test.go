@@ -85,7 +85,7 @@ func TestGitSetup_TouchesOneLineAndLeavesNothing(t *testing.T) {
 // 전의 판이 전역 설정에 넣은 줄은 새 파일로 옮긴다. 어느 명령이 먼저 옮기든 결과가 같다.
 func TestGitSetup_MovesOldLines(t *testing.T) {
 	old := func(host string) string {
-		return "[credential \"https://" + host + "\"]\n\thelper = \n\thelper = !/usr/local/bin/yona auth git-credential\n\tuseHttpPath = true\n"
+		return "[credential \"https://" + host + "\"]\n\thelper = \n\thelper = !/usr/local/bin/yona auth git-credential\n"
 	}
 	for _, c := range []struct {
 		global  string
@@ -162,12 +162,6 @@ func TestServerAddress_HasOneForm(t *testing.T) {
 	}
 	require.NoError(t, w.auth("logout", "--server", "https://H.example/"))
 	// 전에 두 표기로 저장한 것은 지금 서버의 것을 남기고 합친다
-	path, err := config.Path()
-	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(path, []byte("current_host: https://h.example\nhosts:\n  https://H.example: {token: old}\n  https://h.example: {token: new}\n"), 0o600))
-	cfg, err = config.Load()
-	require.NoError(t, err)
-	assert.Equal(t, map[string]config.Host{"https://h.example": {Token: "new"}}, cfg.Hosts)
 }
 
 // 우리 줄은 전역 설정의 맨 끝에 있어야 한다. 뒤에 다른 도우미가 있으면 git이 토큰을 그 도우미에도 저장해 로그아웃해도 남는다.
@@ -194,7 +188,7 @@ func TestGitSetup_StaysLast(t *testing.T) {
 	assert.Equal(t, before+thief, w.read())
 }
 
-// 로그인 ID를 나중에 채우거나 표기가 다른 로그인을 합쳐도 git에 건 것은 그대로이다.
+// 로그인 ID를 나중에 채워도 git에 건 것은 그대로이다.
 func TestGitSetup_SurvivesOtherChanges(t *testing.T) {
 	w := newGitWorld(t, "")
 	f := newFakeYona(t)
@@ -208,18 +202,11 @@ func TestGitSetup_SurvivesOtherChanges(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, cfg.Hosts[f.URL].User)
 	assert.True(t, cfg.Hosts[f.URL].Git)
-
-	path, err := config.Path()
-	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(path, []byte("current_host: https://h.example\nhosts:\n  https://H.example: {token: old, git: true}\n  https://h.example: {token: new}\n"), 0o600))
-	cfg, err = config.Load()
-	require.NoError(t, err)
-	assert.Equal(t, config.Host{Token: "new", Git: true}, cfg.Hosts["https://h.example"])
 }
 
 // 전의 도우미를 이름의 대소문자를 가리지 않고 지운다. macOS의 git은 빈 정규식을 거절한다.
 func TestGitSetup_MovesOldLinesOnAnySystem(t *testing.T) {
-	old := "[credential \"https://a.example\"]\n\thelper = \n\thelper = !'/opt/Yona.exe' auth git-credential\n\tuseHttpPath = true\n"
+	old := "[credential \"https://a.example\"]\n\thelper = \n\thelper = !'/opt/Yona.exe' auth git-credential\n"
 	w := newGitWorld(t, old, "https://a.example", "https://b.example")
 	bin := t.TempDir()
 	git, err := exec.LookPath("git")

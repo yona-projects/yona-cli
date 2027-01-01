@@ -185,9 +185,6 @@ func newPRCreateCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if title == "" || from == "" || fromBranch == "" || toBranch == "" {
-				return fmt.Errorf("--title, --from, --from-branch, --to-branch는 모두 필수입니다")
-			}
 			fromOwner, fromProject, err := parseRepo(from)
 			if err != nil {
 				return fmt.Errorf("--from 형식이 올바르지 않습니다: %w", err)

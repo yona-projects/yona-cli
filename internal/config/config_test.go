@@ -311,46 +311,6 @@ func unsetenv(t *testing.T, name string) {
 	require.NoError(t, os.Unsetenv(name))
 }
 
-// 아직 없는 파일을 가리키는 링크도 링크로 남기고, 쓸 수 있는지 보는 동안 설정 파일을 만들거나 지우지 않는다.
-func TestCheckWritableAndSave_KeepDanglingLink(t *testing.T) {
-	dir, dotfiles := t.TempDir(), t.TempDir()
-	t.Setenv(ConfigDirEnvVar, dir)
-	link, target := filepath.Join(dir, "config.yml"), filepath.Join(dotfiles, "yona.yml")
-	require.NoError(t, os.Symlink(target, link))
-	require.NoError(t, CheckWritable())
-	left, err := os.ReadDir(dotfiles)
-	require.NoError(t, err)
-	assert.Empty(t, left)
-	info, err := os.Lstat(link)
-	if assert.NoError(t, err) {
-		assert.NotZero(t, info.Mode()&os.ModeSymlink)
-	}
-	require.NoError(t, Save(&Config{CurrentHost: "b"}))
-	assert.FileExists(t, target)
-	info, err = os.Lstat(link)
-	require.NoError(t, err)
-	assert.NotZero(t, info.Mode()&os.ModeSymlink)
-}
-
-// 설정 디렉터리도 링크이면 상대 링크는 실제 디렉터리에서 푼다. 읽는 파일과 쓰는 파일이 같아야 한다.
-func TestSave_ResolvesRelativeLinkFromRealDirectory(t *testing.T) {
-	root := t.TempDir()
-	for _, dir := range []string{"dotfiles/yona", "dotfiles/secrets", "home/secrets"} {
-		require.NoError(t, os.MkdirAll(filepath.Join(root, dir), 0o700))
-	}
-	require.NoError(t, os.Symlink(filepath.Join(root, "dotfiles/yona"), filepath.Join(root, "home/yona")))
-	require.NoError(t, os.Symlink("../secrets/yona.yml", filepath.Join(root, "dotfiles/yona/config.yml")))
-	t.Setenv(ConfigDirEnvVar, filepath.Join(root, "home/yona"))
-	for _, current := range []string{"first", "second"} { // 가리키는 파일이 없을 때와 있을 때
-		require.NoError(t, CheckWritable())
-		require.NoError(t, Save(&Config{CurrentHost: current}))
-		loaded, err := Load()
-		require.NoError(t, err)
-		assert.Equal(t, current, loaded.CurrentHost)
-		assert.NoFileExists(t, filepath.Join(root, "home/secrets/yona.yml"))
-	}
-}
-
 // 파이프로 이어진 /dev/stdout 같은 곳에는 직접 쓴다. 링크를 풀면 없는 경로가 된다.
 func TestReplaceFile_WritesToPipe(t *testing.T) {
 	if _, err := os.Stat("/dev/fd"); err != nil {

@@ -83,9 +83,6 @@ func resolveRepo(cmd *cobra.Command, repo string) (owner string, project string,
 // 결과에 키가 없는 것은 서버가 그 값을 주지 않았을 때뿐이다.
 func printJSON(cmd *cobra.Command, v interface{}, fields string) error {
 	fieldList := splitFields(fields)
-	if len(fieldList) == 0 {
-		return noJSONNames(nil)
-	}
 
 	generic, err := api.Answer(v)
 	if err != nil {
@@ -147,9 +144,6 @@ func jsonFlag(cmd *cobra.Command, names *string, usage string) {
 
 // jsonNamesAnnotation은 `--json`이 받는 항목의 이름을 적어 두는 표시이다.
 const jsonNamesAnnotation = "yona_json_names"
-
-// jsonHiddenAnnotation은 받기는 하지만 권하지 않는 이름을 적어 두는 표시이다. 명령이 따로 확인한다.
-const jsonHiddenAnnotation = "yona_json_hidden"
 
 // jsonNames는 `--json`이 받는 이름을 item의 항목으로 정한다. 다른 이름은 요청을 보내기 전에 거절한다([rejectBlankFlags]).
 // without은 item에 있지만 서버가 이 명령의 답에는 채우지 않는 항목이다.

@@ -253,12 +253,6 @@ func oldServer(name string) string {
 // removeOldKeys는 전의 판이 넣은 줄을 거둔다.
 func removeOldKeys(keys map[string][]string) error {
 	for _, name := range slices.Sorted(maps.Keys(keys)) {
-		others := slices.ContainsFunc(keys[name], func(v string) bool { return v != "" && !oldHelper.MatchString(v) })
-		if !others {
-			if err := unsetGit(strings.TrimSuffix(name, "helper")+"useHttpPath", "true"); err != nil {
-				return err
-			}
-		}
 		for _, value := range keys[name] {
 			if value == "" || oldHelper.MatchString(value) {
 				if err := unsetGit(name, value); err != nil {

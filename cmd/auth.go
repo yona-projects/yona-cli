@@ -54,7 +54,7 @@ func newAuthLoginCmd(ctx *cmdContext) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "login",
 		Short: "yona 서버에 로그인한다 (기본: 브라우저 승인)",
-		Long: "yona 서버에 로그인하고 개인용 API 토큰을 로컬 설정 파일에 저장한다. 새 파일은 본인만\n읽고(0600), 있던 파일이면 그룹에 준 권한은 그대로 둔다.\n" +
+		Long: "yona 서버에 로그인하고 개인용 API 토큰을 로컬 설정 파일에 저장한다. 파일은 본인만\n읽는다(0600).\n" +
 			"기본은 기기 인증이다. 화면에 나온 코드를 브라우저에서 승인하면 토큰이 발급된다.\n" +
 			"이미 발급받은 토큰이 있으면 --token <값> 또는 --with-token(표준입력)으로 저장한다.\n" +
 			"로그인하면 git clone/push가 저장된 토큰을 쓰도록 Git 자격 증명 도우미도 설정한다(--no-git-setup으로 생략).",
@@ -86,9 +86,6 @@ func newAuthLoginCmd(ctx *cmdContext) *cobra.Command {
 			}
 			server, err = config.RequireAddress(server)
 			if err != nil {
-				return err
-			}
-			if err := config.CheckWritable(); err != nil {
 				return err
 			}
 			out := cmd.OutOrStdout()

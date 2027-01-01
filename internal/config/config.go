@@ -124,26 +124,6 @@ func Save(cfg *Config) error {
 	return nil
 }
 
-// CheckWritable은 설정을 저장할 수 있는지 본다. 토큰을 발급받기 전에 부른다.
-func CheckWritable() error {
-	dir, err := Dir()
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("설정 디렉터리를 만들 수 없습니다(%s): %w", dir, err)
-	}
-	path, err := Path()
-	if err != nil {
-		return err
-	}
-	path = target(path)
-	if err := writable(path); err != nil {
-		return fmt.Errorf("설정 파일을 쓸 수 없습니다(%s): %w", path, err)
-	}
-	return nil
-}
-
 // writable은 저장할 수 있는지 본다. 있는 파일은 쓰려고 열어 보고, 없으면 옆에 임시 파일을 만들어 본다.
 func writable(path string) error {
 	file, err := os.OpenFile(path, os.O_WRONLY, 0)
@@ -168,44 +148,29 @@ func CheckTarget(path string) error {
 		if existing.IsDir() {
 			return fmt.Errorf("%s은(는) 폴더입니다", path)
 		}
-		return nil // 장치나 파이프
+		return nil // /dev/null 같은 장치
 	}
 	return writable(target(path))
 }
 
-// target은 심볼릭 링크가 가리키는 파일이다. 그 파일이 아직 없어도 된다.
+// target은 심볼릭 링크이면 가리키는 파일이다.
 func target(path string) string {
-	for range 10 {
-		next, err := os.Readlink(path)
-		if err != nil {
-			break
-		}
-		if !filepath.IsAbs(next) {
-			// 디렉터리도 링크일 수 있다. `..`는 실제 디렉터리에서 푼다
-			dir := filepath.Dir(path)
-			if real, err := filepath.EvalSymlinks(dir); err == nil {
-				dir = real
-			}
-			next = filepath.Join(dir, next)
-		}
-		path = next
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		return real
 	}
 	return path
 }
 
 // ReplaceFile은 옆에 새 파일을 다 쓴 뒤 이름을 바꾼다. 디스크가 차서 쓰지 못해도 있던 내용이 남는다. 읽기 전용 파일은
-// 바꾸지 않고, 심볼릭 링크는 가리키는 파일을 바꾼다. 토큰이 담기므로 권한은 0600이다. 장치나 파이프에는 직접 쓴다.
+// 바꾸지 않고, 심볼릭 링크는 가리키는 파일을 바꾼다. 토큰이 담기므로 권한은 0600이다.
 func ReplaceFile(path string, data []byte) error {
-	// 링크를 풀기 전에 본다. 파이프로 이어진 /dev/stdout을 풀면 없는 경로가 된다
-	existing, statErr := os.Stat(path)
-	if statErr == nil && !existing.Mode().IsRegular() {
+	// /dev/null 같은 장치를 일반 파일로 바꿔 끼우지 않는다
+	if existing, err := os.Stat(path); err == nil && !existing.Mode().IsRegular() {
 		return os.WriteFile(path, data, 0o600)
 	}
 	path = target(path)
-	if statErr == nil {
-		if err := writable(path); err != nil {
-			return err
-		}
+	if err := writable(path); err != nil {
+		return err
 	}
 	temp, err := os.CreateTemp(filepath.Dir(path), ".config-*.tmp") // 권한은 0600이다
 	if err != nil {
@@ -388,25 +353,11 @@ func CleanAddress(address string) string {
 	return u.String()
 }
 
-// oneForm은 저장된 주소를 [CleanAddress]의 표기로 바꾼다. 전의 판은 적은 그대로 저장해 같은 서버가 둘일 수 있다. 그러면 지금
-// 서버의 것을, 아니면 이미 바른 표기로 적힌 것을 남긴다. 둘 가운데 하나라도 git에 걸었으면 건 것이다.
+// oneForm은 저장된 주소를 [CleanAddress]의 표기로 바꾼다. 전의 판은 적은 그대로 저장했다.
 func (c *Config) oneForm() {
 	hosts := map[string]Host{}
-	rank := func(server string) int {
-		switch server {
-		case c.CurrentHost:
-			return 2
-		case CleanAddress(server):
-			return 1
-		}
-		return 0
-	}
-	servers := slices.Sorted(maps.Keys(c.Hosts))
-	slices.SortStableFunc(servers, func(a, b string) int { return rank(a) - rank(b) })
-	for _, server := range servers { // 뒤의 것이 남는다
-		host, clean := c.Hosts[server], CleanAddress(server)
-		host.Git = host.Git || hosts[clean].Git
-		hosts[clean] = host
+	for _, server := range slices.Sorted(maps.Keys(c.Hosts)) {
+		hosts[CleanAddress(server)] = c.Hosts[server]
 	}
 	c.Hosts, c.CurrentHost = hosts, CleanAddress(c.CurrentHost)
 }

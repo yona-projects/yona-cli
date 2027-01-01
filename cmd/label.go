@@ -73,9 +73,6 @@ func newLabelCreateCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if name == "" || color == "" || category == "" {
-				return fmt.Errorf("--name, --color, --category는 모두 필수입니다")
-			}
 			client, err := ctx.newClient()
 			if err != nil {
 				return err

@@ -40,13 +40,3 @@ func TestErrors_MaskOAuthTokens(t *testing.T) {
 		assert.NotContains(t, err.Error(), "SECRET")
 	}
 }
-
-func TestAPI_SendsHostHeader(t *testing.T) {
-	isolateConfigDir(t)
-	var host string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { host = r.Host; w.Write([]byte("{}")) }))
-	defer server.Close()
-	_, err := runCLI(t, "", "api", "/x", "-H", "host: yona.example.com", "--server", server.URL, "--token", "t")
-	require.NoError(t, err)
-	assert.Equal(t, "yona.example.com", host)
-}

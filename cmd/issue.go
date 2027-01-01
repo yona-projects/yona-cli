@@ -169,9 +169,6 @@ func newIssueCreateCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if title == "" {
-				return fmt.Errorf("--title은 필수입니다")
-			}
 			client, err := ctx.newClient()
 			if err != nil {
 				return err
@@ -413,9 +410,6 @@ func newIssueTransferCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if target == "" {
-				return fmt.Errorf(`--to는 필수입니다 ("owner/project" 형식)`)
-			}
 			targetOwner, targetProject, err := parseRepo(target)
 			if err != nil {
 				return err
@@ -535,8 +529,7 @@ func newIssueStatusCmd(ctx *cmdContext) *cobra.Command {
 	for _, section := range issueStatusSections {
 		names = append(names, section.Filter)
 	}
-	setJSONNames(cmd, names...)
-	_ = cmd.Flags().SetAnnotation("json", jsonHiddenAnnotation, []string{"all"}) // --filter all과 함께일 때만 쓴다
+	setJSONNames(cmd, append(names, "all")...)
 	allowBlank(cmd, "state", "filter")
 	return cmd
 }

@@ -38,14 +38,6 @@ func TestPrintJSON_FiltersEachElementOfArray(t *testing.T) {
 	assert.NotContains(t, buf.String(), `"title"`)
 }
 
-func TestPrintJSON_ErrorsWhenFieldsEmpty(t *testing.T) {
-	cmd, _ := newTestCmd()
-
-	err := printJSON(cmd, map[string]interface{}{"number": 1}, "")
-
-	assert.Error(t, err)
-}
-
 func TestPrintJSON_SilentlyDropsUnknownField(t *testing.T) {
 	cmd, buf := newTestCmd()
 

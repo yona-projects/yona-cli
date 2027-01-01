@@ -150,9 +150,6 @@ func newAdminWebhookCreateCmd(ctx *cmdContext) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if payloadURL == "" {
-				return fmt.Errorf("--url은 필수입니다")
-			}
 			client, err := ctx.newClient()
 			if err != nil {
 				return err

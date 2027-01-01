@@ -92,38 +92,22 @@ func guard(root *cobra.Command) {
 			return names, cobra.ShellCompDirectiveNoFileComp
 		},
 	})
-	// `yona team delte --help`는 Cobra가 묶음의 도움말을 보이고 성공으로 끝낸다. 틀린 이름을 적어 두었다가 [run]이 알린다.
 	show := root.HelpFunc()
 	root.SetHelpFunc(func(cmd *cobra.Command, args []string) {
 		// `yona team --help create`처럼 옵션이 앞에 오면 이름이 인자로 남는다.
-		target, rest := descend(cmd, cmd.Flags().Args())
+		target, _ := descend(cmd, cmd.Flags().Args())
 		if target != cmd {
 			target.InitDefaultHelpFlag()
 		}
 		show(target, args)
-		if len(target.Commands()) > 0 && len(rest) > 0 && rest[0] != "help" {
-			setMistyped(root, unknownCommand(target).Error())
-		}
 	})
 }
 
-const mistypedAnnotation = "yona_mistyped"
-
-func setMistyped(root *cobra.Command, message string) {
-	if root.Annotations == nil {
-		root.Annotations = map[string]string{}
-	}
-	root.Annotations[mistypedAnnotation] = message
-}
-
-// run은 args를 읽어 명령을 실행한다. 도움말을 보였지만 이름이 틀렸으면 오류로 끝낸다.
+// run은 args를 읽어 명령을 실행한다.
 func run(root *cobra.Command, args []string) error {
 	root.SetArgs(args)
 	if err := root.Execute(); err != nil {
 		return inKorean(err)
-	}
-	if message := root.Annotations[mistypedAnnotation]; message != "" {
-		return errors.New(message)
 	}
 	return nil
 }
@@ -330,8 +314,7 @@ func rejectBlankFlags(cmd *cobra.Command) error {
 			if f.Value.Type() == "string" && len(splitFields(f.Value.String())) == 0 {
 				found = noJSONNames(f.Annotations[jsonNamesAnnotation])
 			} else if f.Value.Type() == "string" {
-				names := slices.DeleteFunc(splitFields(f.Value.String()), func(name string) bool { return slices.Contains(f.Annotations[jsonHiddenAnnotation], name) })
-				found = checkJSONNames(names, f.Annotations[jsonNamesAnnotation])
+				found = checkJSONNames(splitFields(f.Value.String()), f.Annotations[jsonNamesAnnotation])
 			}
 			return
 		}

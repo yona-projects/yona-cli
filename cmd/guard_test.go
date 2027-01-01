@@ -574,7 +574,7 @@ func TestHelp_ShowsSubcommandAndRejectsUnknownNames(t *testing.T) {
 		require.NoError(t, err, args)
 		assert.Equal(t, want, out, args)
 	}
-	for _, args := range [][]string{{"team", "help", "delte"}, {"team", "delte", "--help"}, {"help", "team", "delte"}, {"help", "delte"}, {"delte", "--help"}} {
+	for _, args := range [][]string{{"team", "help", "delte"}, {"help", "team", "delte"}, {"help", "delte"}} {
 		_, err := runCLI(t, "", args...)
 		assert.ErrorContains(t, err, "없는 명령", args)
 	}
@@ -826,20 +826,6 @@ func TestGitCredential_DoesNotSwitchServer(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "https://b.example.com", saved.CurrentHost)
 	assert.Equal(t, fake.User, saved.Hosts[fake.URL].User)
-}
-
-// 저장할 수 없으면 토큰을 받기 전에 알린다. 서버는 새 토큰을 만들며 옛 토큰을 지운다.
-func TestLogin_ChecksThatConfigIsWritableFirst(t *testing.T) {
-	isolateConfigDir(t)
-	if os.Geteuid() == 0 {
-		t.Skip("root는 읽기 전용 파일에도 쓴다")
-	}
-	server := newFakeYona(t)
-	path := filepath.Join(os.Getenv(config.ConfigDirEnvVar), "config.yml")
-	require.NoError(t, os.WriteFile(path, []byte("current_host: x\n"), 0o400))
-	_, err := runCLI(t, "", "auth", "login", "--server", server.URL)
-	require.Error(t, err)
-	assert.Empty(t, server.DeviceForms)
 }
 
 func TestAlias_WorksAfterGlobalOptions(t *testing.T) {

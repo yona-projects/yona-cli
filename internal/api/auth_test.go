@@ -159,7 +159,7 @@ func TestPollDeviceToken_CountsRequestTimeTowardExpiry(t *testing.T) {
 	}))
 	defer server.Close()
 	start := time.Now()
-	_, err := PollDeviceToken(context.Background(), server.URL, &DeviceCode{DeviceCode: "d", Interval: 1, ExpiresIn: 2}, nil)
+	_, err := PollDeviceToken(context.Background(), server.URL, &DeviceCode{DeviceCode: "d", Interval: 1, ExpiresIn: 2}, time.Sleep)
 	assert.ErrorIs(t, err, ErrDeviceExpired)
 	assert.Less(t, time.Since(start), 3*time.Second)
 }
