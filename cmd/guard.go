@@ -142,7 +142,7 @@ var tokenShape = regexp.MustCompile(`yona_(?:pat|oat|ort)_[\w-]+`)
 // 모양으로, 모양이 없는 옛 토큰은 저장한 로그인, 환경 변수, args의 --token의 값으로 알아본다. 토큰이 없으면 err 그대로이다.
 func maskTokens(err error, args []string) error {
 	message := err.Error()
-	masked := tokenShape.ReplaceAllString(message, "***")
+	masked := hideSecrets(message)
 	tokens := []string{os.Getenv(config.TokenEnvVar)}
 	if saved, loadErr := config.Load(); loadErr == nil {
 		for _, host := range saved.Hosts {
@@ -172,11 +172,20 @@ func maskTokens(err error, args []string) error {
 	return errors.New(masked)
 }
 
-// tokenOption은 명령에 적은 --token과 그 값이다.
-var tokenOption = regexp.MustCompile(`(--token(?:=|\s+))("[^"]*"|'[^']*'|\S+)`)
+// 글에서 자리로 알아보는 비밀이다: 명령에 적은 --token의 값, 인증 머리글의 값, 주소의 `아이디:비밀번호`.
+var (
+	tokenOption = regexp.MustCompile(`(--token(?:=|\s+))("[^"]*"|'[^']*'|[^\s"']+)`)
+	tokenHeader = regexp.MustCompile(`(?i)((?:authorization|yona-token)\s*:\s*(?:(?:token|bearer|basic)\s+)?)[^\s"'\\]+`)
+	addressUser = regexp.MustCompile(`(://)[^\s"']*@`)
+)
 
-// hideToken은 별칭의 내용을 보일 때 --token의 값을 가린다.
-func hideToken(expansion string) string { return tokenOption.ReplaceAllString(expansion, "$1***") }
+// hideSecrets는 text에서 모양이나 자리로 알아볼 수 있는 토큰과 비밀번호를 가린다. 오류와 별칭의 내용을 보일 때 쓴다.
+func hideSecrets(text string) string {
+	text = tokenShape.ReplaceAllString(text, "***")
+	text = tokenOption.ReplaceAllString(text, "$1***")
+	text = tokenHeader.ReplaceAllString(text, "$1***")
+	return addressUser.ReplaceAllString(text, "$1***@")
+}
 
 // withTokenHint는 토큰을 --with-token의 값으로 적었을 때의 안내다. 적은 값은 토큰이므로 보이지 않는다.
 const withTokenHint = "--with-token은 값을 받지 않고 표준입력에서 토큰을 읽습니다. 직접 주려면 --token <값>을 쓰세요"
