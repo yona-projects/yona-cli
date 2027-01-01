@@ -816,7 +816,7 @@ func TestBodies_AreKeptWhenNotTerminal(t *testing.T) {
 func TestGitCredential_DoesNotSwitchServer(t *testing.T) {
 	isolateConfigDir(t)
 	fake := newFakeYona(t)
-	cfg := &config.Config{}
+	cfg := &config.Config{Hosts: map[string]config.Host{}}
 	cfg.SetHost(fake.URL, fake.ValidToken, "")
 	cfg.SetHost("https://b.example.com", "b", "b")
 	require.NoError(t, config.Save(cfg))
@@ -1034,7 +1034,7 @@ func TestBackupExport_ReplacesFilePrivately(t *testing.T) {
 
 func TestServers_AreListedInOrderAndCleaned(t *testing.T) {
 	isolateConfigDir(t)
-	cfg := &config.Config{}
+	cfg := &config.Config{Hosts: map[string]config.Host{}}
 	for _, name := range []string{"e", "b", "d", "a", "c"} {
 		cfg.SetHost("https://"+name, "tokentoken", "u\x1b[2K")
 	}

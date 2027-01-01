@@ -50,7 +50,7 @@ func TestAssignee_IsCheckedTheSameWay(t *testing.T) {
 
 func TestServer_TellsEnvironment(t *testing.T) {
 	isolateConfigDir(t)
-	cfg := &config.Config{}
+	cfg := &config.Config{Hosts: map[string]config.Host{}}
 	cfg.SetHost("https://b.example", "t", "u")
 	require.NoError(t, config.Save(cfg))
 	t.Setenv(config.ServerEnvVar, "https://a.example")

@@ -186,9 +186,6 @@ func ReplaceFile(path string, data []byte) error {
 
 // SetHost는 서버의 토큰과 그 주인의 로그인 ID를 저장하고 지금 서버로 정한다. 다시 로그인해도 git에 건 것은 그대로이다.
 func (c *Config) SetHost(server, token, user string) {
-	if c.Hosts == nil {
-		c.Hosts = map[string]Host{}
-	}
 	c.Hosts[server] = Host{Token: token, User: user, Git: c.Hosts[server].Git}
 	c.CurrentHost = server
 }
@@ -385,40 +382,30 @@ func ResolveServer(flagServer string) (string, error) {
 	return cfg.CurrentHost, nil
 }
 
-// serverForToken은 [ResolveServer]와 같되, 토큰을 받았는데 서버를 모르면 로그인하라고 하지 않고 서버를 정하라고 알린다.
-func serverForToken(flagServer string) (string, error) {
-	server, err := ResolveServer(flagServer)
-	if errors.Is(err, ErrNoHost) {
-		return "", fmt.Errorf("토큰은 있지만 어느 서버의 것인지 모릅니다. --server나 환경 변수 %s에 서버 주소를 주세요", ServerEnvVar)
+// ServerFor는 [ResolveServer]와 같되, 토큰을 받았는데 서버를 모르면 로그인하라고 하지 않고 서버를 정하라고 알린다. token은
+// --token이나 YONA_TOKEN으로 받은 토큰이고 없으면 비어 있다. 저장된 로그인이 없어도 된다.
+func ServerFor(flagServer, flagToken string) (server string, token string, err error) {
+	if token = strings.TrimSpace(flagToken); token == "" {
+		if token, err = Environment(TokenEnvVar); err != nil {
+			return "", "", err
+		}
 	}
-	return server, err
+	server, err = ResolveServer(flagServer)
+	if token != "" && errors.Is(err, ErrNoHost) {
+		err = fmt.Errorf("토큰은 있지만 어느 서버의 것인지 모릅니다. --server나 환경 변수 %s에 서버 주소를 주세요", ServerEnvVar)
+	}
+	return server, token, err
 }
 
 // ResolveToken은 --token 플래그, YONA_TOKEN 환경변수, 설정 파일에 저장된 서버별 토큰 순으로
 // 사용할 토큰을 결정한다.
 func ResolveToken(flagServer, flagToken string) (server string, token string, err error) {
-	if flagToken != "" {
-		server, err = serverForToken(flagServer)
-		if err != nil {
-			return "", "", err
-		}
-		return server, strings.TrimSpace(flagToken), nil
-	}
-	envToken, err := Environment(TokenEnvVar)
+	server, token, err = ServerFor(flagServer, flagToken)
 	if err != nil {
 		return "", "", err
 	}
-	if envToken != "" {
-		server, err = serverForToken(flagServer)
-		if err != nil {
-			return "", "", err
-		}
-		return server, envToken, nil
-	}
-
-	server, err = ResolveServer(flagServer)
-	if err != nil {
-		return "", "", err
+	if token != "" {
+		return server, token, nil
 	}
 	cfg, err := Load()
 	if err != nil {

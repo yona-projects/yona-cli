@@ -29,7 +29,7 @@ func newGitWorld(t *testing.T, global string, servers ...string) gitWorld {
 	file := filepath.Join(t.TempDir(), "gitconfig")
 	t.Setenv("GIT_CONFIG_GLOBAL", file)
 	require.NoError(t, os.WriteFile(file, []byte(global), 0o600))
-	cfg := &config.Config{}
+	cfg := &config.Config{Hosts: map[string]config.Host{}}
 	for _, server := range servers {
 		cfg.SetHost(server, "MINE "+server, "u")
 	}
@@ -192,7 +192,7 @@ func TestGitSetup_StaysLast(t *testing.T) {
 func TestGitSetup_SurvivesOtherChanges(t *testing.T) {
 	w := newGitWorld(t, "")
 	f := newFakeYona(t)
-	cfg := &config.Config{}
+	cfg := &config.Config{Hosts: map[string]config.Host{}}
 	cfg.SetHost(f.URL, f.ValidToken, "")
 	require.NoError(t, config.Save(cfg))
 	require.NoError(t, w.auth("setup-git"))
@@ -222,7 +222,7 @@ func TestGitSetup_WorksWithRelativeConfigDir(t *testing.T) {
 	w := newGitWorld(t, "")
 	t.Chdir(t.TempDir())
 	t.Setenv("YONA_CLI_CONFIG_DIR", "conf")
-	cfg := &config.Config{}
+	cfg := &config.Config{Hosts: map[string]config.Host{}}
 	cfg.SetHost("https://h.example", "t", "u")
 	require.NoError(t, config.Save(cfg))
 	require.NoError(t, w.auth("setup-git"))
@@ -236,7 +236,7 @@ func TestGitSetup_WithoutGit(t *testing.T) {
 	out, err := runCLI(t, "", "auth", "setup-git")
 	assert.Error(t, err)
 	assert.NotContains(t, out, "✓")
-	cfg := &config.Config{}
+	cfg := &config.Config{Hosts: map[string]config.Host{}}
 	cfg.SetHost("https://h.example", "t", "u")
 	require.NoError(t, config.Save(cfg))
 	out, err = runCLI(t, "", "auth", "logout")

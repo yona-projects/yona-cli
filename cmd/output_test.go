@@ -59,11 +59,8 @@ func TestResolveRepo_UsesExplicitRepoFlagWhenGiven(t *testing.T) {
 }
 
 func TestResolveRepo_ErrorsWhenNoRepoAndNoGitContext(t *testing.T) {
+	isolateConfigDir(t)
 	t.Chdir(t.TempDir())
-	cmd, _ := newTestCmd()
-	cmd.SetContext(t.Context())
-
-	_, _, err := resolveRepo(cmd, "")
-
-	assert.Error(t, err)
+	_, err := runCLI(t, "", "issue", "list", "--server", "http://h", "--token", "t")
+	assert.ErrorContains(t, err, "--repo")
 }

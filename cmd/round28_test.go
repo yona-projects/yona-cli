@@ -67,7 +67,7 @@ func TestBrowser_ReadsQuotedPath(t *testing.T) {
 // 다른 서버에는 로그인해 있으면 로그인한 서버가 없다고 하지 않는다.
 func TestNoLogin_NamesTheServer(t *testing.T) {
 	isolateConfigDir(t)
-	cfg := &config.Config{}
+	cfg := &config.Config{Hosts: map[string]config.Host{}}
 	cfg.SetHost("https://b.example", "t", "u")
 	cfg.SetHost("https://a.example", "t", "u")
 	require.NoError(t, config.Save(cfg))

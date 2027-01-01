@@ -132,16 +132,14 @@ func (c *Client) DeleteWikiPage(ctx context.Context, owner, project, title, mess
 }
 
 // ListWikiHistory는 `GET .../wiki/pages/{name}/history`를 호출한다. 그 페이지 파일을 바꾼 커밋을 최신순으로
-// 돌려준다. pageNum은 0부터이고 0 이하의 pageSize는 보내지 않는다(서버 기본 30).
+// 돌려준다. pageNum은 0부터이다.
 func (c *Client) ListWikiHistory(ctx context.Context, owner, project, title string, pageNum, pageSize int) ([]WikiCommit, error) {
 	path := wikiPagePath(owner, project, title) + "/history"
 	query := url.Values{}
 	if pageNum > 0 {
 		query.Set("page", strconv.Itoa(pageNum))
 	}
-	if pageSize > 0 {
-		query.Set("size", strconv.Itoa(pageSize))
-	}
+	query.Set("size", strconv.Itoa(pageSize))
 	if encoded := query.Encode(); encoded != "" {
 		path += "?" + encoded
 	}

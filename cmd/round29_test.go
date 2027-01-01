@@ -67,7 +67,7 @@ func TestConfigSet_RejectsUnclosedQuote(t *testing.T) {
 // 전의 판이 저장한 별칭의 따옴표가 닫히지 않았으면 모르는 명령이라고 하지 않고 까닭을 알린다.
 func TestAlias_ExplainsUnclosedQuote(t *testing.T) {
 	isolateConfigDir(t)
-	cfg := &config.Config{}
+	cfg := &config.Config{Hosts: map[string]config.Host{}}
 	cfg.SetAlias("it", "issue create --title don't")
 	require.NoError(t, config.Save(cfg))
 	_, err := runCLI(t, "", "it")

@@ -59,15 +59,8 @@ func resolveRepo(cmd *cobra.Command, repo string) (owner string, project string,
 		return parseRepo(repo)
 	}
 	// 로그인한 서버의 하위 경로를 떼려고 주소를 함께 준다.
-	option := ""
-	if flag := cmd.Flag("server"); flag != nil {
-		option = flag.Value.String()
-	}
-	token := ""
-	if flag := cmd.Flag("token"); flag != nil {
-		token = flag.Value.String()
-	}
-	server, _, err := config.ResolveToken(option, token)
+	option := cmd.Flag("server").Value.String()
+	server, _, err := config.ServerFor(option, cmd.Flag("token").Value.String())
 	if err != nil {
 		return "", "", err
 	}
@@ -172,7 +165,7 @@ func checkJSONNames(names, known []string) error {
 
 // morePages는 뒤에 쪽이 더 있으면 표준 오류로 알린다. 첫 쪽을 전체로 알지 않게 한다. total을 모르면 0이다.
 func morePages(cmd *cobra.Command, page, totalPages int, total int64) {
-	if page = max(page, 1); pastEnd(page, totalPages) {
+	if pastEnd(page, totalPages) {
 		fmt.Fprintf(cmd.ErrOrStderr(), "%d쪽까지만 있습니다(지정한 쪽: %d).\n", totalPages, page)
 		return
 	}
