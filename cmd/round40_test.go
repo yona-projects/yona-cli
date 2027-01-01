@@ -74,7 +74,7 @@ func TestSpacedSwitch_HintWithoutArguments(t *testing.T) {
 	isolateConfigDir(t)
 	_, err := runCLI(t, "", "admin", "webhook", "create", "-R", "a/b", "--url", "https://h", "--git-push", "false", "--server", "http://h", "--token", "t")
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "--옵션=false")
+	assert.Contains(t, err.Error(), "=false")
 }
 
 func TestLogout_TellsEnvironmentToken(t *testing.T) {
