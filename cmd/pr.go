@@ -366,9 +366,7 @@ func splitList(values []string) []string {
 	var out []string
 	for _, v := range values {
 		for _, part := range strings.Split(v, ",") {
-			if part = strings.TrimSpace(part); part != "" {
-				out = append(out, part)
-			}
+			out = append(out, strings.TrimSpace(part))
 		}
 	}
 	return out

@@ -96,7 +96,7 @@ func (r remote) under(server string) (path string, ok bool) {
 func (r remote) split(server string) (owner string, project string, err error) {
 	path, _ := r.under(server)
 	segments := strings.Split(path, "/")
-	if len(segments) < 2 || slices.Contains(segments, "") {
+	if slices.Contains(segments, "") {
 		return "", "", fmt.Errorf("remote URL에서 owner/project를 알아낼 수 없습니다 (호스트 %q, 경로 %q)", r.at.Host, r.path)
 	}
 	last := len(segments) - 1

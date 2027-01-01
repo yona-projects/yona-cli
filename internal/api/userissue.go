@@ -52,10 +52,7 @@ type MyIssue struct {
 // 순서로 돌려주며 응답은 `{"result": [...]}`이다. page는 1부터, perPage는 한 쪽의 개수(`pageNum`,
 // 기본 10)이고 0이면 생략한다.
 func (c *Client) ListMyIssues(ctx context.Context, filter string, page, perPage int) ([]MyIssue, error) {
-	q := url.Values{"filter": {filter}}
-	if page > 0 {
-		q.Set("page", strconv.Itoa(page))
-	}
+	q := url.Values{"filter": {filter}, "page": {strconv.Itoa(page)}}
 	if perPage > 0 {
 		q.Set("pageNum", strconv.Itoa(perPage))
 	}

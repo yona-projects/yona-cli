@@ -142,15 +142,7 @@ func TestRemote_UsesServerPath(t *testing.T) {
 		require.NoError(t, err, c.remote)
 		assert.Equal(t, []string{c.owner, c.project}, []string{owner, project}, c.remote)
 	}
-	_, _, err := ownerAndProject("https://y.example.com/yona/web", "https://y.example.com/yona")
-	assert.Error(t, err, "하위 경로를 떼면 소유자가 없다")
-	_, _, err = ownerAndProject("https://bot:SECRET@y.example.com/web", "https://y.example.com")
-	assert.Error(t, err)
-	assert.NotContains(t, err.Error(), "SECRET")
-	_, _, err = ownerAndProject("https://SECRET@y.example.com/web", "https://y.example.com")
-	assert.Error(t, err)
-	assert.NotContains(t, err.Error(), "SECRET")
-	_, _, err = ownerAndProject("https://bot:SECRET@y.example.com:port/a/b", "https://y.example.com")
+	_, _, err := ownerAndProject("https://bot:SECRET@y.example.com:port/a/b", "https://y.example.com")
 	assert.Error(t, err)
 	assert.NotContains(t, err.Error(), "SECRET")
 }

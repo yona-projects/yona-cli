@@ -343,7 +343,7 @@ func (c *Client) AddPullRequestComment(ctx context.Context, owner, project strin
 	path := pullRequestPath(owner, project, number)
 	err := c.DoJSON(ctx, http.MethodPost, path+"/comments", req, &out)
 	var refused *APIError
-	if req.CommitID == "" && errors.As(err, &refused) && refused.StatusCode == http.StatusConflict {
+	if errors.As(err, &refused) && refused.StatusCode == http.StatusConflict {
 		// 충돌이 있어 병합 결과가 없으면 서버가 커밋을 요구한다. 마지막 커밋에 단다
 		var list struct {
 			Commits []struct {

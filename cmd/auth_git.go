@@ -152,7 +152,7 @@ func unsetGit(name, value string) error {
 func writeGitFile(cfg *config.Config, file string) (enabled bool, err error) {
 	exe, err := os.Executable()
 	if err != nil {
-		exe = "yona"
+		return false, err
 	}
 	helper := shellQuote(exe) + " auth git-credential"
 	if dir := os.Getenv(config.ConfigDirEnvVar); dir != "" { // 이 변수가 없는 곳(편집기 등)에서 부른 git도 같은 폴더를 읽게 한다

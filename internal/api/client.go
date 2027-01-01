@@ -69,7 +69,7 @@ func checkRedirect(baseURL string) func(req *http.Request, via []*http.Request) 
 			return fmt.Errorf("서버가 주소를 열 번 넘게 넘겼습니다")
 		}
 		first := via[0]
-		reading := first.Method == http.MethodGet || first.Method == http.MethodHead
+		reading := first.Method == http.MethodGet
 		downgraded := first.URL.Scheme == "https" && req.URL.Scheme != "https"
 		outside := !strings.HasPrefix(req.URL.Path, base+"/")
 		if downgraded || outside || !SameHost(req.URL, first.URL) || !sameService(first.URL, req.URL) || !reading && req.Method != first.Method {

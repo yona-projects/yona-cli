@@ -42,8 +42,8 @@ func TestListMyIssues_OmitsUnsetOptions(t *testing.T) {
 	}))
 	defer server.Close()
 
-	_, err := NewClient(server.URL, "t").ListMyIssues(context.Background(), "assigned", 0, 0)
+	_, err := NewClient(server.URL, "t").ListMyIssues(context.Background(), "assigned", 1, 0)
 
 	require.NoError(t, err)
-	assert.Equal(t, "filter=assigned", gotRaw)
+	assert.Equal(t, "filter=assigned&page=1", gotRaw)
 }

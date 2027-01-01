@@ -251,9 +251,6 @@ func replaceAlias(args []string, root *cobra.Command) ([]string, error) {
 			at++
 			continue
 		}
-		if args[at] == "--" || args[at] == "-" || args[at] == "-v" || strings.HasPrefix(args[at], "--version") || strings.HasPrefix(args[at], "--help=") {
-			return args, nil
-		}
 		known, joined := leadingOption(root, args[at])
 		if known == nil || known.NoOptDefVal != "" {
 			return args, nil // arrange가 알린다
