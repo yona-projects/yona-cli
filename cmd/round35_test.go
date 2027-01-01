@@ -100,7 +100,7 @@ func TestIssueStatus_TellsAboutPages(t *testing.T) {
 func TestAuthStatus_FollowsGivenOptions(t *testing.T) {
 	isolateConfigDir(t)
 	cfg := &config.Config{}
-	cfg.SetHostUser("https://a.example", "abcdefghijklmnop", "u")
+	cfg.SetHost("https://a.example", "abcdefghijklmnop", "u")
 	require.NoError(t, config.Save(cfg))
 	out, err := runCLI(t, "", "auth", "status", "--token", "zzzzyyyyxxxxwwww")
 	require.NoError(t, err)

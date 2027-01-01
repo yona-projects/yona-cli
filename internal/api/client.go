@@ -278,20 +278,13 @@ func decode(method, path string, data []byte, out interface{}) error {
 	return nil
 }
 
-// FieldNames는 구조체가 읽는 JSON 항목의 이름이다. 구조체가 아니면 비어 있다.
+// FieldNames는 구조체가 읽는 JSON 항목의 이름이다.
 func FieldNames(t reflect.Type) []string {
-	for t.Kind() == reflect.Pointer {
-		t = t.Elem()
-	}
-	if t.Kind() != reflect.Struct {
-		return nil
-	}
 	var names []string
 	for i := range t.NumField() {
 		field := t.Field(i)
 		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
 		switch {
-		case name == "-":
 		case field.Anonymous && name == "":
 			names = append(names, FieldNames(field.Type)...)
 		case name != "":

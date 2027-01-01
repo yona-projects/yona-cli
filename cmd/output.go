@@ -63,7 +63,11 @@ func resolveRepo(cmd *cobra.Command, repo string) (owner string, project string,
 	if flag := cmd.Flag("server"); flag != nil {
 		option = flag.Value.String()
 	}
-	server, err := config.ResolveServer(option)
+	token := ""
+	if flag := cmd.Flag("token"); flag != nil {
+		token = flag.Value.String()
+	}
+	server, _, err := config.ResolveToken(option, token)
 	if err != nil {
 		return "", "", err
 	}

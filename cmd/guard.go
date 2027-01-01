@@ -197,20 +197,18 @@ func guardGroups(cmd *cobra.Command) {
 		}
 		return
 	}
-	if !cmd.Runnable() {
-		// 루트의 Args는 비워 둔다. 채우면 Cobra가 비슷한 이름을 알려 주지 않는다.
-		if cmd.HasParent() {
-			cmd.Args = cobra.ArbitraryArgs
+	// 루트의 Args는 비워 둔다. 채우면 Cobra가 비슷한 이름을 알려 주지 않는다.
+	if cmd.HasParent() {
+		cmd.Args = cobra.ArbitraryArgs
+	}
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		if len(args) > 0 && args[0] == "help" {
+			return helpFor(cmd, args[1:])
 		}
-		cmd.RunE = func(cmd *cobra.Command, args []string) error {
-			if len(args) > 0 && args[0] == "help" {
-				return helpFor(cmd, args[1:])
-			}
-			if len(args) > 0 {
-				return unknownCommand(cmd)
-			}
-			return cmd.Help()
+		if len(args) > 0 {
+			return unknownCommand(cmd)
 		}
+		return cmd.Help()
 	}
 	for _, child := range cmd.Commands() {
 		guardGroups(child)

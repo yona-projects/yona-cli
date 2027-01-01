@@ -25,7 +25,7 @@ func TestForgottenValue_DoesNotPostToken(t *testing.T) {
 	defer server.Close()
 	cfg, err := config.Load()
 	require.NoError(t, err)
-	cfg.SetHost(server.URL, "saved")
+	cfg.SetHost(server.URL, "saved", "")
 	require.NoError(t, config.Save(cfg))
 	_, err = runCLI(t, "", "alias", "set", "say", "issue comment 5 -R a/b --body")
 	require.NoError(t, err)

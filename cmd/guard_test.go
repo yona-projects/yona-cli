@@ -275,7 +275,7 @@ func TestEmptyEnvironment_IsRejected(t *testing.T) {
 	server, calls := newTeamServer(t, map[string]string{"GET /orgs/acme/teams": `{"result":[]}`})
 	cfg, err := config.Load()
 	require.NoError(t, err)
-	cfg.SetHostUser(server.URL, "full", "jiho")
+	cfg.SetHost(server.URL, "full", "jiho")
 	require.NoError(t, config.Save(cfg))
 	_, err = runCLI(t, "", "team", "list", "acme")
 	require.NoError(t, err)
@@ -373,7 +373,7 @@ func TestServerAddress_TrailingSlashAndEnvironment(t *testing.T) {
 	assert.NoError(t, err)
 	for _, args := range [][]string{{"org", "list", "--server", "/"}, {"auth", "login", "--token", "x", "--server", " // "}} {
 		_, err = runCLI(t, "", args...)
-		assert.ErrorContains(t, err, "주소가 비어", args)
+		assert.ErrorContains(t, err, "서버 주소를 읽을 수 없습니다", args)
 	}
 	t.Setenv(config.ServerEnvVar, " ")
 	_, err = runCLI(t, "", "auth", "login", "--token", server.ValidToken)
@@ -817,8 +817,8 @@ func TestGitCredential_DoesNotSwitchServer(t *testing.T) {
 	isolateConfigDir(t)
 	fake := newFakeYona(t)
 	cfg := &config.Config{}
-	cfg.SetHost(fake.URL, fake.ValidToken)
-	cfg.SetHostUser("https://b.example.com", "b", "b")
+	cfg.SetHost(fake.URL, fake.ValidToken, "")
+	cfg.SetHost("https://b.example.com", "b", "b")
 	require.NoError(t, config.Save(cfg))
 	_, err := runCLI(t, "protocol=http\nhost="+strings.TrimPrefix(fake.URL, "http://")+"\n\n", "auth", "git-credential", "get")
 	require.NoError(t, err)
@@ -1036,7 +1036,7 @@ func TestServers_AreListedInOrderAndCleaned(t *testing.T) {
 	isolateConfigDir(t)
 	cfg := &config.Config{}
 	for _, name := range []string{"e", "b", "d", "a", "c"} {
-		cfg.SetHostUser("https://"+name, "tokentoken", "u\x1b[2K")
+		cfg.SetHost("https://"+name, "tokentoken", "u\x1b[2K")
 	}
 	require.NoError(t, config.Save(cfg))
 	for _, args := range [][]string{{"auth", "status"}, {"server", "list"}} {

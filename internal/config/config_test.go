@@ -35,7 +35,7 @@ func TestSaveAndLoad_RoundTrips(t *testing.T) {
 	dir := withTempConfigDir(t)
 
 	cfg := &Config{Hosts: map[string]Host{}}
-	cfg.SetHost("https://yona.example.com", "secret-token")
+	cfg.SetHost("https://yona.example.com", "secret-token", "")
 
 	require.NoError(t, Save(cfg))
 
@@ -54,7 +54,7 @@ func TestRemoveHost_ClearsCurrentHostWhenMatching(t *testing.T) {
 	withTempConfigDir(t)
 
 	cfg := &Config{Hosts: map[string]Host{}}
-	cfg.SetHost("https://a.example.com", "token-a")
+	cfg.SetHost("https://a.example.com", "token-a", "")
 
 	cfg.RemoveHost("https://a.example.com")
 
@@ -67,7 +67,7 @@ func TestRemoveHost_KeepsCurrentHostWhenNotMatching(t *testing.T) {
 	withTempConfigDir(t)
 
 	cfg := &Config{Hosts: map[string]Host{}}
-	cfg.SetHost("https://a.example.com", "token-a")
+	cfg.SetHost("https://a.example.com", "token-a", "")
 	cfg.Hosts["https://b.example.com"] = Host{Token: "token-b"}
 
 	cfg.RemoveHost("https://b.example.com")
@@ -78,7 +78,7 @@ func TestRemoveHost_KeepsCurrentHostWhenNotMatching(t *testing.T) {
 func TestResolveServer_PrefersFlagOverEnvOverConfig(t *testing.T) {
 	withTempConfigDir(t)
 	cfg := &Config{Hosts: map[string]Host{}}
-	cfg.SetHost("https://config.example.com", "tok")
+	cfg.SetHost("https://config.example.com", "tok", "")
 	require.NoError(t, Save(cfg))
 	t.Setenv(ServerEnvVar, "https://env.example.com")
 
@@ -91,7 +91,7 @@ func TestResolveServer_PrefersFlagOverEnvOverConfig(t *testing.T) {
 func TestResolveServer_FallsBackToEnvThenConfig(t *testing.T) {
 	withTempConfigDir(t)
 	cfg := &Config{Hosts: map[string]Host{}}
-	cfg.SetHost("https://config.example.com", "tok")
+	cfg.SetHost("https://config.example.com", "tok", "")
 	require.NoError(t, Save(cfg))
 
 	server, err := ResolveServer("")
@@ -115,7 +115,7 @@ func TestResolveServer_ErrorsWhenNothingConfigured(t *testing.T) {
 func TestResolveToken_PrefersFlagThenEnvThenConfig(t *testing.T) {
 	withTempConfigDir(t)
 	cfg := &Config{Hosts: map[string]Host{}}
-	cfg.SetHost("https://yona.example.com", "config-token")
+	cfg.SetHost("https://yona.example.com", "config-token", "")
 	require.NoError(t, Save(cfg))
 
 	server, token, err := ResolveToken("https://yona.example.com", "flag-token")
@@ -147,7 +147,7 @@ func TestResolveToken_ErrorsWhenServerHasNoStoredToken(t *testing.T) {
 func TestUseHost_SwitchesCurrentHostWhenRegistered(t *testing.T) {
 	withTempConfigDir(t)
 	cfg := &Config{Hosts: map[string]Host{}}
-	cfg.SetHost("https://a.example.com", "token-a")
+	cfg.SetHost("https://a.example.com", "token-a", "")
 	cfg.Hosts["https://b.example.com"] = Host{Token: "token-b"}
 
 	err := cfg.UseHost("https://b.example.com")
@@ -179,8 +179,7 @@ func TestSetSettingAndGetSetting_RoundTrips(t *testing.T) {
 
 	loaded, err := Load()
 	require.NoError(t, err)
-	value, ok := loaded.GetSetting("browser")
-	assert.True(t, ok)
+	value := loaded.GetSetting("browser")
 	assert.Equal(t, "chromium", value)
 }
 
@@ -188,9 +187,7 @@ func TestGetSetting_MissingKeyReturnsFalse(t *testing.T) {
 	withTempConfigDir(t)
 	cfg := &Config{Hosts: map[string]Host{}}
 
-	_, ok := cfg.GetSetting("browser")
-
-	assert.False(t, ok)
+	assert.Empty(t, cfg.GetSetting("browser"))
 }
 
 func TestSetAliasAndRemoveAlias_RoundTrips(t *testing.T) {
@@ -221,7 +218,7 @@ func TestSetHostUser_StoresLoginIDNextToTheToken(t *testing.T) {
 	withTempConfigDir(t)
 	cfg := &Config{Hosts: map[string]Host{}}
 
-	cfg.SetHostUser("https://yona.example.com", "secret-token", "jiho")
+	cfg.SetHost("https://yona.example.com", "secret-token", "jiho")
 	require.NoError(t, Save(cfg))
 
 	loaded, err := Load()
@@ -233,8 +230,8 @@ func TestSetHostUser_StoresLoginIDNextToTheToken(t *testing.T) {
 
 func TestLookupCredential_MatchesSchemeHostAndPort(t *testing.T) {
 	cfg := &Config{Hosts: map[string]Host{}}
-	cfg.SetHostUser("https://yona.example.com", "tok-a", "alice")
-	cfg.SetHostUser("http://localhost:9000", "tok-b", "bob")
+	cfg.SetHost("https://yona.example.com", "tok-a", "alice")
+	cfg.SetHost("http://localhost:9000", "tok-b", "bob")
 
 	host, _ := cfg.LookupCredential("https", "yona.example.com", "")
 	assert.NotEmpty(t, host.Token)
@@ -256,7 +253,7 @@ func TestLookupCredential_MatchesSchemeHostAndPort(t *testing.T) {
 
 func TestLookupCredential_ServerWithTrailingSlashAndContextPath(t *testing.T) {
 	cfg := &Config{Hosts: map[string]Host{}}
-	cfg.SetHostUser("https://example.com/yona/", "tok", "alice")
+	cfg.SetHost("https://example.com/yona/", "tok", "alice")
 
 	host, _ := cfg.LookupCredential("https", "example.com", "")
 	assert.NotEmpty(t, host.Token)
@@ -267,7 +264,7 @@ func TestLookupCredential_ServerWithTrailingSlashAndContextPath(t *testing.T) {
 func TestLookupCredential_ChoosesServerBySubPath(t *testing.T) {
 	cfg := &Config{Hosts: map[string]Host{}}
 	for server, token := range map[string]string{"https://y.example.com": "root", "https://y.example.com/yona": "one", "https://y.example.com/yona2/": "two", "https://z.example.com/yona": "z"} {
-		cfg.SetHostUser(server, token, "u")
+		cfg.SetHost(server, token, "u")
 	}
 	for range 5 {
 		for _, c := range []struct{ host, path, want string }{

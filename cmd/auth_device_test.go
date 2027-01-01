@@ -123,7 +123,7 @@ func TestAuthSetupGit_ErrorsWhenNotLoggedIn(t *testing.T) {
 func TestGitCredential_GetAnswersWithUserAndTokenForKnownHost(t *testing.T) {
 	isolateConfigDir(t)
 	cfg := &config.Config{Hosts: map[string]config.Host{}}
-	cfg.SetHostUser("https://yona.example.com", "tok-abc", "alice")
+	cfg.SetHost("https://yona.example.com", "tok-abc", "alice")
 	require.NoError(t, config.Save(cfg))
 
 	out, err := runCLI(t, "protocol=https\nhost=yona.example.com\npath=alice/proj.git\n\n", "auth", "git-credential", "get")
@@ -135,7 +135,7 @@ func TestGitCredential_GetAnswersWithUserAndTokenForKnownHost(t *testing.T) {
 func TestGitCredential_GetIsSilentForUnknownHost(t *testing.T) {
 	isolateConfigDir(t)
 	cfg := &config.Config{Hosts: map[string]config.Host{}}
-	cfg.SetHostUser("https://yona.example.com", "tok-abc", "alice")
+	cfg.SetHost("https://yona.example.com", "tok-abc", "alice")
 	require.NoError(t, config.Save(cfg))
 
 	out, err := runCLI(t, "protocol=https\nhost=github.com\n\n", "auth", "git-credential", "get")
@@ -148,7 +148,7 @@ func TestGitCredential_GetLooksUpTheUserWhenTheConfigHasNone(t *testing.T) {
 	isolateConfigDir(t)
 	f := newFakeYona(t)
 	cfg := &config.Config{Hosts: map[string]config.Host{}}
-	cfg.SetHost(f.URL, f.ValidToken) // 옛 설정 파일: 로그인 ID가 없다
+	cfg.SetHost(f.URL, f.ValidToken, "") // 옛 설정 파일: 로그인 ID가 없다
 	require.NoError(t, config.Save(cfg))
 	host := strings.TrimPrefix(f.URL, "http://")
 
@@ -164,7 +164,7 @@ func TestGitCredential_GetLooksUpTheUserWhenTheConfigHasNone(t *testing.T) {
 func TestGitCredential_StoreAndEraseDoNothing(t *testing.T) {
 	isolateConfigDir(t)
 	cfg := &config.Config{Hosts: map[string]config.Host{}}
-	cfg.SetHostUser("https://yona.example.com", "tok-abc", "alice")
+	cfg.SetHost("https://yona.example.com", "tok-abc", "alice")
 	require.NoError(t, config.Save(cfg))
 
 	for _, op := range []string{"store", "erase"} {

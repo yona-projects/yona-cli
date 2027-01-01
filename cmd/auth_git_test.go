@@ -31,7 +31,7 @@ func newGitWorld(t *testing.T, global string, servers ...string) gitWorld {
 	require.NoError(t, os.WriteFile(file, []byte(global), 0o600))
 	cfg := &config.Config{}
 	for _, server := range servers {
-		cfg.SetHostUser(server, "MINE "+server, "u")
+		cfg.SetHost(server, "MINE "+server, "u")
 	}
 	require.NoError(t, config.Save(cfg))
 	return gitWorld{t, file}
@@ -120,7 +120,7 @@ func TestGitSetup_RespectsNoGitSetup(t *testing.T) {
 	assert.Empty(t, w.read())
 	cfg, err := config.Load()
 	require.NoError(t, err)
-	cfg.SetHostUser("https://b.example", "x", "u")
+	cfg.SetHost("https://b.example", "x", "u")
 	require.NoError(t, config.Save(cfg))
 	require.NoError(t, w.auth("setup-git", "--server", "https://b.example"))
 	assert.False(t, w.helper(f.URL+"/a/b"))
@@ -193,7 +193,7 @@ func TestGitSetup_SurvivesOtherChanges(t *testing.T) {
 	w := newGitWorld(t, "")
 	f := newFakeYona(t)
 	cfg := &config.Config{}
-	cfg.SetHost(f.URL, f.ValidToken)
+	cfg.SetHost(f.URL, f.ValidToken, "")
 	require.NoError(t, config.Save(cfg))
 	require.NoError(t, w.auth("setup-git"))
 	_, err := runCLI(t, "protocol=http\nhost="+strings.TrimPrefix(f.URL, "http://")+"\npath=a/b\n\n", "auth", "git-credential", "get")
@@ -223,7 +223,7 @@ func TestGitSetup_WorksWithRelativeConfigDir(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("YONA_CLI_CONFIG_DIR", "conf")
 	cfg := &config.Config{}
-	cfg.SetHostUser("https://h.example", "t", "u")
+	cfg.SetHost("https://h.example", "t", "u")
 	require.NoError(t, config.Save(cfg))
 	require.NoError(t, w.auth("setup-git"))
 	assert.True(t, w.helper("https://h.example/a/b"))
@@ -237,7 +237,7 @@ func TestGitSetup_WithoutGit(t *testing.T) {
 	assert.Error(t, err)
 	assert.NotContains(t, out, "✓")
 	cfg := &config.Config{}
-	cfg.SetHostUser("https://h.example", "t", "u")
+	cfg.SetHost("https://h.example", "t", "u")
 	require.NoError(t, config.Save(cfg))
 	out, err = runCLI(t, "", "auth", "logout")
 	require.NoError(t, err)

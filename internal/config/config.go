@@ -184,20 +184,13 @@ func ReplaceFile(path string, data []byte) error {
 	return os.Rename(temp.Name(), path)
 }
 
-// SetHost는 서버 URL에 대한 토큰을 저장하고, 이를 현재(current) 호스트로 지정한다.
-func (c *Config) SetHost(server, token string) {
+// SetHost는 서버의 토큰과 그 주인의 로그인 ID를 저장하고 지금 서버로 정한다. 다시 로그인해도 git에 건 것은 그대로이다.
+func (c *Config) SetHost(server, token, user string) {
 	if c.Hosts == nil {
 		c.Hosts = map[string]Host{}
 	}
-	c.Hosts[server] = Host{Token: token}
+	c.Hosts[server] = Host{Token: token, User: user, Git: c.Hosts[server].Git}
 	c.CurrentHost = server
-}
-
-// SetHostUser는 SetHost와 같되 토큰 주인의 로그인 ID도 함께 저장한다.
-func (c *Config) SetHostUser(server, token, user string) {
-	git := c.Hosts[server].Git // 다시 로그인해도 git에 건 것은 그대로이다
-	c.SetHost(server, token)
-	c.Hosts[server] = Host{Token: token, User: user, Git: git}
 }
 
 // LookupCredential은 Git이 물어 온 스킴(protocol), 호스트(host, 포트가 있으면 "host:port"), 저장소의 경로(path)에
@@ -259,10 +252,7 @@ func (c *Config) RemoveHost(server string) {
 
 // GetSetting은 "yona config"로 저장된 설정값을 반환한다("yona alias"의 별칭 이름과는 별개
 // 네임스페이스다).
-func (c *Config) GetSetting(key string) (string, bool) {
-	value, ok := c.Settings[key]
-	return value, ok
-}
+func (c *Config) GetSetting(key string) string { return c.Settings[key] }
 
 // SetSetting은 "yona config set"으로 설정값을 저장한다.
 func (c *Config) SetSetting(key, value string) {
@@ -362,14 +352,9 @@ func (c *Config) oneForm() {
 	c.Hosts, c.CurrentHost = hosts, CleanAddress(c.CurrentHost)
 }
 
-// ErrBlankAddress는 서버 주소에 슬래시와 공백뿐일 때의 오류다.
-var ErrBlankAddress = fmt.Errorf("서버 주소가 비어 있습니다. --server나 %s에 https://yona.example.com 같은 주소를 주세요", ServerEnvVar)
-
 // RequireAddress는 사용자가 준 서버 주소를 [CleanAddress]의 표기로 돌려준다. http나 https의 주소가 아니면 오류다.
 func RequireAddress(address string) (string, error) {
-	if address = CleanAddress(address); address == "" {
-		return "", ErrBlankAddress
-	}
+	address = CleanAddress(address)
 	if u, err := url.Parse(address); err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
 		return "", fmt.Errorf("서버 주소를 읽을 수 없습니다. https://yona.example.com처럼 http나 https로 시작하고 물음표나 #이 없는 주소를 주세요")
 	}

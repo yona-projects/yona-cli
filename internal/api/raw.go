@@ -21,7 +21,7 @@ func keepRaw(v reflect.Value, data json.RawMessage) {
 		}
 	case reflect.Slice:
 		var items []json.RawMessage
-		if v.Type().Elem().Kind() == reflect.Uint8 || json.Unmarshal(data, &items) != nil {
+		if json.Unmarshal(data, &items) != nil {
 			return
 		}
 		for i := range min(v.Len(), len(items)) {
@@ -55,7 +55,7 @@ func answer(v reflect.Value) (interface{}, error) {
 		v = v.Elem()
 	}
 	switch {
-	case v.Kind() == reflect.Slice && v.Type().Elem().Kind() != reflect.Uint8 && !v.IsNil():
+	case v.Kind() == reflect.Slice && !v.IsNil():
 		out := make([]interface{}, v.Len())
 		for i := range out {
 			item, err := answer(v.Index(i))

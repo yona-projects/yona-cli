@@ -32,7 +32,7 @@ func TestSavedServer_ExplainsAddress(t *testing.T) {
 	isolateConfigDir(t)
 	cfg, err := config.Load()
 	require.NoError(t, err)
-	cfg.SetHost("https://yona.example.com", "saved")
+	cfg.SetHost("https://yona.example.com", "saved", "")
 	require.NoError(t, config.Save(cfg))
 	for _, args := range [][]string{{"server", "use", "yona.example.com"}, {"auth", "setup-git", "--server", "yona.example.com"}, {"auth", "status", "--server", "yona.example.com"}} {
 		_, err := runCLI(t, "", args...)

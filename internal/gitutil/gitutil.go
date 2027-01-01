@@ -305,9 +305,6 @@ func OpenInBrowser(url string) error {
 		if err != nil {
 			return fmt.Errorf("browser 설정을 읽을 수 없습니다: %w", err)
 		}
-		if len(parts) == 0 {
-			return fmt.Errorf("browser 설정값이 비어 있습니다")
-		}
 		args := append(append([]string{}, parts[1:]...), url)
 		cmd = exec.Command(parts[0], args...)
 	} else {
@@ -332,13 +329,12 @@ func OpenInBrowser(url string) error {
 // browserOverride는 BROWSER 환경변수, 없으면 설정 파일의 "browser" 값을 반환한다(둘 다
 // 없으면 빈 문자열 — 호출자가 OS 기본 브라우저로 폴백한다).
 func browserOverride() string {
-	if b := os.Getenv("BROWSER"); b != "" {
+	if b := strings.TrimSpace(os.Getenv("BROWSER")); b != "" {
 		return b
 	}
 	cfg, err := config.Load()
 	if err != nil {
 		return ""
 	}
-	value, _ := cfg.GetSetting("browser")
-	return value
+	return strings.TrimSpace(cfg.GetSetting("browser"))
 }

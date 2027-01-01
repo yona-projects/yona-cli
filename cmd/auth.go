@@ -122,7 +122,7 @@ func newAuthLoginCmd(ctx *cmdContext) *cobra.Command {
 				return fmt.Errorf("토큰 주인을 확인할 수 없습니다: %w", err)
 			}
 
-			cfg.SetHostUser(server, token, user.LoginID)
+			cfg.SetHost(server, token, user.LoginID)
 			if err := config.Save(cfg); err != nil {
 				if issuedNow {
 					return fmt.Errorf("토큰은 발급되었지만 저장하지 못했습니다. 고친 뒤 'yona auth login'을 다시 실행하세요: %w", err)
@@ -157,7 +157,7 @@ func newAuthLoginCmd(ctx *cmdContext) *cobra.Command {
 func deviceLogin(cmd *cobra.Command, server, scopes string, noBrowser bool) (string, error) {
 	out := cmd.OutOrStdout()
 	scope := strings.Join(strings.FieldsFunc(scopes, func(r rune) bool { return r == ',' || r == ' ' }), " ")
-	if scope == "" && cmd.Flags().Changed("scopes") {
+	if scope == "" && cmd.Flags().Changed("scopes") { // 그대로 보내면 서버가 모든 범위를 준다
 		return "", fmt.Errorf("--scopes에 범위가 없습니다")
 	}
 	code, err := api.RequestDeviceCode(cmd.Context(), server, deviceClientName(), scope)

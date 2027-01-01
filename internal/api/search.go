@@ -26,7 +26,6 @@ type SearchItem struct {
 	Project         string              `json:"project"`
 	Author          *SearchAuthor       `json:"author"`
 	CreatedAt       string              `json:"createdAt"`
-	LoginID         string              `json:"loginId"`
 	Name            string              `json:"name"`
 	Owner           string              `json:"owner"`
 	Overview        *string             `json:"overview"`

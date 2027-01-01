@@ -66,8 +66,8 @@ func TestAuthStatus_MarksWhatCommandsUse(t *testing.T) {
 		t.Run(fmt.Sprint(c.host, c.token, c.args), func(t *testing.T) {
 			isolateConfigDir(t)
 			cfg := &config.Config{}
-			cfg.SetHostUser(a, "atoken123456", "ua")
-			cfg.SetHostUser(b, "btoken123456", "ub")
+			cfg.SetHost(a, "atoken123456", "ua")
+			cfg.SetHost(b, "btoken123456", "ub")
 			require.NoError(t, config.Save(cfg))
 			if c.host != "" {
 				t.Setenv(config.ServerEnvVar, c.host)

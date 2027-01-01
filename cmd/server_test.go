@@ -11,8 +11,8 @@ import (
 func TestServerList_MarksCurrentHost(t *testing.T) {
 	isolateConfigDir(t)
 	cfg := &config.Config{Hosts: map[string]config.Host{}}
-	cfg.SetHost("https://a.example.com", "token-a")
-	cfg.SetHost("https://b.example.com", "token-b")
+	cfg.SetHost("https://a.example.com", "token-a", "")
+	cfg.SetHost("https://b.example.com", "token-b", "")
 	require.NoError(t, config.Save(cfg))
 
 	out, err := runCLI(t, "", "server", "list")
@@ -25,7 +25,7 @@ func TestServerList_MarksCurrentHost(t *testing.T) {
 func TestServerUse_SwitchesCurrentHostWithoutRelogin(t *testing.T) {
 	isolateConfigDir(t)
 	cfg := &config.Config{Hosts: map[string]config.Host{}}
-	cfg.SetHost("https://a.example.com", "token-a")
+	cfg.SetHost("https://a.example.com", "token-a", "")
 	cfg.Hosts["https://b.example.com"] = config.Host{Token: "token-b"}
 	require.NoError(t, config.Save(cfg))
 

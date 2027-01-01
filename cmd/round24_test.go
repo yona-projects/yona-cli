@@ -138,7 +138,7 @@ func TestPRCheckout_UsesSavedTokenWithoutGitSetup(t *testing.T) {
 	}))
 	defer server.Close()
 	cfg := &config.Config{}
-	cfg.SetHostUser(server.URL, "SAVED", "jiho")
+	cfg.SetHost(server.URL, "SAVED", "jiho")
 	require.NoError(t, config.Save(cfg))
 	_, err := runCLI(t, "", "pr", "checkout", "7", "-R", "acme/web")
 	require.Error(t, err)

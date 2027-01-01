@@ -54,7 +54,7 @@ func newConfigGetCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			value, _ := cfg.GetSetting(args[0])
+			value := cfg.GetSetting(args[0])
 			fmt.Fprintln(cmd.OutOrStdout(), value)
 			return nil
 		},
@@ -101,7 +101,7 @@ func newConfigListCmd() *cobra.Command {
 				return err
 			}
 			for _, key := range sortedConfigKeys() {
-				value, _ := cfg.GetSetting(key)
+				value := cfg.GetSetting(key)
 				fmt.Fprintf(cmd.OutOrStdout(), "%s=%s\n", key, value)
 			}
 			return nil

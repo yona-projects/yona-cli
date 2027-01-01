@@ -46,7 +46,7 @@ func TestLogout_TellsEnvironmentToken(t *testing.T) {
 	isolateConfigDir(t)
 	cfg, err := config.Load()
 	require.NoError(t, err)
-	cfg.SetHost("http://h", "saved")
+	cfg.SetHost("http://h", "saved", "")
 	require.NoError(t, config.Save(cfg))
 	t.Setenv(config.TokenEnvVar, "other")
 	_, errOut, err := runCLISplit(t, "auth", "logout", "--server", "http://h")

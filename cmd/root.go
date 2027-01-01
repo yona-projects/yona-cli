@@ -2,7 +2,6 @@
 package cmd
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"regexp"
@@ -114,9 +113,7 @@ func leadingOption(root *cobra.Command, arg string) (found *pflag.Flag, joined b
 // wrongPlace는 받을 수 없는 자리에 적은 옵션의 오류이다. 받는 명령이 있으면 그 뒤에 적으라고 알린다.
 func wrongPlace(root *cobra.Command, arg string) error {
 	option, _, _ := strings.Cut(arg, "=")
-	if known, _ := leadingOption(root, arg); known != nil && known.Name == "version" {
-		return errors.New("--version은 yona --version처럼 혼자 씁니다")
-	} else if known != nil {
+	if known, _ := leadingOption(root, arg); known != nil {
 		if !strings.HasPrefix(option, "--") {
 			option = short(option)
 		}
@@ -200,14 +197,14 @@ func arrange(args []string, root *cobra.Command, completing bool) ([]string, err
 				return args, nil
 			case known != nil && known.Name == "help":
 				return slices.Concat(names, args[at:]), nil // 도움말은 이름만 본다
-			case known == nil || known.NoOptDefVal != "" && !global:
+			case known == nil || known.NoOptDefVal != "":
 				return nil, wrongPlace(root, arg)
 			}
 			if !global && first == "" {
 				first, _, _ = strings.Cut(arg, "=")
 			}
 			options = append(options, arg)
-			if !joined && known.NoOptDefVal == "" {
+			if !joined {
 				if at++; at == len(args) {
 					if completing {
 						return args, nil
@@ -257,13 +254,12 @@ func replaceAlias(args []string, root *cobra.Command) ([]string, error) {
 		if args[at] == "--" || args[at] == "-" || args[at] == "-v" || strings.HasPrefix(args[at], "--version") || strings.HasPrefix(args[at], "--help=") {
 			return args, nil
 		}
-		// 값을 받지 않는 옵션이면 여기서 알린다. Cobra는 뒤의 명령을 그 옵션의 값으로 알아, 그다음 이름이 없는 명령이라고 한다
 		known, joined := leadingOption(root, args[at])
-		if known == nil || known.NoOptDefVal != "" && root.PersistentFlags().Lookup(known.Name) == nil {
-			return nil, wrongPlace(root, args[at])
+		if known == nil || known.NoOptDefVal != "" {
+			return args, nil // arrange가 알린다
 		}
 		at++
-		if !joined && known.NoOptDefVal == "" {
+		if !joined {
 			at++ // 값
 		}
 	}

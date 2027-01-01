@@ -69,7 +69,7 @@ func TestAuthStatus_TellsWhatIsUsed(t *testing.T) {
 	loginTo(t, f)
 	cfg, err := config.Load()
 	require.NoError(t, err)
-	cfg.SetHostUser("https://b.example", "t", "bee")
+	cfg.SetHost("https://b.example", "t", "bee")
 	require.NoError(t, config.Save(cfg))
 	out, err := runCLI(t, "", "auth", "status", "--server", "https://b.example")
 	require.NoError(t, err)

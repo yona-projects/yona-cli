@@ -14,7 +14,7 @@ func TestErrors_MaskTokenAnywhere(t *testing.T) {
 	isolateConfigDir(t)
 	cfg, err := config.Load()
 	require.NoError(t, err)
-	cfg.SetHost("http://h", "savedSECRET")
+	cfg.SetHost("http://h", "savedSECRET", "")
 	require.NoError(t, config.Save(cfg))
 	for _, args := range [][]string{
 		{"issue", "list", "-R", "a/b", "-token=SECRET"}, {"issue", "list", "-R", "a/b", "-tSECRET"}, {"issue", "list", "-R", "a/b", "---token=SECRET"}, {"-tSECRET", "issue", "list"},

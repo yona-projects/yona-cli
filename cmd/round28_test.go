@@ -68,8 +68,8 @@ func TestBrowser_ReadsQuotedPath(t *testing.T) {
 func TestNoLogin_NamesTheServer(t *testing.T) {
 	isolateConfigDir(t)
 	cfg := &config.Config{}
-	cfg.SetHostUser("https://b.example", "t", "u")
-	cfg.SetHostUser("https://a.example", "t", "u")
+	cfg.SetHost("https://b.example", "t", "u")
+	cfg.SetHost("https://a.example", "t", "u")
 	require.NoError(t, config.Save(cfg))
 	_, err := runCLI(t, "", "issue", "list", "-R", "a/b", "--server", "https://typo.example")
 	assert.ErrorContains(t, err, "https://typo.example")
