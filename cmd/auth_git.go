@@ -129,7 +129,7 @@ type gitLine struct{ name, value string }
 // globalLines는 전역 설정에서 자격 증명과 다른 파일을 가리키는 줄을 적힌 순서대로 읽는다. git이나 전역 설정이 없으면 비어 있다.
 func globalLines() ([]gitLine, error) {
 	out, err := exec.Command("git", "config", "--global", "--null", "--get-regexp", `^(credential|include|includeif)\.`).Output()
-	if errors.Is(err, exec.ErrNotFound) || isGitExit(err, 1) {
+	if errors.Is(err, exec.ErrNotFound) || nothingFound(err) {
 		return nil, nil
 	}
 	if err != nil {
@@ -143,12 +143,9 @@ func globalLines() ([]gitLine, error) {
 	return lines, nil
 }
 
-// unsetGit은 전역 설정에서 값이 value인 줄을 지운다. 없으면 아무 일도 하지 않는다.
+// unsetGit은 전역 설정에서 값이 value인 줄을 지운다.
 func unsetGit(name, value string) error {
-	if err := runGit("config", "--global", "--unset-all", name, "^"+regexp.QuoteMeta(value)+"$"); err != nil && !isGitExit(err, 5) {
-		return err
-	}
-	return nil
+	return runGit("config", "--global", "--unset-all", name, "^"+regexp.QuoteMeta(value)+"$")
 }
 
 // writeGitFile은 cfg에서 git을 켠 서버로 gitFile을 다시 만든다. 켠 서버가 없으면 지우고 거짓을 돌려준다.
@@ -253,7 +250,7 @@ func oldServer(name string) string {
 // removeOldKeys는 전의 판이 넣은 줄을 거둔다.
 func removeOldKeys(keys map[string][]string) error {
 	for _, name := range slices.Sorted(maps.Keys(keys)) {
-		for _, value := range keys[name] {
+		for _, value := range slices.Compact(slices.Sorted(slices.Values(keys[name]))) {
 			if value == "" || oldHelper.MatchString(value) {
 				if err := unsetGit(name, value); err != nil {
 					return err
@@ -322,19 +319,10 @@ func runGit(args ...string) error {
 	return nil
 }
 
-// isGitExit는 git이 정해진 종료 코드로 끝났는지 본다(config --unset-all은 키가 없으면 5다).
-func isGitExit(err error, code int) bool {
-	for e := err; e != nil; {
-		if exit, ok := e.(*exec.ExitError); ok {
-			return exit.ExitCode() == code
-		}
-		unwrapper, ok := e.(interface{ Unwrap() error })
-		if !ok {
-			return false
-		}
-		e = unwrapper.Unwrap()
-	}
-	return false
+// nothingFound는 git config가 찾는 줄이 없다고 끝난 것(종료 코드 1)이면 참이다.
+func nothingFound(err error) bool {
+	var exit *exec.ExitError
+	return errors.As(err, &exit) && exit.ExitCode() == 1
 }
 
 // newAuthGitCredentialCmd는 Git 자격 증명 도우미 프로토콜(git help credentials)을 구현한다. Git이

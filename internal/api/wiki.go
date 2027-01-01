@@ -140,9 +140,7 @@ func (c *Client) ListWikiHistory(ctx context.Context, owner, project, title stri
 		query.Set("page", strconv.Itoa(pageNum))
 	}
 	query.Set("size", strconv.Itoa(pageSize))
-	if encoded := query.Encode(); encoded != "" {
-		path += "?" + encoded
-	}
+	path += "?" + query.Encode()
 	var out struct {
 		History []WikiCommit `json:"history"`
 	}

@@ -213,24 +213,21 @@ func splitFields(fields string) []string {
 }
 
 func pickFields(v interface{}, fields []string) interface{} {
-	switch t := v.(type) {
-	case map[string]interface{}:
-		out := map[string]interface{}{}
-		for _, f := range fields {
-			if val, ok := t[f]; ok {
-				out[f] = val
-			}
-		}
-		return out
-	case []interface{}:
-		out := make([]interface{}, len(t))
-		for i, item := range t {
+	if list, ok := v.([]interface{}); ok {
+		out := make([]interface{}, len(list))
+		for i, item := range list {
 			out[i] = pickFields(item, fields)
 		}
 		return out
-	default:
-		return v
 	}
+	object, _ := v.(map[string]interface{})
+	out := map[string]interface{}{}
+	for _, f := range fields {
+		if val, ok := object[f]; ok {
+			out[f] = val
+		}
+	}
+	return out
 }
 
 // openWeb은 주소를 보인 뒤 브라우저로 연다. 브라우저가 시작된 뒤에 열지 못하면 알 수 없으므로 주소는 언제나 보인다.

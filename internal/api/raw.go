@@ -36,10 +36,8 @@ func keepRaw(v reflect.Value, data json.RawMessage) {
 			field := v.Type().Field(i)
 			name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
 			switch {
-			case field.Type == rawType && v.Field(i).CanSet():
+			case field.Type == rawType:
 				v.Field(i).Set(reflect.ValueOf(Raw{object}))
-			case field.Anonymous && name == "":
-				keepRaw(v.Field(i), data)
 			case object[name] != nil:
 				keepRaw(v.Field(i), object[name])
 			}
@@ -106,7 +104,7 @@ func overlay(object map[string]interface{}, v reflect.Value) error {
 			if err := overlay(object, v.Field(i)); err != nil {
 				return err
 			}
-		case name != "" && name != "-" && field.IsExported() && given[name] == nil && object[name] != nil:
+		case name != "" && given[name] == nil && object[name] != nil:
 			item, err := answer(v.Field(i))
 			if err != nil {
 				return err
