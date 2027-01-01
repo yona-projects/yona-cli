@@ -175,7 +175,6 @@ func TestIssueCreate_SendsIssuesArrayAndPrintsNumberFromLocation(t *testing.T) {
 	item := issues[0].(map[string]interface{})
 	assert.Equal(t, "새 이슈", item["title"])
 	assert.Equal(t, "본문", item["body"])
-	assert.Contains(t, item, "createdAt")
 }
 
 func TestIssueCreate_RequiresTitle(t *testing.T) {

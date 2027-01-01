@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -32,25 +31,6 @@ func TestJSON_KeepsNullEverywhere(t *testing.T) {
 		require.NoError(t, err)
 		assert.JSONEq(t, want, out, args)
 	}
-}
-
-// 폴더에 새 파일을 만들 수 없어도 있는 파일을 쓸 수 있으면 저장한다.
-func TestBackupExport_WritesFileInReadOnlyFolder(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root는 권한과 상관없이 쓴다")
-	}
-	isolateConfigDir(t)
-	dir := t.TempDir()
-	file := filepath.Join(dir, "b.json")
-	require.NoError(t, os.WriteFile(file, []byte("old"), 0o600))
-	require.NoError(t, os.Chmod(dir, 0o500))
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
-	url, _ := answering(t, `{"a":1}`)
-	_, err := runCLI(t, "", "admin", "backup", "export", "-o", file, "--server", url, "--token", "t")
-	require.NoError(t, err)
-	data, err := os.ReadFile(file)
-	require.NoError(t, err)
-	assert.JSONEq(t, `{"a":1}`, string(data))
 }
 
 func TestReadme_ExplainsLimit(t *testing.T) {

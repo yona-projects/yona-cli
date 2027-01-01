@@ -1,9 +1,6 @@
 package cmd
 
 import (
-	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,40 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/yona-projects/yona-cli/internal/config"
 )
-
-// 사용자를 조회할 수 없는 토큰이어도 없는 담당자이면 이슈를 만들기 전에 끝난다.
-func TestAssignee_IsCheckedWithoutUserScope(t *testing.T) {
-	isolateConfigDir(t)
-	posted := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case strings.HasSuffix(r.URL.Path, "/assignableusers"):
-			fmt.Fprint(w, `{"users":[]}`)
-		case strings.HasSuffix(r.URL.Path, "/projects/b"):
-			fmt.Fprint(w, `{"owner":"a","name":"b","scope":"PUBLIC"}`)
-		case strings.Contains(r.URL.Path, "/users/"):
-			w.WriteHeader(http.StatusForbidden)
-		case r.Method == http.MethodGet && r.URL.Query().Get("assignee") == "typo":
-			w.WriteHeader(http.StatusBadRequest)
-			fmt.Fprint(w, `{"message":"no user by typo"}`)
-		case r.Method == http.MethodGet:
-			fmt.Fprint(w, `{"items":[]}`)
-		case r.Method == http.MethodPost:
-			posted++
-			fmt.Fprint(w, `[{"status":201,"location":"/a/b/issue/7"}]`)
-		default:
-			fmt.Fprint(w, `{"result":{"number":7}}`)
-		}
-	}))
-	defer server.Close()
-	base := []string{"issue", "create", "-R", "a/b", "--title", "t", "--server", server.URL, "--token", "t", "--assignee"}
-	_, err := runCLI(t, "", append(base, "typo")...)
-	assert.ErrorContains(t, err, "typo")
-	assert.Zero(t, posted)
-	_, err = runCLI(t, "", append(base, "outsider")...)
-	assert.NoError(t, err)
-	assert.Equal(t, 1, posted)
-}
 
 func TestWeb_ShowsAddressWhenNoBrowser(t *testing.T) {
 	isolateConfigDir(t)

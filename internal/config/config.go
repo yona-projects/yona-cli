@@ -14,7 +14,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/yona-projects/yona-cli/internal/api"
 	"gopkg.in/yaml.v3"
@@ -99,8 +98,7 @@ func Load() (*Config, error) {
 	return &cfg, nil
 }
 
-// Save는 설정을 config.yml에 기록한다. 토큰이 담기므로 새 파일의 권한은 0600이다. 있던 파일이면 그룹에 준 권한은 두고
-// 다른 모든 사용자의 권한은 거둔다.
+// Save는 설정을 config.yml에 기록한다. 토큰이 담기므로 권한은 0600이다.
 func Save(cfg *Config) error {
 	dir, err := Dir()
 	if err != nil {
@@ -120,7 +118,7 @@ func Save(cfg *Config) error {
 		return fmt.Errorf("설정을 직렬화할 수 없습니다: %w", err)
 	}
 
-	if err := ReplaceFile(path, data, func(existing os.FileMode) os.FileMode { return existing &^ 0o007 }); err != nil {
+	if err := ReplaceFile(path, data); err != nil {
 		return fmt.Errorf("설정 파일을 쓸 수 없습니다(%s): %w", path, err)
 	}
 	return nil
@@ -196,9 +194,8 @@ func target(path string) string {
 }
 
 // ReplaceFile은 옆에 새 파일을 다 쓴 뒤 이름을 바꾼다. 디스크가 차서 쓰지 못해도 있던 내용이 남는다. 읽기 전용 파일은
-// 바꾸지 않고, 심볼릭 링크는 가리키는 파일을 바꾼다. 소유자와 그룹은 그대로 두고 권한은 mode가 정한다(새 파일은 0600).
-// 장치나 파이프와, 파일은 쓸 수 있지만 폴더에는 만들 수 없거나 바꿔 끼울 수 없는 곳에는 직접 쓴다.
-func ReplaceFile(path string, data []byte, mode func(existing os.FileMode) os.FileMode) error {
+// 바꾸지 않고, 심볼릭 링크는 가리키는 파일을 바꾼다. 토큰이 담기므로 권한은 0600이다. 장치나 파이프에는 직접 쓴다.
+func ReplaceFile(path string, data []byte) error {
 	// 링크를 풀기 전에 본다. 파이프로 이어진 /dev/stdout을 풀면 없는 경로가 된다
 	existing, statErr := os.Stat(path)
 	if statErr == nil && !existing.Mode().IsRegular() {
@@ -211,46 +208,15 @@ func ReplaceFile(path string, data []byte, mode func(existing os.FileMode) os.Fi
 		}
 	}
 	temp, err := os.CreateTemp(filepath.Dir(path), ".config-*.tmp") // 권한은 0600이다
-	if errors.Is(err, fs.ErrPermission) && statErr == nil {
-		return writeInPlace(path, data, existing, mode) // 파일은 쓸 수 있지만 폴더에는 만들 수 없다
-	}
 	if err != nil {
 		return err
 	}
 	defer os.Remove(temp.Name())
 	_, err = temp.Write(data)
-	if closeErr := temp.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
+	if err := errors.Join(err, temp.Close()); err != nil {
 		return err
 	}
-	if statErr == nil {
-		perm := mode(existing.Mode().Perm())
-		group, err := keepOwner(temp.Name(), existing)
-		if !group {
-			perm &^= 0o070
-		}
-		if err := errors.Join(err, os.Chmod(temp.Name(), perm)); err != nil {
-			return err
-		}
-	}
-	err = rename(temp.Name(), path)
-	if statErr == nil && errors.Is(err, syscall.EBUSY) {
-		return writeInPlace(path, data, existing, mode) // 컨테이너에 파일 하나만 연결한 것이라 바꿔 끼울 수 없다
-	}
-	return err
-}
-
-// rename은 시험이 바꿔 끼운다.
-var rename = os.Rename
-
-// writeInPlace는 있는 파일에 직접 쓴다. 내용을 쓰기 전에 권한을 맞추고, 맞추지 못해 다른 사람이 읽게 되면 쓰지 않는다.
-func writeInPlace(path string, data []byte, existing os.FileInfo, mode func(existing os.FileMode) os.FileMode) error {
-	if err := os.Chmod(path, mode(existing.Mode().Perm())); err != nil && existing.Mode().Perm()&0o007 != 0 {
-		return err
-	}
-	return os.WriteFile(path, data, 0o600)
+	return os.Rename(temp.Name(), path)
 }
 
 // SetHost는 서버 URL에 대한 토큰을 저장하고, 이를 현재(current) 호스트로 지정한다.
@@ -398,9 +364,6 @@ func Environment(name string) (string, error) {
 // 읽기 전에 뗀다.
 var userInfo = regexp.MustCompile(`^([a-zA-Z][a-zA-Z0-9+.-]*://)[^/]*@`)
 
-// beforeAt은 읽을 수 없는 주소를 오류에 보일 때 가리는 부분이다. 어디까지가 비밀번호인지 몰라 마지막 `@`까지 모두 가린다.
-var beforeAt = regexp.MustCompile(`^([a-zA-Z][a-zA-Z0-9+.-]*://)?.*@`)
-
 // trailing은 주소의 끝에 남은 `/`와 빈 `?`, `#`이다.
 var trailing = regexp.MustCompile(`[/?#]+$`)
 
@@ -457,7 +420,7 @@ func RequireAddress(address string) (string, error) {
 		return "", ErrBlankAddress
 	}
 	if u, err := url.Parse(address); err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
-		return "", fmt.Errorf("서버 주소(%s)를 읽을 수 없습니다. https://yona.example.com처럼 http나 https로 시작하고 물음표나 #이 없는 주소를 주세요", beforeAt.ReplaceAllString(address, "$1"))
+		return "", fmt.Errorf("서버 주소를 읽을 수 없습니다. https://yona.example.com처럼 http나 https로 시작하고 물음표나 #이 없는 주소를 주세요")
 	}
 	return address, nil
 }

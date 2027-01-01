@@ -56,7 +56,7 @@ func newAdminBackupExportCmd(ctx *cmdContext) *cobra.Command {
 			if output == "" || output == "-" {
 				return writeRaw(cmd, data)
 			}
-			if err := config.ReplaceFile(output, data, backupMode); err != nil {
+			if err := config.ReplaceFile(output, data); err != nil {
 				return fmt.Errorf("백업 파일을 쓸 수 없습니다(%s): %w", output, err)
 			}
 			fmt.Fprintf(cmd.ErrOrStderr(), "백업을 %s에 저장했습니다 (%d bytes).\n", output, len(data))
@@ -67,20 +67,11 @@ func newAdminBackupExportCmd(ctx *cmdContext) *cobra.Command {
 	return cmd
 }
 
-// backupMode는 있던 백업 파일 위에 쓸 때의 권한이다. 그룹이 함께 고치는 파일이면 그룹의 권한을 남기고, 아니면 주인만 읽는다.
-func backupMode(existing os.FileMode) os.FileMode {
-	if existing&0o020 != 0 {
-		return existing &^ 0o007
-	}
-	return 0o600
-}
-
 func newAdminBackupImportCmd(ctx *cmdContext) *cobra.Command {
 	var yes bool
 	cmd := &cobra.Command{
-		Use:         "import <file>",
-		Annotations: map[string]string{pathArgsAnnotation: "true"},
-		Short:       "POST /admin/import로 백업 파일을 업로드해 전체 데이터를 복원한다",
+		Use:   "import <file>",
+		Short: "POST /admin/import로 백업 파일을 업로드해 전체 데이터를 복원한다",
 		Long: "사이트 관리자이면서 토큰에 site_admin 범위가 있어야 한다. 기본 로그인은 이 범위를 요청하지 않는다(README의 yona admin). " +
 			"주의: 서버의 모든 테이블을 업로드한 백업으로 완전히 교체한다(부분 복원이 아님).",
 		Args: cobra.ExactArgs(1),
@@ -108,12 +99,7 @@ func newAdminBackupImportCmd(ctx *cmdContext) *cobra.Command {
 				if errors.As(err, &apiErr) && apiErr.StatusCode < 500 {
 					return err // 아무것도 바꾸기 전에 거절했다
 				}
-				var unsent *api.UnsentError
-				var redirect *api.RedirectError
-				if errors.As(err, &unsent) || errors.As(err, &redirect) {
-					return err // 서버에 보내지 못했거나 다른 주소로 넘겨졌다
-				}
-				return fmt.Errorf("%w. 데이터가 일부만 바뀌었을 수 있으니 사이트를 확인하고 다시 복원하세요", err)
+				return fmt.Errorf("%w. 사이트의 데이터를 확인하고 다시 복원하세요", err)
 			}
 			// 서버는 테이블마다 비운 것을 확정한 뒤 채운다. 채우다 되돌린 테이블은 비어 있고, 비우지 못한 테이블은 옛 데이터가
 			// 남아 있다. 응답은 둘을 가리지 않는다.

@@ -1257,14 +1257,9 @@ func TestBackupImport_WarnsThatFailureMayBePartial(t *testing.T) {
 		}))
 		_, err := runCLI(t, "", "admin", "backup", "import", file, "--yes", "--server", server.URL, "--token", "t")
 		require.Error(t, err)
-		assert.Equal(t, partial, strings.Contains(err.Error(), "일부만 바뀌었을 수"), "%d %v", status, err)
+		assert.Equal(t, partial, strings.Contains(err.Error(), "다시 복원하세요"), "%d %v", status, err)
 		server.Close()
 	}
-	closed := httptest.NewServer(http.NotFoundHandler())
-	closed.Close()
-	_, err := runCLI(t, "", "admin", "backup", "import", file, "--yes", "--server", closed.URL, "--token", "t")
-	require.Error(t, err)
-	assert.NotContains(t, err.Error(), "일부만 바뀌었을 수", "닿지 않은 요청은 아무것도 바꾸지 않았다")
 }
 
 func TestPaging_RejectsOutOfRange(t *testing.T) {

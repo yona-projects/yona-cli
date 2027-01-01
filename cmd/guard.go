@@ -31,8 +31,6 @@ const (
 	blankAnnotation = "yona_blank"
 	// blankArgsAnnotation은 빈 인자에 뜻이 있는 명령의 표시다.
 	blankArgsAnnotation = "yona_blank_args"
-	// pathArgsAnnotation은 인자가 이 컴퓨터의 파일 경로인 명령의 표시다. 경로는 서버에 보내지 않는다.
-	pathArgsAnnotation = "yona_path_args"
 )
 
 // allowBlank는 비우면 생략한 것과 같은 옵션에 표시를 붙인다. 목록을 거르는 조건과 서버가 정해 주는 커밋
@@ -59,9 +57,6 @@ func guard(root *cobra.Command) {
 			if strings.TrimSpace(arg) == "" && cmd.Annotations[blankArgsAnnotation] == "" {
 				return fmt.Errorf("인자가 비어 있습니다 (사용법: %s)", cmd.UseLine())
 			}
-		}
-		if err := rejectOtherEncodings(cmd, args); err != nil {
-			return err
 		}
 		return rejectBlankFlags(cmd)
 	}
@@ -131,17 +126,6 @@ func run(root *cobra.Command, args []string) error {
 		return errors.New(message)
 	}
 	return nil
-}
-
-// tokenHeader는 별칭에 적은 인증 머리글과 그 값이다.
-var tokenHeader = regexp.MustCompile(`(?i)((?:authorization|yona-token)\s*:\s*(?:(?:token|bearer|basic)\s+)?)[^\s"'\\]+`)
-
-// tokenOption은 별칭에 적은 --token과 그 값이다.
-var tokenOption = regexp.MustCompile(`(--token(?:=|\s+))("[^"]*"|'[^']*'|[^\s"']+)`)
-
-// hideToken은 별칭의 내용을 보일 때 --token과 인증 머리글의 값을 가린다.
-func hideToken(expansion string) string {
-	return tokenHeader.ReplaceAllString(tokenOption.ReplaceAllString(expansion, "$1***"), "$1***")
 }
 
 // cobraErrors는 Cobra와 pflag가 영어로 알리는 입력 오류와 그 우리말이다. 적은 값은 되풀이하지 않는다. 자리를 틀린 토큰일 수 있고 오류는 CI의 기록에 남는다.
@@ -332,27 +316,6 @@ func utf8Text(source string, data []byte) (string, error) {
 		return "", fmt.Errorf("%s의 글이 UTF-8이 아닙니다. UTF-8로 저장한 뒤 다시 하세요", source)
 	}
 	return strings.TrimPrefix(string(data), "\ufeff"), nil
-}
-
-// rejectOtherEncodings는 옵션과 인자의 글이 UTF-8이 아니면 오류다. 파일의 경로는 보지 않는다.
-func rejectOtherEncodings(cmd *cobra.Command, args []string) error {
-	found := ""
-	cmd.Flags().Visit(func(f *pflag.Flag) {
-		values := []string{f.Value.String()}
-		if list, ok := f.Value.(pflag.SliceValue); ok {
-			values = list.GetSlice()
-		}
-		if f.Name != "content-file" && f.Name != "input" && f.Name != "output" && slices.ContainsFunc(values, func(v string) bool { return !utf8.ValidString(v) }) {
-			found = "--" + f.Name
-		}
-	})
-	if found == "" && cmd.Annotations[pathArgsAnnotation] == "" && slices.ContainsFunc(args, func(arg string) bool { return !utf8.ValidString(arg) }) {
-		found = "인자"
-	}
-	if found != "" {
-		return fmt.Errorf("%s의 글이 UTF-8이 아닙니다. 그대로 보내면 글자가 깨집니다", found)
-	}
-	return nil
 }
 
 // rejectBlankFlags는 지정했지만 비어 있는 옵션을 거절한다. 비울 수 있다고 표시한 옵션이 공백뿐이면 빈

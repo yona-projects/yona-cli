@@ -5,9 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -27,30 +25,6 @@ func TestIssueStatus_EmptySectionIsAList(t *testing.T) {
 	out, err := runCLI(t, "", "issue", "status", "--state", "all", "--json", "assigned", "--server", server.URL, "--token", "t")
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"assigned":[]}`, out)
-}
-
-// 서버에 아무것도 보내지 못했으면 데이터가 바뀌었을 수 있다고 하지 않는다. 보낸 뒤에 끊기면 그렇게 알린다.
-func TestBackupImport_WarnsOnlyAfterSending(t *testing.T) {
-	isolateConfigDir(t)
-	file := filepath.Join(t.TempDir(), "backup.json")
-	require.NoError(t, os.WriteFile(file, []byte("{}"), 0o600))
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		panic(http.ErrAbortHandler)
-	}))
-	defer server.Close()
-	for name, c := range map[string]struct {
-		file, server string
-		warned       bool
-	}{
-		"폴더":        {t.TempDir(), server.URL, false},
-		"TLS가 아닌 곳": {file, strings.Replace(server.URL, "http:", "https:", 1), false},
-		"방식이 없는 주소": {file, "foo.example", false},
-		"보낸 뒤 끊김":   {file, server.URL, true},
-	} {
-		_, err := runCLI(t, "", "admin", "backup", "import", c.file, "--yes", "--server", c.server, "--token", "t")
-		require.Error(t, err, name)
-		assert.Equal(t, c.warned, strings.Contains(err.Error(), "일부만 바뀌었을"), "%s: %v", name, err)
-	}
 }
 
 // --json으로 고른 구분만 읽는다. 나머지까지 모든 쪽을 읽으면 느리고, 쓰지 않을 구분의 오류로 실패한다.

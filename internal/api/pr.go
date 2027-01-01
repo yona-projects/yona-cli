@@ -105,10 +105,8 @@ type CreatePullRequestRequest struct {
 // UpdatePullRequestRequest는 `PATCH $P/pullrequests/{number}`의 본문 `PullRequestPatchRequest`다.
 // 주어진 항목만 고치며 아무것도 주지 않으면 서버가 400을 돌려준다.
 type UpdatePullRequestRequest struct {
-	Title      *string `json:"title,omitempty"`
-	Body       *string `json:"body,omitempty"`
-	FromBranch *string `json:"fromBranch,omitempty"`
-	ToBranch   *string `json:"toBranch,omitempty"`
+	Title *string `json:"title,omitempty"`
+	Body  *string `json:"body,omitempty"`
 }
 
 // PullRequestListOptions는 `GET $P/pullrequests`의 선택 쿼리다. 비어 있는 값은 생략한다.

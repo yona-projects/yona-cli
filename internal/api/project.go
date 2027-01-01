@@ -20,18 +20,6 @@ type ProjectMenus struct {
 	Wiki        bool `json:"wiki"`
 }
 
-// ProjectMenuChanges는 서버의 `ProjectMenuChanges`다. 보낸 메뉴만 바뀌므로 바꾸지 않을 메뉴는
-// nil로 둔다.
-type ProjectMenuChanges struct {
-	Code        *bool `json:"code,omitempty"`
-	Issue       *bool `json:"issue,omitempty"`
-	PullRequest *bool `json:"pullRequest,omitempty"`
-	Review      *bool `json:"review,omitempty"`
-	Milestone   *bool `json:"milestone,omitempty"`
-	Board       *bool `json:"board,omitempty"`
-	Wiki        *bool `json:"wiki,omitempty"`
-}
-
 // OriginalProjectRef는 포크의 원본 프로젝트(`OriginalProjectRef`)다.
 type OriginalProjectRef struct {
 	Owner string `json:"owner"`
@@ -87,11 +75,10 @@ func (c *Client) GetProject(ctx context.Context, owner, project string) (*Projec
 // `ProjectManageCreateRequest`다. 공개 범위, 저장소 종류, 메뉴를 생략하면 서버가 사이트 설정의
 // 기본값을 쓴다.
 type CreateProjectRequest struct {
-	Name        string              `json:"name"`
-	Description string              `json:"description,omitempty"`
-	Scope       string              `json:"scope,omitempty"`
-	VCS         string              `json:"vcs,omitempty"`
-	Menus       *ProjectMenuChanges `json:"menus,omitempty"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Scope       string `json:"scope,omitempty"`
+	VCS         string `json:"vcs,omitempty"`
 }
 
 // CreateUserProject는 `POST /user/projects`로 토큰 주인 자신의 계정에 프로젝트를 만든다.
@@ -118,9 +105,8 @@ func (c *Client) CreateOrgProject(ctx context.Context, org string, req CreatePro
 // 토큰 주인 자신의 계정으로 포크된다(조직 이름을 주면 그 조직의 관리자여야 하고 아니면 403).
 // Name을 비우면 서버가 소유자에게 비어 있는 이름을 고른다.
 type ForkProjectRequest struct {
-	Owner        string `json:"owner,omitempty"`
-	Name         string `json:"name,omitempty"`
-	ProjectScope string `json:"projectScope,omitempty"`
+	Owner string `json:"owner,omitempty"`
+	Name  string `json:"name,omitempty"`
 }
 
 // ForkProject는 `POST $P/forks`를 호출하고 만들어진 포크(`result`)를 돌려준다.
@@ -136,11 +122,10 @@ func (c *Client) ForkProject(ctx context.Context, owner, project string, req For
 // 바꾸지 않을 항목은 nil로 둔다(서버가 읽고-고쳐-쓰기를 요구하지 않는다). 이 CLI가 다루는 항목만
 // 담았고, 병합 방식과 승인 설정 같은 나머지 항목은 `yona api`로 직접 보낸다.
 type UpdateProjectRequest struct {
-	Name          *string             `json:"name,omitempty"`
-	Description   *string             `json:"description,omitempty"`
-	Scope         *string             `json:"scope,omitempty"`
-	DefaultBranch *string             `json:"defaultBranch,omitempty"`
-	Menus         *ProjectMenuChanges `json:"menus,omitempty"`
+	Name          *string `json:"name,omitempty"`
+	Description   *string `json:"description,omitempty"`
+	Scope         *string `json:"scope,omitempty"`
+	DefaultBranch *string `json:"defaultBranch,omitempty"`
 }
 
 // UpdateProject는 `PATCH $P`를 호출하고 고친 프로젝트(`result`)를 돌려준다. 프로젝트 관리자,
@@ -174,19 +159,13 @@ func (c *Client) ResolveAssignee(ctx context.Context, owner, project, loginID st
 		return "", err
 	}
 	var user UserSummary
-	var refused *APIError
-	switch failed := c.DoJSON(ctx, http.MethodGet, apiPrefix+"/users/"+url.PathEscape(loginID), nil, &user); {
-	case failed == nil && user.LoginID != "":
-		return user.LoginID, nil
-	case errors.As(failed, &refused) && refused.StatusCode == http.StatusForbidden:
-		// 토큰의 범위로는 사용자를 볼 수 없다. 담당자로 찾아 보면 없는 사람은 서버가 400으로 답한다
-		_, failed := c.ListIssues(ctx, owner, project, IssueListOptions{Assignee: loginID, Limit: 1})
-		if errors.As(failed, &refused) && refused.StatusCode == http.StatusBadRequest {
-			return "", err
-		}
-		return loginID, nil
+	var missing *APIError
+	if failed := c.DoJSON(ctx, http.MethodGet, apiPrefix+"/users/"+url.PathEscape(loginID), nil, &user); errors.As(failed, &missing) && missing.StatusCode == http.StatusNotFound {
+		return "", err
+	} else if failed != nil {
+		return loginID, nil // 토큰의 범위로 사용자를 볼 수 없으면 서버가 확인한다
 	}
-	return "", err
+	return user.LoginID, nil
 }
 
 // errNotAssignable은 후보에 없는 사람일 때의 오류다.

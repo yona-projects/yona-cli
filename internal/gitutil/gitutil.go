@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"net/url"
 	"os"
 	"os/exec"
@@ -53,9 +52,6 @@ type remote struct {
 // userInfo는 주소의 `user:password@`이다. 비밀번호에 `%`나 `@`가 그대로 들어 있기도 해서 읽기 전에 뗀다.
 var userInfo = regexp.MustCompile(`^([a-zA-Z][a-zA-Z0-9+.-]*://)[^/]*@`)
 
-// bracketed는 대괄호를 쓴 scp 형식이다: `git@[::1]:경로`, `[git@host:2222]:경로`.
-var bracketed = regexp.MustCompile(`^(?:[^@/\[]*@)?\[([^/\]]+)\]:(.*)$`)
-
 // parseRemote는 HTTP 주소와 `ssh://` 주소, `git@host:owner/project.git` 같은 scp 형식의 주소를 읽는다.
 func parseRemote(address string) (remote, error) {
 	address = userInfo.ReplaceAllString(strings.TrimSpace(address), "$1")
@@ -68,12 +64,6 @@ func parseRemote(address string) (remote, error) {
 		return remote{web: u.Scheme == "http" || u.Scheme == "https", at: u, path: clean(u.Path)}, nil
 	}
 	before, after, ok := strings.Cut(address, ":")
-	if m := bracketed.FindStringSubmatch(address); m != nil {
-		before, after, ok = m[1][strings.LastIndex(m[1], "@")+1:], m[2], true
-		if net.ParseIP(before) != nil {
-			before = "[" + before + "]"
-		}
-	}
 	if ok && !strings.Contains(before, "/") {
 		// git@host:owner/project.git 같은 scp 스타일 SSH URL. 서버가 이름의 한글을 %로 적어 준다.
 		if decoded, err := url.PathUnescape(after); err == nil {
@@ -183,9 +173,6 @@ func DetectRepo(ctx context.Context, server string, others []string, explicit bo
 	known := slices.ContainsFunc(candidates, func(c string) bool { _, ok := r.under(c); return ok })
 	if !known && !r.web {
 		if host := sshHost(ctx, r.at.Hostname()); host != "" {
-			if net.ParseIP(host) != nil && strings.Contains(host, ":") {
-				host = "[" + host + "]"
-			}
 			r.at = &url.URL{Scheme: r.at.Scheme, Host: host}
 		}
 	}

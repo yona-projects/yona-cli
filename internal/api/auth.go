@@ -42,8 +42,7 @@ type DeviceCode struct {
 type DeviceToken struct {
 	AccessToken string `json:"access_token"`
 	TokenType   string `json:"token_type"`
-	// Scope는 받은 범위이다. 서버가 답하지 않으면 nil이고 요청한 대로 받은 것이다(RFC 6749 5.1절).
-	Scope *string `json:"scope"`
+	Scope       string `json:"scope"` // 받은 범위
 }
 
 // deviceError는 기기 인증 경로가 400에 담아 주는 RFC 8628 오류다.
@@ -112,7 +111,7 @@ func describeDeviceError(path string, status int, data []byte) error {
 }
 
 // PollDeviceToken은 사용자가 승인할 때까지 기기 코드를 토큰으로 바꿔 보며 기다린다(RFC 8628 3.5).
-// 서버가 알려 준 간격(code.Interval, 기본 5초)마다 부르고, slow_down을 받으면 간격을 5초 늘린다.
+// 서버가 알려 준 간격(code.Interval)마다 부르고, slow_down을 받으면 간격을 5초 늘린다.
 // 거절은 ErrDeviceAccessDenied, 만료는 ErrDeviceExpired다. 기다린 시간이 ExpiresIn을 넘기거나 ctx가 끝나도 멈춘다. 연결이 끊긴 것은 만료될 때까지 다시 시도한다.
 // sleep은 대기를 바꿔 끼우는 자리다(nil이면 time.Sleep).
 func PollDeviceToken(ctx context.Context, baseURL string, code *DeviceCode, sleep func(time.Duration)) (*DeviceToken, error) {
@@ -120,21 +119,16 @@ func PollDeviceToken(ctx context.Context, baseURL string, code *DeviceCode, slee
 		sleep = time.Sleep
 	}
 	interval := time.Duration(code.Interval) * time.Second
-	if interval <= 0 {
-		interval = 5 * time.Second
-	}
 	limit := time.Duration(code.ExpiresIn) * time.Second
 	start := time.Now()
 	var waited time.Duration
 	for {
-		if limit > 0 {
-			// 기다린 시간뿐 아니라 요청에 걸린 시간도 센다.
-			remaining := limit - max(waited, time.Since(start))
-			if remaining <= 0 {
-				return nil, ErrDeviceExpired
-			}
-			interval = min(interval, remaining)
+		// 기다린 시간뿐 아니라 요청에 걸린 시간도 센다.
+		remaining := limit - max(waited, time.Since(start))
+		if remaining <= 0 {
+			return nil, ErrDeviceExpired
 		}
+		interval = min(interval, remaining)
 		sleep(interval)
 		waited += interval
 		if err := ctx.Err(); err != nil {
@@ -150,12 +144,6 @@ func PollDeviceToken(ctx context.Context, baseURL string, code *DeviceCode, slee
 			// 연결이 잠깐 끊기거나 앞단의 서버가 502나 429로 답해도 코드는 그대로 쓸 수 있다. 만료될 때까지 다시 묻는다.
 			var refused *RedirectError
 			if err != nil && (ctx.Err() != nil || errors.As(err, &refused)) {
-				return nil, err
-			}
-			if err == nil {
-				err = describeDeviceError(deviceTokenPath, status, data)
-			}
-			if limit <= 0 {
 				return nil, err
 			}
 			continue

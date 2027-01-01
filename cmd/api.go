@@ -34,7 +34,7 @@ func newAPICmd(ctx *cmdContext) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			path := args[0]
 			if gitBashPath.MatchString(path) {
-				return fmt.Errorf("경로가 Windows의 경로로 바뀌었습니다(%s). Git Bash이면 앞에 MSYS_NO_PATHCONV=1을 붙이거나, https://로 시작하는 서버의 전체 주소를 주세요", path)
+				return fmt.Errorf("경로가 Windows의 경로로 바뀌었습니다. Git Bash이면 앞에 MSYS_NO_PATHCONV=1을 붙이거나, https://로 시작하는 서버의 전체 주소를 주세요")
 			}
 			if full, err := url.Parse(path); err == nil && full.Host != "" && (full.Scheme == "http" || full.Scheme == "https") {
 				server, err := config.ResolveServer(*ctx.server)

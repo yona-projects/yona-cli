@@ -179,7 +179,7 @@ func writeGitFile(cfg *config.Config, file string) (enabled bool, err error) {
 		}
 	}
 	if enabled {
-		return true, config.ReplaceFile(file, []byte(b.String()), func(mode os.FileMode) os.FileMode { return mode })
+		return true, config.ReplaceFile(file, []byte(b.String()))
 	}
 	if err := os.Remove(file); err != nil && !os.IsNotExist(err) {
 		return false, err

@@ -5,9 +5,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"reflect"
-	"runtime"
-	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -354,34 +351,6 @@ func TestSave_ResolvesRelativeLinkFromRealDirectory(t *testing.T) {
 	}
 }
 
-// 새 파일로 바꿔도 소유자와 그룹이 그대로이다. root로 한 번 부른 뒤 원래 사용자가 읽지 못하게 되지 않는다.
-func TestSave_KeepsOwner(t *testing.T) {
-	groups, err := os.Getgroups()
-	require.NoError(t, err)
-	other := slices.IndexFunc(groups, func(g int) bool { return g != os.Getegid() })
-	if runtime.GOOS == "windows" || other < 0 {
-		t.Skip("바꿀 수 있는 다른 그룹이 없다")
-	}
-	t.Setenv(ConfigDirEnvVar, t.TempDir())
-	require.NoError(t, Save(&Config{CurrentHost: "a"}))
-	path, err := Path()
-	require.NoError(t, err)
-	require.NoError(t, os.Chown(path, -1, groups[other]))
-	require.NoError(t, os.Chmod(path, 0o640))
-	before, err := os.Stat(path)
-	require.NoError(t, err)
-	require.NoError(t, Save(&Config{CurrentHost: "b"}))
-	after, err := os.Stat(path)
-	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0o640), after.Mode().Perm(), "그룹이 읽게 한 것도 그대로이다")
-	require.NoError(t, os.Chmod(path, 0o644))
-	require.NoError(t, Save(&Config{CurrentHost: "c"}))
-	open, err := os.Stat(path)
-	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0o640), open.Mode().Perm(), "다른 모든 사용자가 읽는 것은 막는다")
-	assert.Equal(t, reflect.ValueOf(before.Sys()).Elem().FieldByName("Gid").Uint(), reflect.ValueOf(after.Sys()).Elem().FieldByName("Gid").Uint())
-}
-
 // 파이프로 이어진 /dev/stdout 같은 곳에는 직접 쓴다. 링크를 풀면 없는 경로가 된다.
 func TestReplaceFile_WritesToPipe(t *testing.T) {
 	if _, err := os.Stat("/dev/fd"); err != nil {
@@ -390,7 +359,7 @@ func TestReplaceFile_WritesToPipe(t *testing.T) {
 	read, write, err := os.Pipe()
 	require.NoError(t, err)
 	defer read.Close()
-	require.NoError(t, ReplaceFile(fmt.Sprintf("/dev/fd/%d", write.Fd()), []byte("x"), func(m os.FileMode) os.FileMode { return m }))
+	require.NoError(t, ReplaceFile(fmt.Sprintf("/dev/fd/%d", write.Fd()), []byte("x")))
 	require.NoError(t, write.Close())
 	data, err := io.ReadAll(read)
 	require.NoError(t, err)

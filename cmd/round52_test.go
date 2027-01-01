@@ -3,8 +3,6 @@ package cmd
 import (
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -39,24 +37,6 @@ func TestJSON_WithoutNamesBeforeOption(t *testing.T) {
 	}
 	_, err := runCLI(t, "", "issue", "list", "-R", "e/f", "--json", "number,", "title")
 	assert.ErrorContains(t, err, "붙여")
-}
-
-// 파일의 경로는 서버에 보내지 않으므로 UTF-8이 아니어도 된다. 보내는 이름은 확인한다.
-func TestFileArgument_MayHaveOtherEncoding(t *testing.T) {
-	isolateConfigDir(t)
-	url, _ := answering(t, `{"name":"ok.png"}`)
-	file := filepath.Join(t.TempDir(), "\xb0\xa1.png")
-	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
-		t.Skip("이 파일 시스템은 UTF-8이 아닌 이름을 받지 않는다")
-	}
-	_, err := runCLI(t, "", "wiki", "attach", file, "--name", "ok.png", "-R", "a/b", "--server", url, "--token", "t")
-	assert.NoError(t, err)
-	_, err = runCLI(t, "", "wiki", "attach", file, "-R", "a/b", "--server", url, "--token", "t")
-	assert.ErrorContains(t, err, "UTF-8")
-	_, err = runCLI(t, "", "admin", "backup", "import", file, "--yes", "--server", url, "--token", "t")
-	if err != nil {
-		assert.NotContains(t, err.Error(), "UTF-8")
-	}
 }
 
 func TestAPI_FullAddressInOtherSpelling(t *testing.T) {

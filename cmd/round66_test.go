@@ -10,9 +10,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// 서버는 요청한 범위를 하나도 줄 수 없으면 빈 범위를 답한다. 그때도 알려야 한다. 범위를 답하지 않으면 요청한 대로 받은 것이다.
+// 서버는 요청한 범위를 하나도 줄 수 없으면 빈 범위를 답한다. 그때도 알려야 한다.
 func TestLogin_TellsWhenNoScopeIsGranted(t *testing.T) {
-	for scope, told := range map[string]bool{`,"scope":""`: true, "": false} {
+	for scope, told := range map[string]bool{`,"scope":""`: true, `,"scope":"site_admin"`: false} {
 		isolateConfigDir(t)
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")

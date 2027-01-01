@@ -111,7 +111,7 @@ func newConfigListCmd() *cobra.Command {
 
 func requireKnownConfigKey(key string) error {
 	if _, ok := configKeys[key]; !ok {
-		return fmt.Errorf("알 수 없는 설정 키입니다: %s (지원 키: %s)", key, strings.Join(sortedConfigKeys(), ", "))
+		return fmt.Errorf("알 수 없는 설정 키입니다 (지원 키: %s)", strings.Join(sortedConfigKeys(), ", "))
 	}
 	return nil
 }

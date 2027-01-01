@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 	"github.com/yona-projects/yona-cli/internal/api"
@@ -353,10 +352,9 @@ func newWikiCompareCmd(ctx *cmdContext) *cobra.Command {
 func newWikiAttachCmd(ctx *cmdContext) *cobra.Command {
 	var repo, name, message string
 	cmd := &cobra.Command{
-		Use:         "attach <file>",
-		Annotations: map[string]string{pathArgsAnnotation: "true"},
-		Short:       "파일을 위키의 uploads/ 아래에 올리고 본문에 넣을 마크다운 조각을 출력한다",
-		Args:        cobra.ExactArgs(1),
+		Use:   "attach <file>",
+		Short: "파일을 위키의 uploads/ 아래에 올리고 본문에 넣을 마크다운 조각을 출력한다",
+		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			owner, project, err := resolveRepo(cmd, repo)
 			if err != nil {
@@ -369,9 +367,7 @@ func newWikiAttachCmd(ctx *cmdContext) *cobra.Command {
 			defer f.Close()
 			fileName := name
 			if fileName == "" {
-				if fileName = filepath.Base(args[0]); !utf8.ValidString(fileName) {
-					return fmt.Errorf("파일의 이름이 UTF-8이 아닙니다. --name으로 저장할 이름을 정하세요")
-				}
+				fileName = filepath.Base(args[0])
 			}
 			client, err := ctx.newClient()
 			if err != nil {

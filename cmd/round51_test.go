@@ -3,38 +3,11 @@ package cmd
 import (
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-// UTF-8이 아닌 글은 서버에 보내면 글자가 깨져 되돌릴 수 없으므로 보내기 전에 멈춘다.
-func TestText_RejectsOtherEncodings(t *testing.T) {
-	isolateConfigDir(t)
-	sent := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
-			sent++
-		}
-		_, _ = w.Write([]byte(`{}`))
-	}))
-	defer server.Close()
-	cp949 := "\xb0\xa1\xb3\xaa"
-	for _, content := range []string{cp949, "\xff\xfea\x00b\x00"} {
-		file := filepath.Join(t.TempDir(), "k.md")
-		require.NoError(t, os.WriteFile(file, []byte(content), 0o600))
-		_, err := runCLI(t, "", "wiki", "edit", "T", "-R", "a/b", "--content-file", file, "--server", server.URL, "--token", "t")
-		assert.ErrorContains(t, err, "UTF-8")
-	}
-	for _, args := range [][]string{{"issue", "create", "-R", "a/b", "--title", "t", "--body", cp949}, {"api", "/x", "-f", "a=" + cp949}, {"org", "create", cp949}} {
-		_, err := runCLI(t, "", append(args, "--server", server.URL, "--token", "t")...)
-		assert.ErrorContains(t, err, "UTF-8", args)
-	}
-	assert.Zero(t, sent)
-}
 
 func TestAPI_AcceptsFullAddressOfSameServer(t *testing.T) {
 	isolateConfigDir(t)
