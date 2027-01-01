@@ -132,7 +132,7 @@ func newAuthLoginCmd(ctx *cmdContext) *cobra.Command {
 			fmt.Fprintf(out, "✓ %s 서버에 %s(으)로 로그인했습니다.\n", server, nameText(user.LoginID))
 			tellEnvironment(cmd)
 
-			if _, err := credentialKeys(server); err != nil && !noGitSetup {
+			if _, err := credentialKey(server); err != nil && !noGitSetup {
 				fmt.Fprintf(cmd.ErrOrStderr(), "! %v\n", err) // 나중에 설정해도 되지 않는 서버이다
 			} else if !noGitSetup {
 				gitErr, err := updateGit(func(cfg *config.Config) error { return enableGit(cfg, server) })

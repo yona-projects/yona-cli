@@ -207,7 +207,7 @@ func DetectRepo(ctx context.Context, server string, others []string, explicit bo
 // Login은 저장하지 않고 이 호출에만 쓰는 자격 증명이다.
 type Login struct{ User, Token string }
 
-// command는 login을 쓰는 git 명령이다. login이 nil이면 저장된 자격 증명을 쓰는 보통의 명령이다.
+// command는 login을 쓰는 git 명령이다.
 //
 // 자격 증명은 remoteURL(`서버/소유자/프로젝트`)의 서버에만 건다. git은 이 설정을 하위 모듈과 LFS와, 넘겨진 다른 호스트에도
 // 쓰므로 하위 경로까지 정하지 않으면 같은 호스트의 다른 서비스에 토큰이 샌다. 기본 포트의 http이면 같은 호스트의 https에도
@@ -215,9 +215,6 @@ type Login struct{ User, Token string }
 // 도우미를 끊는다. git은 401을 받으면 도우미보다 ~/.netrc를 먼저 쓰므로 처음부터 도우미에 묻게 한다(git 2.46부터. 그 전의
 // git은 이 설정을 모르고 지나간다).
 func (login *Login) command(ctx context.Context, remoteURL string, args ...string) (*exec.Cmd, error) {
-	if login == nil {
-		return exec.CommandContext(ctx, "git", args...), nil
-	}
 	at, err := url.Parse(remoteURL)
 	if err != nil || at.Host == "" {
 		return nil, fmt.Errorf("복제 주소를 해석할 수 없습니다")
@@ -246,7 +243,7 @@ func (login *Login) command(ctx context.Context, remoteURL string, args ...strin
 // FetchBranch는 "git fetch <remoteURL> <branch>"를 현재 디렉터리에서 실행한다("yona pr checkout"의
 // 1단계) — yona의 PR은 GitHub의 refs/pull/N/head 같은 특수 ref가 아니라 실제 fromProject의 평범한
 // 브랜치라 이 방식으로 충분하다. 이름이 `-`로 시작하는 브랜치를 git이 옵션으로 읽지 않도록 전체 이름으로 준다.
-// login이 있으면 저장된 자격 증명 대신 그것을 쓴다.
+// 저장된 자격 증명 대신 login을 쓴다.
 func FetchBranch(ctx context.Context, stdout, stderr interface{ Write([]byte) (int, error) }, remoteURL, branch string, login *Login) error {
 	cmd, err := login.command(ctx, remoteURL, "fetch", remoteURL, "refs/heads/"+branch)
 	if err != nil {

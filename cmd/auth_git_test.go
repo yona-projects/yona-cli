@@ -131,14 +131,6 @@ func TestGitSetup_RespectsNoGitSetup(t *testing.T) {
 	assert.True(t, w.helper(f.URL+"/a/b"))
 }
 
-func TestGitSetup_CoversBothSpellingsOfHost(t *testing.T) {
-	w := newGitWorld(t, "", "https://한글.example:8443", "https://경로.example/yona")
-	require.NoError(t, w.auth("setup-git"))
-	for url, own := range map[string]bool{"https://한글.example:8443/a/b": true, "https://xn--bj0bj06e.example:8443/a/b": true, "https://xn--289ak4t.example/yona/a/b": true, "https://경로.example/yona/a/b": false} {
-		assert.Equal(t, own, w.helper(url), url)
-	}
-}
-
 // git은 호스트 이름의 밑줄을 %5F로 바꾸어 견주므로 그 서버에만 걸 수 없다. 까닭을 알리고 다른 서버는 설정한다.
 func TestGitSetup_ExplainsUnderscore(t *testing.T) {
 	w := newGitWorld(t, "", "http://my_yona:9000", "https://plain.example")

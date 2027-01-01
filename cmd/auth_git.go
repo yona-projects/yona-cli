@@ -84,34 +84,18 @@ func newAuthSetupGitCmd(ctx *cmdContext) *cobra.Command {
 // 둔다. 파일은 로그인한 서버로 통째로 다시 만든다. 전역 설정에 줄을 넣고 빼면 다른 프로그램의 줄과 섞여, 지우지 말 것을 지우거나
 // 남기지 말 것을 남긴다.
 
-// credentialKeys는 서버에 거는 Git 설정 키의 URL 부분(스킴://호스트[:포트][/하위 경로])이다. 하위 경로를 넣어야 같은 호스트의
-// 다른 서비스가 쓰는 도우미를 끊지 않는다. git은 적은 그대로 견주므로 국제화 이름이면 두 표기에 모두 건다. 다만 한글처럼
-// ASCII가 아닌 호스트에는 하위 경로가 있는 설정을 맞추지 못하므로, 하위 경로가 있으면 `xn--` 표기에만 건다.
-func credentialKeys(server string) ([]string, error) {
+// credentialKey는 서버에 거는 Git 설정 키의 URL 부분(스킴://호스트[:포트][/하위 경로])이다. 하위 경로를 넣어야 같은 호스트의
+// 다른 서비스가 쓰는 도우미를 끊지 않는다.
+func credentialKey(server string) (string, error) {
 	u, err := url.Parse(server)
 	if err != nil || u.Scheme == "" || u.Host == "" {
-		return nil, fmt.Errorf("서버 URL을 해석할 수 없습니다: %s", server)
+		return "", fmt.Errorf("서버 URL을 해석할 수 없습니다: %s", server)
 	}
 	if strings.Contains(u.Host, "_") {
 		// 모든 주소에 거는 설정으로 대신하지 않는다. 다른 도우미가 토큰을 저장하고 로그아웃해도 남는다
-		return nil, fmt.Errorf("git은 호스트 이름에 밑줄이 있는 서버(%s)에 자격 증명을 따로 걸지 못합니다. 밑줄이 없는 이름이나 IP 주소로 다시 로그인하세요", u.Host)
+		return "", fmt.Errorf("git은 호스트 이름에 밑줄이 있는 서버(%s)에 자격 증명을 따로 걸지 못합니다. 밑줄이 없는 이름이나 IP 주소로 다시 로그인하세요", u.Host)
 	}
-	path := strings.TrimRight(u.Path, "/")
-	forms := api.HostForms(u.Hostname())
-	if path != "" {
-		forms = forms[:1]
-	}
-	var keys []string
-	for _, host := range forms {
-		if strings.Contains(host, ":") {
-			host = "[" + host + "]"
-		}
-		if u.Port() != "" {
-			host += ":" + u.Port()
-		}
-		keys = append(keys, u.Scheme+"://"+host+path)
-	}
-	return keys, nil
+	return u.Scheme + "://" + u.Host + strings.TrimRight(u.Path, "/"), nil
 }
 
 func gitFile() (string, error) {
@@ -164,16 +148,14 @@ func writeGitFile(cfg *config.Config, file string) (enabled bool, err error) {
 	var b strings.Builder
 	b.WriteString("# yona-cli가 만드는 파일이다. 로그인하고 로그아웃할 때마다 다시 쓴다.\n")
 	for _, server := range slices.Sorted(maps.Keys(cfg.Hosts)) {
-		keys, err := credentialKeys(server)
+		key, err := credentialKey(server)
 		if err != nil || !cfg.Hosts[server].Git {
 			continue
 		}
 		enabled = true
-		for _, key := range keys {
-			// 빈 값은 앞에 걸린 다른 도우미(운영체제 키체인 등)를 이 서버에서만 끊는다. useHttpPath는 한 호스트의 서버들을 가리도록
-			// 저장소의 경로도 알려 주게 한다
-			fmt.Fprintf(&b, "[credential %s]\n\thelper = \n\thelper = %s\n\tuseHttpPath = true\n", gitQuote(key), gitQuote("!"+helper))
-		}
+		// 빈 값은 앞에 걸린 다른 도우미(운영체제 키체인 등)를 이 서버에서만 끊는다. useHttpPath는 한 호스트의 서버들을 가리도록
+		// 저장소의 경로도 알려 주게 한다
+		fmt.Fprintf(&b, "[credential %s]\n\thelper = \n\thelper = %s\n\tuseHttpPath = true\n", gitQuote(key), gitQuote("!"+helper))
 	}
 	if enabled {
 		return true, config.ReplaceFile(file, []byte(b.String()))
@@ -292,7 +274,7 @@ func updateGit(change func(cfg *config.Config) error) (gitErr, err error) {
 
 // enableGit은 server에서 git을 켠다. 걸 수 없는 서버이면 까닭을 돌려준다.
 func enableGit(cfg *config.Config, server string) error {
-	if _, err := credentialKeys(server); err != nil {
+	if _, err := credentialKey(server); err != nil {
 		return err
 	}
 	host := cfg.Hosts[server]

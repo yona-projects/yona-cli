@@ -1220,15 +1220,6 @@ func TestPage_RejectsBelowOne(t *testing.T) {
 	assert.NotContains(t, out, "받아 온 쪽 안에서")
 }
 
-// fillFor는 url에 git이 쓸 자격 증명이다.
-func fillFor(url string) string {
-	cmd := exec.Command("git", "credential", "fill")
-	cmd.Stdin = strings.NewReader("url=" + url + "\n\n")
-	cmd.Env = append(os.Environ(), "GIT_ASKPASS=false", "SSH_ASKPASS=false", "GIT_TERMINAL_PROMPT=0") // 묻는 창을 띄우지 않는다
-	out, _ := cmd.Output()
-	return string(out)
-}
-
 func TestBackupImport_WarnsThatFailureMayBePartial(t *testing.T) {
 	isolateConfigDir(t)
 	file := filepath.Join(t.TempDir(), "b.json")

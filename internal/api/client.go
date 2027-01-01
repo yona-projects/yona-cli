@@ -92,16 +92,6 @@ func HostKey(host string) string {
 	return host
 }
 
-// HostForms는 같은 호스트를 적는 두 방법(`xn--….example`과 `한글.example`)이다. 국제화 이름이 아니면 하나이다. git은 적은
-// 그대로 견주므로 둘 다 알려 주어야 한다.
-func HostForms(host string) []string {
-	ascii := HostKey(host)
-	if unicode, err := idna.Lookup.ToUnicode(ascii); err == nil && unicode != ascii {
-		return []string{ascii, unicode}
-	}
-	return []string{ascii}
-}
-
 // sameService는 두 주소의 포트가 같거나, 기본 포트의 http에서 기본 포트의 https로 올라가는 것이면 참이다.
 func sameService(from, to *url.URL) bool {
 	return Port(from) == Port(to) || Port(from) == "80" && Port(to) == "443"

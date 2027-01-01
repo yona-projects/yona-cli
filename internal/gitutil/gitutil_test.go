@@ -147,6 +147,20 @@ func TestRemote_UsesServerPath(t *testing.T) {
 	assert.NotContains(t, err.Error(), "SECRET")
 }
 
+// anyLogin은 자격 증명을 묻지 않는 곳에 주는 로그인이다.
+var anyLogin = &Login{User: "u", Token: "t"}
+
+// fromFolder는 서버의 주소처럼 쓰면 git이 folder에서 받는 주소이다.
+func fromFolder(t *testing.T, folder string) string {
+	t.Helper()
+	path, err := filepath.Abs(folder)
+	require.NoError(t, err)
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "url."+path+".insteadOf")
+	t.Setenv("GIT_CONFIG_VALUE_0", "https://folder.example/a/b")
+	return "https://folder.example/a/b"
+}
+
 // 브랜치 이름이 `-`로 시작해도 git이 옵션으로 읽지 않는다.
 func TestFetchBranch_DoesNotReadBranchAsOption(t *testing.T) {
 	origin, work := t.TempDir(), t.TempDir()
@@ -163,7 +177,7 @@ func TestFetchBranch_DoesNotReadBranchAsOption(t *testing.T) {
 	git(origin, "reset", "-q", "--hard", "HEAD~1")
 	git(work, "init", "-q")
 	t.Chdir(work)
-	require.NoError(t, FetchBranch(context.Background(), io.Discard, io.Discard, origin, "--quiet", nil))
+	require.NoError(t, FetchBranch(context.Background(), io.Discard, io.Discard, fromFolder(t, origin), "--quiet", anyLogin))
 	assert.Equal(t, want, git(work, "rev-parse", "FETCH_HEAD"))
 }
 
@@ -212,9 +226,9 @@ func TestDetectRepo_StopsForOtherServer(t *testing.T) {
 func TestCheckoutErrors_ShowHiddenCharacters(t *testing.T) {
 	t.Chdir(t.TempDir())
 	require.NoError(t, exec.Command("git", "init", "-q").Run())
-	err := FetchBranch(context.Background(), io.Discard, io.Discard, ".", "x\u202ey", nil)
+	err := FetchBranch(context.Background(), io.Discard, io.Discard, fromFolder(t, "."), "x\u202ey", anyLogin)
 	assert.ErrorContains(t, err, "x<U+202E>y")
-	err = CheckoutNewBranchFromFetchHead(context.Background(), io.Discard, io.Discard, ".", "x\u202ey", false, nil)
+	err = CheckoutNewBranchFromFetchHead(context.Background(), io.Discard, io.Discard, "https://folder.example/a/b", "x\u202ey", false, anyLogin)
 	assert.ErrorContains(t, err, "x<U+202E>y")
 }
 
@@ -231,8 +245,8 @@ func TestCheckout_KeepsLocalCommits(t *testing.T) {
 	git("checkout", "-q", "-b", "feature")
 	ctx := context.Background()
 	checkout := func(force bool) error {
-		require.NoError(t, FetchBranch(ctx, io.Discard, io.Discard, ".", "feature", nil))
-		return CheckoutNewBranchFromFetchHead(ctx, io.Discard, io.Discard, ".", "pr-7", force, nil)
+		require.NoError(t, FetchBranch(ctx, io.Discard, io.Discard, fromFolder(t, "."), "feature", anyLogin))
+		return CheckoutNewBranchFromFetchHead(ctx, io.Discard, io.Discard, "https://folder.example/a/b", "pr-7", force, anyLogin)
 	}
 	require.NoError(t, checkout(false))
 	git("checkout", "-q", "feature")
